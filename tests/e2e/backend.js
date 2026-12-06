@@ -18,11 +18,40 @@ function testTone() {
   return buf;
 }
 
+// Kleines PNG-Bild (RGBA) ohne Zusatzbibliotheken
+function png(w, h, pixel) {
+  const zlib = require('zlib');
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; for (let x = 0; x < w; x++) { const [r, g, b, a] = pixel(x, y); raw.set([r, g, b, a], y * (w * 4 + 1) + 1 + x * 4); } }
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = buf => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+// Erfundenes Test-Logo: roter Kreis (gesuchte Farbe #D7263D) und dunkler Balken
+const LOGO_RED = [215, 38, 61];
+const inCircle = (x, y) => (x - 70) ** 2 + (y - 80) ** 2 <= 52 ** 2, inBar = (x, y) => x >= 140 && x <= 220 && y >= 55 && y <= 105;
+const testImages = {
+  'logo.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [...LOGO_RED, 255] : inBar(x, y) ? [34, 34, 34, 255] : [0, 0, 0, 0]),
+  'grau.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [168, 168, 168, 255] : inBar(x, y) ? [34, 34, 34, 255] : [0, 0, 0, 0]),
+  'maske.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]),
+};
+
 function startServer(port = PORT) {
   const tone = testTone();
+  const images = Object.fromEntries(Object.entries(testImages).map(([k, f]) => [k, f()]));
+  const uploads = new Map();
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p === '/__test/ton.wav') { res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': tone.length }); res.end(tone); return; }
+    if (p.startsWith('/__test/upload/')) {
+      if (req.method === 'POST') { const parts = []; req.on('data', d => parts.push(d)); req.on('end', () => { uploads.set(p, { type: req.headers['content-type'], body: Buffer.concat(parts) }); res.writeHead(200); res.end('{}'); }); return; }
+      const f = uploads.get(p); if (!f) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': f.body.length, 'Access-Control-Allow-Origin': '*' }); res.end(f.body); return;
+    }
+    const im = p.startsWith('/__test/') && images[p.slice(8)];
+    if (im) { res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': im.length, 'Access-Control-Allow-Origin': '*' }); res.end(im); return; }
     if (p === '/' || /^\/[A-Za-z0-9]{4}$/.test(p)) p = '/index.html';
     const file = path.join(ROOT, p);
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('nf'); return; }
@@ -56,6 +85,8 @@ function createWorld() {
   set('c2q1', { prompt: 'In welcher Stadt spielt «Breaking Bad»?', question_type: 'team', correct_answer: 'Albuquerque' });
   set('c4q5', { prompt: 'In welchem Jahr wurde die Eidgenossenschaft gegründet?', correct_answer: '1291' });
   set('c1q2', { prompt: 'Wie heisst dieser Ton?', correct_answer: 'A', audio_url: `http://localhost:${PORT}/__test/ton.wav` });
+  const T = `http://localhost:${PORT}/__test/`;
+  set('c2q3', { prompt: 'Welche Farbe fehlt im Logo?', correct_answer: '#D7263D', image_url: T + 'logo.png', color_task: { grey_url: T + 'grau.png', mask_url: T + 'maske.png', pick: [0.29, 0.5], tol: 18 } });
   W.quizSets.quiz1 = qs;
   const allQ = () => Object.values(W.quizSets).flatMap(s => s.categories.flatMap(c => c.questions.map(q => ({ ...q, category_title: c.title }))));
 
@@ -126,8 +157,9 @@ function createWorld() {
     },
     player_get_active_question: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const q = allQ().find(x => x.id === r.active_question_id); if (!q) return ok(null);
-      const { correct_answer, audio_url, ...pub } = q;
-      return ok({ ...pub, has_audio: !!audio_url, has_buzzed: W.buzzed[r.id]?.has(t.id) || false, fifty_hidden: W.fifty[`${r.id}:${q.id}:${t.id}`] || [] });
+      const { correct_answer, audio_url, color_task, image_url, ...pub } = q;
+      return ok({ ...pub, image_url: color_task ? null : image_url, color_task: color_task ? { grey_url: color_task.grey_url, mask_url: color_task.mask_url } : null,
+        has_audio: !!audio_url, has_buzzed: W.buzzed[r.id]?.has(t.id) || false, fifty_hidden: W.fifty[`${r.id}:${q.id}:${t.id}`] || [] });
     },
     host_get_question_details: (a) => { const q = allQ().find(x => x.id === a.p_question_id); return ok([{ correct_answer: q.correct_answer }]); },
     host_get_submissions: (a) => { const r = hostRoom(a); return ok(Object.entries(W.subs).filter(([k]) => k.startsWith(`${r.id}:${r.active_question_id}:`)).map(([, s]) => s)); },

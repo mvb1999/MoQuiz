@@ -233,6 +233,15 @@ function fmtNum(n) { return Number.isInteger(n) ? n.toLocaleString('de-CH') : n.
 function suggestionsFor(q, correct, rows) {
   const out = {}; if (!q || !correct) return out;
   const answered = rows.filter(r => r.sub?.submitted_at && String(answerOnly(r.sub.answer_text)).trim());
+  if (colorTaskOf(q) && isHexColor(correct)) {
+    const scored = answered.map(r => ({ r, p: colorScore(answerOnly(r.sub.answer_text), correct) })).filter(x => x.p != null);
+    const single = q.question_type !== 'all', best = Math.max(0, ...scored.map(x => x.p));
+    for (const x of scored) {
+      const win = single ? x.p >= COLOR_PASS : x.p === best && x.p > 0;
+      out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtPct(x.p) + ')' } : { kind: 'wrong', label: fmtPct(x.p) };
+    }
+    return out;
+  }
   const mc = parseMC(q.prompt);
   if (mc) {
     let cl = mcLetter(correct);
@@ -265,6 +274,68 @@ function suggestionsFor(q, correct, rows) {
 /* Finalrunde: Einsatz wird vor die Antwort geschrieben, z.B. "Einsatz 300 | Biel" */
 function parseWager(text) { const m = String(text ?? '').match(/^Einsatz\s+(\d+)\s*\|\s?([\s\S]*)$/); return m ? { wager: +m[1], answer: m[2] } : { wager: null, answer: String(text ?? '') }; }
 const answerOnly = t => parseWager(t).answer;
+
+/* Farben: HSV, Hex, CIELAB und Farbabstand CIEDE2000 (Sharma, Wu und Dalal 2005) */
+const clamp01 = x => Math.max(0, Math.min(1, x));
+function hsvToRgb(h, s, v) {
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(clamp01(x) * 255));
+}
+function rgbToHsv([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s: mx ? d / mx : 0, v: mx };
+}
+const rgbToHex = rgb => '#' + rgb.map(x => Math.round(x).toString(16).padStart(2, '0')).join('').toUpperCase();
+function hexToRgb(hex) { const m = String(hex ?? '').trim().match(/^#?([0-9a-f]{6})$/i); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+const isHexColor = s => /^#[0-9a-f]{6}$/i.test(String(s ?? '').trim());
+function rgbToLab([r, g, b]) {
+  const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const X = (0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / 0.95047;
+  const Y = 0.2126729 * R + 0.7151522 * G + 0.0721750 * B;
+  const Z = (0.0193339 * R + 0.1191920 * G + 0.9503041 * B) / 1.08883;
+  const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+  const fx = f(X), fy = f(Y), fz = f(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+function deltaE00([L1, a1, b1], [L2, a2, b2]) {
+  const rad = Math.PI / 180, C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cm = (C1 + C2) / 2;
+  const G = 0.5 * (1 - Math.sqrt(Cm ** 7 / (Cm ** 7 + 25 ** 7)));
+  const a1p = (1 + G) * a1, a2p = (1 + G) * a2, C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2);
+  const hp = (a, b) => (a === 0 && b === 0) ? 0 : (Math.atan2(b, a) / rad + 360) % 360;
+  const h1p = hp(a1p, b1), h2p = hp(a2p, b2);
+  const dLp = L2 - L1, dCp = C2p - C1p;
+  let dhp = 0;
+  if (C1p * C2p) { dhp = h2p - h1p; if (dhp > 180) dhp -= 360; else if (dhp < -180) dhp += 360; }
+  const dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin(dhp / 2 * rad);
+  const Lmp = (L1 + L2) / 2, Cmp = (C1p + C2p) / 2;
+  let hmp = h1p + h2p;
+  if (C1p * C2p) { if (Math.abs(h1p - h2p) <= 180) hmp /= 2; else hmp = h1p + h2p < 360 ? (hmp + 360) / 2 : (hmp - 360) / 2; }
+  const T = 1 - 0.17 * Math.cos((hmp - 30) * rad) + 0.24 * Math.cos(2 * hmp * rad) + 0.32 * Math.cos((3 * hmp + 6) * rad) - 0.20 * Math.cos((4 * hmp - 63) * rad);
+  const dTheta = 30 * Math.exp(-(((hmp - 275) / 25) ** 2));
+  const RC = 2 * Math.sqrt(Cmp ** 7 / (Cmp ** 7 + 25 ** 7));
+  const SL = 1 + 0.015 * (Lmp - 50) ** 2 / Math.sqrt(20 + (Lmp - 50) ** 2), SC = 1 + 0.045 * Cmp, SH = 1 + 0.015 * Cmp * T;
+  const RT = -Math.sin(2 * dTheta * rad) * RC;
+  return Math.sqrt((dLp / SL) ** 2 + (dCp / SC) ** 2 + (dHp / SH) ** 2 + RT * (dCp / SC) * (dHp / SH));
+}
+/* Prozent = 100 minus Farbabstand (0 bis 100) */
+function colorScore(guess, target) {
+  const a = hexToRgb(guess), b = hexToRgb(target); if (!a || !b) return null;
+  return Math.max(0, 100 - deltaE00(rgbToLab(a), rgbToLab(b)));
+}
+const COLOR_PASS = 90;                       // Ein-Team- und Buzzer-Fragen: ab 90 % gilt die Farbe als richtig
+const fmtPct = p => p == null ? '' : p.toLocaleString('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+const colorTaskOf = q => (q?.color_task && typeof q.color_task === 'object' && q.color_task.grey_url && q.color_task.mask_url) ? q.color_task : null;
+const cssUrl = u => 'url("' + String(u).replace(/["\\\n\r]/g, c => encodeURIComponent(c)) + '")';
+/* Logo mit eingefärbtem Bereich: graues Bild plus Farbschicht, die durch die Maske ausgeschnitten wird */
+function tintHtml(ct, hex, cls = '') {
+  const m = cssUrl(ct.mask_url);
+  return `<span class="tint ${cls}"><img src="${safe(ct.grey_url)}" alt="" draggable="false"><span class="tint-layer" style="${safe(`background:${isHexColor(hex) ? hex : 'transparent'};-webkit-mask-image:${m};mask-image:${m}`)}"></span></span>`;
+}
+const hexChip = hex => isHexColor(hex) ? `<span class="hexchip"><span class="swatch" style="background:${hex}"></span>${safe(hex.toUpperCase())}</span>` : '<span class="muted">(keine Farbe)</span>';
 
 /* =========================================================
    Teams und Emojis
@@ -769,6 +840,7 @@ function assignDoubles(count) {
    Rendering: gemeinsame Bausteine
    ========================================================= */
 function render() {
+  if (document.body.dataset.mode === 'builder') return;   // Editor offen: Live-Updates holen den Host nicht aus dem Editor
   if (current.mode === 'host') renderHost();
   else if (current.mode === 'player') renderPlayer();
   else if (current.mode === 'screen') renderScreen();
@@ -902,7 +974,7 @@ function boardGridHtml({ interactive }) {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const dbl = hostDoubles.ids.includes(q.id) && !used;
-      const tags = [q.question_type !== 'all' ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== 'all' ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${dbl ? '<span class="dbl" title="Überraschungsfeld: doppelte Punkte">×2</span>' : ''}${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -926,7 +998,7 @@ function renderHostBoard() {
 }
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
-  const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
+  const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
   const correct = hostQuestionDetails?.correct_answer || '';
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
@@ -939,7 +1011,7 @@ function renderHostQuestion() {
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    const ans = submitted && visible ? `<div class="submission-answer"><span>${safe(answerOnly(sub.answer_text) || '(leer)')}</span>${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}${jokerOn(team) ? `<span class="sug joker">🃏 Joker ${team.joker_amount}</span>` : ''}</div>
+    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerOnly(sub.answer_text) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}${jokerOn(team) ? `<span class="sug joker">🃏 Joker ${team.joker_amount}</span>` : ''}</div>
       <div class="grade">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})">Richtig ${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)">0 Punkte</button>
@@ -954,7 +1026,7 @@ function renderHostQuestion() {
   if (q.question_type === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = mc && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = (mc || ct) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (q.question_type !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
@@ -967,13 +1039,13 @@ function renderHostQuestion() {
     <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })} ${jokerChips()}</div></div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
-    ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
+    ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}<div class="small muted">So sehen es die Teams</div></div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${timerBlock()}
     ${status ? `<div class="status-line">${status}</div>` : ''}
     ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : ''}
     <div class="submission-list">${subsHtml}</div>
-    <div class="solution"><strong>Lösung (nur für dich${solShown ? ', wird gerade allen gezeigt' : ''})</strong>${safe(correct || 'Keine Lösung hinterlegt.')}</div>
+    <div class="solution"><strong>Lösung (nur für dich${solShown ? ', wird gerade allen gezeigt' : ''})</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : safe(correct || 'Keine Lösung hinterlegt.')}</div>
     <div class="question-controls"><div class="toolbar">${tools.join('')}</div></div>
   </div>`);
 }
@@ -1112,6 +1184,8 @@ function screenQuestion() {
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
   else if (q.question_type === 'team') status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
+  const ct = colorTaskOf(q);
+  if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   const answers = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }) => {
     const g = gradeOf(team.id, sub);
     const cls = g > 0 ? 'good' : g < 0 || (g === 0 && localGrades[activeRoundKey]?.[team.id] === 0) ? 'bad' : '';
@@ -1131,6 +1205,32 @@ function screenQuestion() {
     ${answers ? `<div class="scr-answers">${answers}</div>` : ''}
     ${solShown ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
     </div>
+  </div>`;
+}
+function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner) {
+  const sol = solShown ? ui.solution : null, target = sol && isHexColor(sol.text) ? sol.text : null;
+  let tiles = showAnswers ? rows.filter(r => r.sub?.submitted_at && isHexColor(answerOnly(r.sub.answer_text).trim())).map(({ team, sub }) => {
+    const hex = answerOnly(sub.answer_text).trim();
+    return { team, sub, hex, p: target ? colorScore(hex, target) : null };
+  }) : [];
+  if (target) tiles.sort((a, b) => b.p - a.p);
+  const best = target && tiles.length ? tiles[0].p : null;
+  const tileHtml = tiles.map((t, i) => {
+    const g = gradeOf(t.team.id, t.sub);
+    return `<div class="ctile ${best != null && t.p === best ? 'is-best' : ''}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}
+      <div class="ctile-img">${tintHtml(ct, t.hex)}</div>
+      <div class="ctile-meta">${target ? `<b class="ctile-rank">${i + 1}.</b>` : ''}${teamBadge(t.team)}${target ? `<span class="ctile-pct">${fmtPct(t.p)}</span>` : ''}</div></div>`;
+  }).join('');
+  const main = sol?.image
+    ? `<figure class="scr-color-main"><img class="scr-color-orig" src="${safe(sol.image)}" alt="Original"><figcaption>Original ${hexChip(target)}</figcaption></figure>`
+    : `<figure class="scr-color-main">${tintHtml(ct, null, 'scr-tint')}</figure>`;
+  return `<div class="scr-q scr-q-color ${isDoubleActive() ? 'is-double' : ''} ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)} ${jokerChips()}</div>
+    <div class="scr-prompt">${safe(promptText(q))}</div>
+    <div class="scr-color ${tileHtml ? 'has-tiles' : ''}">${main}${tileHtml ? `<div class="scr-color-tiles">${tileHtml}</div>` : ''}</div>
+    <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
+    ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
+    ${status && !winner && !tileHtml ? `<div class="scr-status">${status}</div>` : ''}
   </div>`;
 }
 function screenFinalWager() {
@@ -1225,9 +1325,11 @@ function playerWager() {
 }
 function playerQuestion() {
   const q = activeQuestion, mc = parseMC(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
-  const solShown = ui.solution?.qid === q.id;
-  let body = `<div class="player-badges">${questionBadges(q)}</div><div class="player-prompt">${safe(promptText(q))}</div>${q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
-  const solution = solShown ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
+  const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q);
+  const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
+  const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
+  let body = `<div class="player-badges">${questionBadges(q)}</div><div class="player-prompt">${safe(promptText(q))}</div>${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
+  const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
   const me = getTeam(current.teamId), hidden = q.fifty_hidden || [];
@@ -1245,8 +1347,9 @@ function playerQuestion() {
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, hidden }) : '';
-    body += `<div class="submitted"><strong>Antwort abgegeben</strong><div class="ans">${safe(mine || '(leer)')}</div></div>`;
+    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>Antwort abgegeben</strong><div class="ans">${safe(mine || '(leer)')}</div></div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
+  else if (ct) body += colorGameHtml(ct);
   else if (mc) {
     const canFifty = me && !me.fifty_used && mc.options.length >= 3 && !hidden.length;
     body += `<div class="mc-help"><span class="small">Tippe auf eure Antwort:</span>${canFifty ? `<button class="btn smallbtn" id="fiftyBtn" type="button">50:50-Joker</button>` : hidden.length ? '<span class="chip">50:50 eingesetzt</span>' : ''}</div>${mcGrid(mc, { buttons: true, hidden })}`;
@@ -1254,7 +1357,56 @@ function playerQuestion() {
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
 }
+function playerColorView(ct, mine, solShown) {
+  const sol = solShown ? ui.solution : null, hasMine = isHexColor(mine);
+  if (sol?.image) {
+    const p = hasMine && isHexColor(sol.text) ? colorScore(mine, sol.text) : null;
+    return `<div class="pcv-compare"><figure><img src="${safe(sol.image)}" alt="Original"><figcaption>Original<br>${hexChip(sol.text)}</figcaption></figure>${hasMine ? `<figure>${tintHtml(ct, mine)}<figcaption>Eure Farbe<br>${hexChip(mine)}</figcaption></figure>` : ''}</div>${p != null ? `<div class="pcv-score">${fmtPct(p)}</div>` : ''}`;
+  }
+  return `<div class="pcv">${tintHtml(ct, hasMine ? mine : null)}</div>`;
+}
+/* Farbregler wie bei dialed.gg: Farbton, Sättigung, Helligkeit als senkrechte Regler */
+let colorDraft = null;
+const CG_THUMB = 30;
+const draftHex = () => colorDraft ? rgbToHex(hsvToRgb(colorDraft.h, colorDraft.s, colorDraft.v)) : null;
+function colorGameHtml(ct) {
+  const track = (k, label, max) => `<div class="cg-track cg-${k}" data-cg="${k}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}"><span class="cg-thumb"></span></div>`;
+  return `<p class="small cg-help">Färbt das Logo mit den drei Reglern ein: Farbton, Sättigung, Helligkeit. Dann auf ✓ tippen.</p>
+    <div class="cg" id="colorGame">${track('h', 'Farbton', 360)}${track('s', 'Sättigung', 100)}${track('v', 'Helligkeit', 100)}
+      <div class="cg-stage">${tintHtml(ct, null, 'cg-logo')}<button class="cg-submit" id="colorSubmit" type="button" aria-label="Farbe abgeben"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    </div>`;
+}
+function bindColorGame() {
+  const game = $('colorGame'), q = activeQuestion; if (!game || !q) return;
+  if (!colorDraft || colorDraft.qid !== q.id) {
+    colorDraft = { qid: q.id, h: Math.floor(Math.random() * 360), s: 0.55, v: 0.75, touched: false };
+    requestAnimationFrame(() => game.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));    // Regler ganz ins Bild holen
+  }
+  const st = colorDraft, layer = game.querySelector('.tint-layer');
+  const tracks = { h: game.querySelector('[data-cg="h"]'), s: game.querySelector('[data-cg="s"]'), v: game.querySelector('[data-cg="v"]') };
+  const pos = { h: () => st.h / 360, s: () => 1 - st.s, v: () => 1 - st.v };
+  const paint = () => {
+    if (layer) layer.style.background = draftHex();
+    tracks.s.style.background = `linear-gradient(to bottom, ${rgbToHex(hsvToRgb(st.h, 1, st.v))}, ${rgbToHex(hsvToRgb(st.h, 0, st.v))})`;
+    tracks.v.style.background = `linear-gradient(to bottom, ${rgbToHex(hsvToRgb(st.h, st.s, 1))}, #000)`;
+    for (const k of ['h', 's', 'v']) { tracks[k].style.setProperty('--t', pos[k]()); tracks[k].setAttribute('aria-valuenow', k === 'h' ? Math.round(st.h) : Math.round(st[k] * 100)); }
+  };
+  const setT = (k, t) => { t = clamp01(t); if (k === 'h') st.h = Math.min(359.9, t * 360); else st[k] = 1 - t; st.touched = true; paint(); };
+  for (const [k, tr] of Object.entries(tracks)) {
+    const fromY = y => { const r = tr.getBoundingClientRect(); return (y - r.top - CG_THUMB / 2) / Math.max(1, r.height - CG_THUMB); };
+    tr.onpointerdown = e => { e.preventDefault(); tr.focus({ preventScroll: true }); try { tr.setPointerCapture(e.pointerId); } catch { } setT(k, fromY(e.clientY)); tr.onpointermove = ev => setT(k, fromY(ev.clientY)); };
+    tr.onpointerup = tr.onpointercancel = tr.onlostpointercapture = () => { tr.onpointermove = null; };
+    tr.onkeydown = e => {
+      const step = e.shiftKey ? 0.1 : 0.01, t = pos[k]();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') setT(k, t + step); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') setT(k, t - step); else return;
+      e.preventDefault();
+    };
+  }
+  $('colorSubmit').onclick = () => { $('colorSubmit').disabled = true; colorDraft.touched = true; submitCurrentAnswer(false, draftHex()); };
+  paint();
+}
 function bindPlayerBody() {
+  bindColorGame();
   const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; }
   const ans = $('playerAnswer');
   if (ans) {
@@ -1393,7 +1545,7 @@ async function manualAward(teamId, delta) {
 function toggleSolution() {
   const q = activeQuestion; if (!q) return;
   if (ui.solution?.qid === q.id) setUi({ solution: null });
-  else setUi({ solution: { qid: q.id, text: hostQuestionDetails?.correct_answer || 'Keine Lösung hinterlegt.' } });
+  else setUi({ solution: { qid: q.id, text: hostQuestionDetails?.correct_answer || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
 function showPodium() { if (confirm('Spiel beenden und Siegerehrung zeigen?')) setUi({ podium: true, ranking: false, showJoin: false }); }
@@ -1481,14 +1633,14 @@ async function buzzNow() {
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;
   autoSubmitBusy = true;
-  let answer = text ?? draftAnswer;
+  let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : draftAnswer);
   if (isFinalActive()) answer = `Einsatz ${myWager ?? 0} | ${answer}`;
   const btn = $('submitAnswer'); if (btn) btn.disabled = true;
   try {
     await rpc('submit_answer', teamArgs({ p_answer: answer }));
     submittedRound = activeRoundKey; vibrate(30); toast(auto ? 'Zeit abgelaufen, Antwort abgegeben' : 'Antwort abgegeben');
   } catch (e) {
-    showError(e); if (btn) btn.disabled = false;
+    showError(e); if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false;
     document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = x.classList.contains('is-gone'); x.classList.remove('is-dim'); });
   } finally { autoSubmitBusy = false; }
   await refreshState();
@@ -1527,11 +1679,13 @@ function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 30, format: 'text', options: ['', '', '', ''], correctLetter: 'A' }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 30, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
   const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: q.duration_seconds || 30 };
+  const ct = colorTaskOf(q);
+  if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
   const mc = parseMC(q.prompt);
   if (mc) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
@@ -1570,7 +1724,7 @@ const slug = s => String(s || 'quiz').normalize('NFD').replace(/[\u0300-\u036f]/
 function exportShape(raw) {
   return { title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(q => ({
     prompt: q.prompt || '', correct_answer: q.correct_answer || '', points: q.points, question_type: q.question_type || 'all',
-    duration_seconds: q.duration_seconds || 30, image_url: q.image_url || null, audio_url: q.audio_url || null })) })) };
+    duration_seconds: q.duration_seconds || 30, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.color_task || null })) })) };
 }
 async function exportQuizzes(ids) {
   const quizzes = [];
@@ -1591,6 +1745,8 @@ function importedBoard(quiz) {
       question_type: ['all', 'team', 'buzzer'].includes(q?.question_type) ? q.question_type : 'all',
       duration_seconds: Math.min(600, Math.max(5, Math.round(Number(q?.duration_seconds) || 30))),
       image_url: https(q?.image_url), audio_url: https(q?.audio_url),
+      color_task: https(q?.color_task?.grey_url) && https(q?.color_task?.mask_url) && isHexColor(q?.correct_answer)
+        ? { grey_url: q.color_task.grey_url, mask_url: q.color_task.mask_url, ...(Array.isArray(q.color_task.pick) && q.color_task.pick.length === 2 ? { pick: q.color_task.pick.map(Number) } : {}), ...(Number(q.color_task.tol) ? { tol: Number(q.color_task.tol) } : {}) } : null,
     })),
   })).filter(c => c.questions.length);
 }
@@ -1745,7 +1901,7 @@ async function duplicateQuiz(id) {
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
     const created = await rpc('create_quiz_set', { p_title: raw.title + ' (Kopie)' });
-    const board = (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(q => ({ prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type, duration_seconds: q.duration_seconds })) }));
+    const board = (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(q => ({ prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.color_task || null, points: q.points, question_type: q.question_type, duration_seconds: q.duration_seconds })) }));
     await rpc('save_quiz_set', { p_quiz_set_id: created[0].quiz_set_id, p_owner_secret: '', p_title: raw.title + ' (Kopie)', p_board: board });
     toast('Kopie erstellt'); renderQuizLibrary();
   } catch (e) { setMsg('libraryError', errText(e)); }
@@ -1758,22 +1914,22 @@ function openBuilderEditor() {
 function questionSummary(q) {
   const img = q._imagePreview || q.image_url;
   const aud = q._audioPreview || q.audio_url;
-  const bits = [q.points + ' Punkte', typeLabel(q.question_type)]; if (q.format === 'mc') bits.push('MC'); if (img) bits.push('Bild'); if (aud) bits.push('Audio');
-  const preview = q.prompt ? q.prompt.slice(0, 50) + (q.prompt.length > 50 ? '…' : '') : (img ? 'Bildfrage' : aud ? 'Hörfrage' : 'Noch leer');
+  const bits = [q.points + ' Punkte', typeLabel(q.question_type)]; if (q.format === 'mc') bits.push('MC'); if (q.format === 'color') bits.push('Farbe'); else if (img) bits.push('Bild'); if (aud) bits.push('Audio');
+  const preview = q.prompt ? q.prompt.slice(0, 50) + (q.prompt.length > 50 ? '…' : '') : (q.format === 'color' && img ? 'Farbfrage' : img ? 'Bildfrage' : aud ? 'Hörfrage' : 'Noch leer');
   return `<span>${bits.join(' · ')}</span><span class="muted small">${safe(preview)}</span>`;
 }
 function questionEditorHtml(q, ci, qi) {
   const key = ci + ':' + qi, img = q._imagePreview || q.image_url || '', aud = q._audioPreview || q.audio_url || '';
-  const answerPart = q.format === 'mc'
+  const answerPart = q.format === 'color' ? colorEditorHtml(q, key, ci, qi) : q.format === 'mc'
     ? `<label>Antwortoptionen</label><div class="field-help" style="margin-top:0">Mindestens zwei Optionen ausfüllen und die richtige mit dem Punkt markieren.</div>
        ${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : `<label>Richtige Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">
        <div class="field-help">Mehrere richtige Antworten mit / trennen. Ist die Lösung eine Zahl, wird es eine Schätzfrage: MOQUIZ schlägt dir die nächste Antwort vor.</div>`;
   return `<details class="question-editor" data-open="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${questionSummary(q)}</summary><div class="question-editor-body">
-    <label>Frage</label><textarea data-q="${key}:prompt" placeholder="Frage eingeben …">${safe(q.prompt)}</textarea>
-    <label>Antwortformat</label><div class="segmented" role="group"><button type="button" data-format="${key}:text" aria-pressed="${q.format !== 'mc'}">Freitext</button><button type="button" data-format="${key}:mc" aria-pressed="${q.format === 'mc'}">Multiple Choice</button></div>
+    <label>Frage</label><textarea data-q="${key}:prompt" placeholder="${q.format === 'color' ? 'z.B. Welche Farbe fehlt im Logo?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Antwortformat</label><div class="segmented" role="group"><button type="button" data-format="${key}:text" aria-pressed="${q.format !== 'mc' && q.format !== 'color'}">Freitext</button><button type="button" data-format="${key}:mc" aria-pressed="${q.format === 'mc'}">Multiple Choice</button><button type="button" data-format="${key}:color" aria-pressed="${q.format === 'color'}">Farbe</button></div>
     ${answerPart}
-    <div class="image-editor"><div class="image-editor-row"><div><label>Bild zur Frage (optional)</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-img="${key}"><div class="field-help">Ideal für Kartenausschnitte, Fotos oder Logos. Max. 8 MB.</div></div>${img ? `<button class="danger-link" type="button" onclick="removeQuestionImage(${ci},${qi})">Bild entfernen</button>` : ''}</div>${img ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}</div>
+    ${q.format === 'color' ? '' : `<div class="image-editor"><div class="image-editor-row"><div><label>Bild zur Frage (optional)</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-img="${key}"><div class="field-help">Ideal für Kartenausschnitte, Fotos oder Logos. Max. 8 MB.</div></div>${img ? `<button class="danger-link" type="button" onclick="removeQuestionImage(${ci},${qi})">Bild entfernen</button>` : ''}</div>${img ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}</div>`}
     <div class="image-editor"><div class="image-editor-row"><div><label>Audio zur Frage (optional)</label><input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg" data-audio="${key}"><div class="field-help">Läuft auf dem Beamer, zum Beispiel für Musikfragen. MP3 oder M4A, max. 15 MB.</div></div>${aud ? `<button class="danger-link" type="button" onclick="removeQuestionAudio(${ci},${qi})">Audio entfernen</button>` : ''}</div>${aud ? `<audio class="audio-preview" controls preload="none" src="${safe(aud)}"></audio>` : ''}</div>
     <div class="mini-grid">
       <div><label>Punkte</label><input type="number" min="0" step="50" data-q="${key}:points" value="${q.points}"></div>
@@ -1811,8 +1967,11 @@ function renderCategoryEditors() {
     if (file.size > 8 * 1024 * 1024) { setMsg('builderError', 'Das Bild darf maximal 8 MB gross sein.'); e.target.value = ''; return; }
     const [ci, qi] = e.target.dataset.img.split(':').map(Number); const q = builderState.categories[ci].questions[qi];
     if (q._imagePreview) URL.revokeObjectURL(q._imagePreview);
-    q._imageFile = file; q._imagePreview = URL.createObjectURL(file); builderOpen.add(ci + ':' + qi); markDirty(); renderCategoryEditors();
+    q._imageFile = file; q._imagePreview = URL.createObjectURL(file); builderOpen.add(ci + ':' + qi);
+    if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null, correct_answer: '' });
+    markDirty(); renderCategoryEditors();
   });
+  bindColorEditors(root);
   root.querySelectorAll('[data-audio]').forEach(el => el.onchange = e => {
     const file = e.target.files?.[0]; if (!file) return;
     if (!audioMime(file)) { setMsg('builderError', 'Bitte eine Audiodatei wählen (MP3, M4A, WAV oder OGG).'); e.target.value = ''; return; }
@@ -1840,7 +1999,121 @@ function removeQuestion(ci, qi) {
   if (!builderState.categories[ci].questions.length) builderState.categories[ci].questions.push(newQuestion(100));
   builderOpen = new Set(); markDirty(); renderCategoryEditors();
 }
-function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null }); markDirty(); renderCategoryEditors(); }
+function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
+
+/* Farbfrage im Editor: auf die gesuchte Farbe tippen, der Bereich wird grau */
+const CE_MAX = 1000, CE_MIN = 480, CE_GREY = [168, 168, 168], ceCache = new Map();
+function colorEditorHtml(q, key, ci, qi) {
+  const img = q._imagePreview || q.image_url || '', hex = isHexColor(q.correct_answer) ? q.correct_answer.toUpperCase() : '';
+  return `<div class="color-editor">
+    <label>Logo oder Bild</label>
+    <div class="image-editor-row"><div><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-img="${key}"><div class="field-help">Am besten ein PNG mit klaren Farbflächen, zum Beispiel ein Logo. Max. 8 MB.</div></div>${img ? `<button class="danger-link" type="button" onclick="removeQuestionImage(${ci},${qi})">Bild entfernen</button>` : ''}</div>
+    ${img ? `<div class="ce-pair">
+        <figure><canvas class="ce-src" data-cpick="${key}" aria-label="Originalbild: auf die gesuchte Farbe tippen"></canvas><figcaption>Original: auf die gesuchte Farbe tippen</figcaption></figure>
+        <figure><canvas class="ce-out ${q.colorPick ? '' : 'is-empty'}" data-cprev="${key}"></canvas><figcaption>${q.colorPick ? 'So sehen es die Teams' : 'Noch keine Farbe gewählt'}</figcaption></figure>
+      </div>
+      <label for="ctol-${key}">Bereich</label><input id="ctol-${key}" type="range" min="4" max="60" step="1" value="${q.colorTol}" data-ctol="${key}">
+      <div class="field-help">Nach rechts werden auch ähnliche Farbtöne und weiche Kanten grau.</div>
+      <label for="chex-${key}">Lösung</label><div class="ce-hex"><span class="swatch" data-cswatch="${key}" style="background:${hex || 'transparent'}"></span><input id="chex-${key}" data-chex="${key}" value="${safe(hex)}" placeholder="#E30613" maxlength="7" spellcheck="false" autocomplete="off"></div>
+      <div class="field-help">Wird beim Antippen übernommen. Kennst du den offiziellen Farbcode, kannst du ihn hier eintragen.</div>`
+    : '<p class="small muted">Lade zuerst ein Bild hoch.</p>'}
+  </div>`;
+}
+function baseCanvasFor(url) {
+  if (!ceCache.has(url)) {
+    const job = (async () => {
+      const res = await fetch(url, { mode: 'cors' }); if (!res.ok) throw new Error('Bild nicht erreichbar');
+      const bmp = await createImageBitmap(await res.blob());
+      const m = Math.max(bmp.width, bmp.height), s = m > CE_MAX ? CE_MAX / m : m < CE_MIN ? CE_MIN / m : 1, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+      c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+      return c;
+    })();
+    ceCache.set(url, job); job.catch(() => ceCache.delete(url));
+  }
+  return ceCache.get(url);
+}
+function sampleColor(base, [x, y]) {
+  const w = base.width, h = base.height, px = Math.round(x * (w - 1)), py = Math.round(y * (h - 1));
+  const x0 = Math.max(0, px - 2), y0 = Math.max(0, py - 2), d = base.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, Math.min(w, px + 3) - x0, Math.min(h, py + 3) - y0).data;
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+  return n ? [r / n, g / n, b / n].map(Math.round) : null;
+}
+function colorizeCanvas(base, target, tol) {
+  const w = base.width, h = base.height, src = base.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  const grey = new ImageData(w, h), mask = new ImageData(w, h), gd = grey.data, md = mask.data, tLab = rgbToLab(target), memo = new Map();
+  for (let i = 0; i < src.length; i += 4) {
+    const a = src[i + 3]; gd[i] = src[i]; gd[i + 1] = src[i + 1]; gd[i + 2] = src[i + 2]; gd[i + 3] = a;
+    if (!a) continue;
+    const key = (src[i] << 16) | (src[i + 1] << 8) | src[i + 2];
+    let wgt = memo.get(key);
+    if (wgt === undefined) {
+      const L = rgbToLab([src[i], src[i + 1], src[i + 2]]), d = Math.hypot(L[0] - tLab[0], L[1] - tLab[1], L[2] - tLab[2]);
+      wgt = d <= tol ? 1 : d >= tol * 2 ? 0 : 1 - (d - tol) / tol; memo.set(key, wgt);
+    }
+    if (!wgt) continue;
+    for (let k = 0; k < 3; k++) gd[i + k] = Math.round(src[i + k] * (1 - wgt) + CE_GREY[k] * wgt);
+    md[i] = md[i + 1] = md[i + 2] = 255; md[i + 3] = Math.round(a * wgt);
+  }
+  const mk = data => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(data, 0, 0); return c; };
+  return { grey: mk(grey), mask: mk(mask) };
+}
+async function drawColorEditor(q, key, takeHex = false) {
+  const root = $('categoryEditors'), src = root.querySelector(`[data-cpick="${key}"]`), out = root.querySelector(`[data-cprev="${key}"]`);
+  const url = q._imagePreview || q.image_url; if (!src || !url) return;
+  let base; try { base = await baseCanvasFor(url); } catch { setMsg('builderError', 'Das Bild konnte nicht geladen werden. Lade es bitte neu hoch.'); return; }
+  src.width = out.width = base.width; src.height = out.height = base.height;
+  const sx = src.getContext('2d'); sx.drawImage(base, 0, 0);
+  const ox = out.getContext('2d'); ox.clearRect(0, 0, out.width, out.height);
+  if (!q.colorPick) return;
+  const target = sampleColor(base, q.colorPick);
+  if (!target) { setMsg('builderError', 'Diese Stelle ist durchsichtig. Tippe bitte direkt auf eine Farbe.'); return; }
+  if (takeHex) {
+    q.correct_answer = rgbToHex(target);
+    const inp = root.querySelector(`[data-chex="${key}"]`), sw = root.querySelector(`[data-cswatch="${key}"]`);
+    if (inp) inp.value = q.correct_answer; if (sw) sw.style.background = q.correct_answer;
+  }
+  ox.drawImage(colorizeCanvas(base, target, q.colorTol).grey, 0, 0);
+  out.classList.remove('is-empty'); const cap = out.parentElement.querySelector('figcaption'); if (cap) cap.textContent = 'So sehen es die Teams';
+  const r = Math.max(6, base.width / 60), cx = q.colorPick[0] * base.width, cy = q.colorPick[1] * base.height;
+  sx.lineWidth = Math.max(2, r / 3); sx.strokeStyle = '#fff'; sx.beginPath(); sx.arc(cx, cy, r, 0, 7); sx.stroke();
+  sx.lineWidth = Math.max(1, r / 6); sx.strokeStyle = '#111'; sx.beginPath(); sx.arc(cx, cy, r + sx.lineWidth * 1.5, 0, 7); sx.stroke();
+}
+function bindColorEditors(root) {
+  const qOf = key => { const [ci, qi] = key.split(':').map(Number); return builderState.categories[ci].questions[qi]; };
+  root.querySelectorAll('[data-cpick]').forEach(cv => {
+    const key = cv.dataset.cpick, q = qOf(key);
+    drawColorEditor(q, key);
+    cv.onclick = e => {
+      const r = cv.getBoundingClientRect();
+      q.colorPick = [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)];
+      q._colorDirty = true; setMsg('builderError'); markDirty(); drawColorEditor(q, key, true);
+    };
+  });
+  root.querySelectorAll('[data-ctol]').forEach(el => {
+    let timer = null;
+    el.oninput = e => { const key = e.target.dataset.ctol, q = qOf(key); q.colorTol = +e.target.value; q._colorDirty = true; markDirty(); clearTimeout(timer); timer = setTimeout(() => drawColorEditor(q, key), 80); };
+  });
+  root.querySelectorAll('[data-chex]').forEach(el => el.oninput = e => {
+    const key = e.target.dataset.chex, q = qOf(key); let v = e.target.value.trim(); if (/^[0-9a-f]{6}$/i.test(v)) v = '#' + v;
+    q.correct_answer = v.toUpperCase(); markDirty();
+    const sw = root.querySelector(`[data-cswatch="${key}"]`); if (sw) sw.style.background = isHexColor(v) ? v : 'transparent';
+  });
+}
+const canvasPng = c => new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(new Error('Bild konnte nicht erzeugt werden')), 'image/png'));
+async function prepareColorTask(q, quizId) {
+  const base = await baseCanvasFor(q._imagePreview || q.image_url);
+  const target = sampleColor(base, q.colorPick); if (!target) throw new Error('Farbfrage: Die angetippte Stelle ist durchsichtig. Bitte direkt auf eine Farbe tippen.');
+  const { grey, mask } = colorizeCanvas(base, target, q.colorTol);
+  const [gb, mb] = await Promise.all([canvasPng(grey), canvasPng(mask)]);
+  const [grey_url, mask_url] = await Promise.all([
+    uploadQuestionImage(new File([gb], 'grau.png', { type: 'image/png' }), quizId, 'image/png'),
+    uploadQuestionImage(new File([mb], 'maske.png', { type: 'image/png' }), quizId, 'image/png'),
+  ]);
+  q.color_task = { grey_url, mask_url, pick: q.colorPick.map(v => Math.round(v * 10000) / 10000), tol: q.colorTol };
+  q._colorDirty = false;
+}
 async function uploadQuestionImage(file, quizId, contentType = file.type) {
   await ensureDb();
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
@@ -1853,7 +2126,11 @@ async function uploadQuestionImage(file, quizId, contentType = file.type) {
 async function uploadPendingQuestionImages() {
   const jobs = [];
   builderState.categories.forEach(c => c.questions.forEach(q => {
-    if (q._imageFile) jobs.push((async () => { q.image_url = await uploadQuestionImage(q._imageFile, builderState.id); q._imageFile = null; if (q._imagePreview) { URL.revokeObjectURL(q._imagePreview); q._imagePreview = null; } })());
+    const colorJob = q.format === 'color' && q.colorPick && (q._colorDirty || q._imageFile || !q.color_task);
+    if (q._imageFile || colorJob) jobs.push((async () => {
+      if (colorJob) await prepareColorTask(q, builderState.id);
+      if (q._imageFile) { q.image_url = await uploadQuestionImage(q._imageFile, builderState.id); q._imageFile = null; if (q._imagePreview) { URL.revokeObjectURL(q._imagePreview); q._imagePreview = null; } }
+    })());
     if (q._audioFile) jobs.push((async () => { q.audio_url = await uploadQuestionImage(q._audioFile, builderState.id, audioMime(q._audioFile)); q._audioFile = null; if (q._audioPreview) { URL.revokeObjectURL(q._audioPreview); q._audioPreview = null; } })());
   }));
   await Promise.all(jobs);
@@ -1864,6 +2141,14 @@ function cleanBoard() {
     title: c.title.trim(),
     questions: c.questions.map((q, qi) => {
       let prompt = q.prompt || '', correct = q.correct_answer || '';
+      if (q.format === 'color') {
+        const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
+        if (!(q.image_url || q._imageFile)) errors.push(where + ': Eine Farbfrage braucht ein Bild.');
+        else if (!q.colorPick) errors.push(where + ': Tippe im Bild auf die Farbe, die erraten werden soll.');
+        else if (!isHexColor(correct)) errors.push(where + ': Die Lösung muss ein Farbcode wie #E30613 sein.');
+        if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
+        correct = correct.trim().toUpperCase();
+      }
       if (q.format === 'mc') {
         const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);
         const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
@@ -1872,7 +2157,7 @@ function cleanBoard() {
         if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
         if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
       }
-      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: Math.min(600, Math.max(5, Number(q.duration_seconds) || 30)) };
+      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: Math.min(600, Math.max(5, Number(q.duration_seconds) || 30)) };
     }),
   }));
   return { board, errors };

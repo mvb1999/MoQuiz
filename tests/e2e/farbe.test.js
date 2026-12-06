@@ -1,0 +1,152 @@
+// Farbfrage: Logo mit grauem Bereich, Teams stellen die Farbe mit drei Reglern ein.
+const { chromium, devices } = require('playwright');
+const { startServer, createWorld } = require('./backend');
+const { BASE, sleep, runner, expect } = require('./lib');
+
+(async () => {
+  const server = await startServer();
+  const W = createWorld();
+  const browser = await chromium.launch();
+  const { step, shot, done } = runner('Farbfrage');
+  const team = part => Object.values(W.teams).find(t => t.name.includes(part));
+  const phone = devices['iPhone 13'];
+
+  const hostCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await W.attachContext(hostCtx, { user: true, name: 'host' });
+  const host = await hostCtx.newPage(); host.on('dialog', d => d.accept());
+  const p1Ctx = await browser.newContext({ ...phone, hasTouch: true }); await W.attachContext(p1Ctx, { name: 'p1' });
+  const p2Ctx = await browser.newContext({ ...phone, hasTouch: true }); await W.attachContext(p2Ctx, { name: 'p2' });
+  const p1 = await p1Ctx.newPage(), p2 = await p2Ctx.newPage();
+
+  // Tippt im senkrechten Regler auf die Stelle t (0 oben, 1 unten)
+  async function setTrack(page, k, t) {
+    await page.locator('#colorGame').evaluate(el => el.scrollIntoView({ block: 'center' })); await sleep(100);
+    const b = await page.locator(`[data-cg="${k}"]`).boundingBox();
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + 15 + t * (b.height - 30));
+    await sleep(80);
+  }
+  const layerColor = page => page.$eval('#colorGame .tint-layer', el => getComputedStyle(el).backgroundColor);
+
+  let screen;
+  await step('Raum, Beamer und zwei Teams', async () => {
+    await host.goto(BASE + '/'); await sleep(400);
+    await host.click('#createRoom'); await sleep(700);
+    const code = (await host.textContent('#hostCode')).trim();
+    const [popup] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]);
+    screen = popup; await screen.setViewportSize({ width: 1920, height: 1080 }); await sleep(600);
+    for (const [p, name] of [[p1, 'Die Quizzards'], [p2, 'Team Fondue']]) {
+      await p.goto(BASE + '/' + code); await p.fill('#teamName', name); await p.click('#joinRoom'); await sleep(600);
+    }
+    await host.click('text=Dieses Quiz spielen'); await sleep(900);
+    await host.selectOption('.board-legend select', '0'); await sleep(300);
+    expect((await host.textContent('button.qcell[aria-label="Film & Serien 300 Punkte"]')).includes('Farbe'), 'Board zeigt «Farbe» nicht');
+  });
+  await step('Farbfrage startet: Handys sehen nur das graue Logo', async () => {
+    await host.click('button.qcell[aria-label="Film & Serien 300 Punkte"]'); await sleep(1100);
+    expect(await p1.isVisible('#colorGame'), 'kein Farbregler');
+    const srcs = await p1.$$eval('#playerBody img', els => els.map(e => e.getAttribute('src')));
+    expect(srcs.length === 1 && srcs[0].endsWith('grau.png'), 'Handy lädt andere Bilder: ' + srcs);
+    expect(await screen.isVisible('.scr-tint img[src$="grau.png"]'), 'Beamer zeigt graues Logo nicht');
+    expect(await host.isVisible('.q-tint'), 'Host zeigt graues Logo nicht');
+    await shot(p1, 'f01-handy-regler', true); await shot(screen, 'f01-beamer-frage');
+  });
+  await step('Regler färben das Logo live ein', async () => {
+    // Ziel #D7263D entspricht etwa Farbton 352°, Sättigung 82 %, Helligkeit 84 %
+    await setTrack(p1, 'h', 352.2 / 360); await setTrack(p1, 's', 1 - 0.823); await setTrack(p1, 'v', 1 - 0.843);
+    const c = await layerColor(p1);
+    const [r, g, b] = c.match(/\d+/g).map(Number);
+    expect(Math.abs(r - 215) < 8 && Math.abs(g - 38) < 8 && Math.abs(b - 61) < 8, 'Farbe ' + c);
+    expect(await p1.getAttribute('[data-cg="h"]', 'aria-valuenow') === '352', 'Farbton ' + await p1.getAttribute('[data-cg="h"]', 'aria-valuenow'));
+    await setTrack(p2, 'h', 0.62); await setTrack(p2, 's', 0.25); await setTrack(p2, 'v', 0.3);
+    await shot(p1, 'f02-handy-eingefaerbt', true);
+  });
+  await step('Tastatur bedient die Regler', async () => {
+    const before = await p2.getAttribute('[data-cg="v"]', 'aria-valuenow');
+    await p2.focus('[data-cg="v"]'); await p2.keyboard.press('ArrowUp');
+    expect(+(await p2.getAttribute('[data-cg="v"]', 'aria-valuenow')) === +before + 1, 'Pfeiltaste wirkt nicht');
+  });
+  await step('Teams geben ihre Farbe ab', async () => {
+    await p1.tap('#colorSubmit'); await p2.tap('#colorSubmit'); await sleep(900);
+    const s1 = Object.entries(W.subs).find(([, x]) => x.team_id === team('Quizzards').id)?.[1];
+    expect(s1 && /^#[0-9A-F]{6}$/.test(s1.answer_text), 'Abgabe ' + s1?.answer_text);
+    expect((await p1.textContent('#playerBody')).includes('Farbe abgegeben'), 'Bestätigung fehlt');
+    expect(await p1.isVisible('.pcv .tint'), 'eigenes Logo nach Abgabe fehlt');
+  });
+  await step('Aufdecken zeigt alle eingefärbten Logos ohne Prozent', async () => {
+    await host.click('text=Antworten jetzt aufdecken'); await sleep(800);
+    expect(await screen.locator('.ctile').count() === 2, 'Kacheln: ' + await screen.locator('.ctile').count());
+    expect(await screen.locator('.ctile-pct').count() === 0, 'Prozent schon sichtbar');
+    expect((await host.textContent('#hostQuestion')).includes('Am nächsten'), 'kein Vorschlag');
+    await shot(screen, 'f03-beamer-aufgedeckt');
+  });
+  await step('Automatisch bewerten: das nächste Team erhält die Punkte', async () => {
+    await host.click('text=Automatisch bewerten'); await sleep(900);
+    expect(team('Quizzards').score === 300, 'Team 1: ' + team('Quizzards').score);
+    expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
+  });
+  await step('Lösung: Original, Prozent und Rangfolge', async () => {
+    await host.keyboard.press('l'); await sleep(800);
+    expect(await screen.isVisible('.scr-color-orig[src$="logo.png"]'), 'Original fehlt auf dem Beamer');
+    const first = await screen.textContent('.ctile >> nth=0');
+    expect(first.includes('Quizzards') && /(9\d|100)[.,]\d %/.test(first), 'erste Kachel: ' + JSON.stringify(first.replace(/\s+/g, ' ')));
+    expect(await screen.locator('.ctile.is-best').count() === 1, 'beste Kachel nicht markiert');
+    const pct = await p1.textContent('.pcv-score');
+    expect(/^(9\d|100)[.,]\d %$/.test(pct.trim()), 'Prozent auf dem Handy: ' + pct);
+    expect(await p1.isVisible('.pcv-compare img[src$="logo.png"]'), 'Handy zeigt Original nicht');
+    await shot(screen, 'f04-beamer-loesung'); await shot(host, 'f04-host', true); await sleep(1800); await shot(p1, 'f04-handy-loesung', true);
+    await host.click('text=Zurück zum Board'); await sleep(700);
+  });
+
+  // ---------- Editor ----------
+  await step('Editor: Logo hochladen und Farbe antippen', async () => {
+    await host.click('#hostBuilderShortcut'); await sleep(600);
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Logos');
+    await host.click('[data-format="0:0:color"]'); await sleep(200);
+    const logo = await (await host.request.get(BASE + '/__test/logo.png')).body();
+    await host.setInputFiles('[data-img="0:0"]', { name: 'logo.png', mimeType: 'image/png', buffer: logo }); await sleep(500);
+    const b = await host.locator('[data-cpick="0:0"]').boundingBox();
+    await host.locator('[data-cpick="0:0"]').click({ position: { x: b.width * 70 / 240, y: b.height * 80 / 160 } }); await sleep(400);
+    expect(await host.inputValue('[data-chex="0:0"]') === '#D7263D', 'Lösung ' + await host.inputValue('[data-chex="0:0"]'));
+    const px = await host.$eval('[data-cprev="0:0"]', c => { const d = c.getContext('2d'), k = c.width / 240; return [...d.getImageData(70 * k, 80 * k, 1, 1).data, ...d.getImageData(180 * k, 80 * k, 1, 1).data]; });
+    expect(px[0] === 168 && px[1] === 168 && px[2] === 168, 'Kreis nicht grau: ' + px.slice(0, 4));
+    expect(px[4] === 34 && px[5] === 34, 'Balken verändert: ' + px.slice(4));
+    await shot(host, 'f05-editor', true);
+  });
+  await step('Editor: Bereich und Lösung anpassen, speichern', async () => {
+    await host.$eval('[data-ctol="0:0"]', el => { el.value = 30; el.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(200);
+    await host.fill('[data-chex="0:0"]', 'e30613');
+    expect(await host.$eval('[data-cswatch="0:0"]', el => getComputedStyle(el).backgroundColor) === 'rgb(227, 6, 19)', 'Farbfeld passt nicht');
+    await host.click('#saveQuiz'); await sleep(1200);
+    const q = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions[0];
+    expect(q.correct_answer === '#E30613', 'Lösung ' + q.correct_answer);
+    expect(q.prompt === 'Welche Farbe fehlt im Logo?', 'Standardfrage fehlt: ' + q.prompt);
+    expect(q.color_task && q.color_task.tol === 30 && Math.abs(q.color_task.pick[0] - 70 / 240) < 0.02, 'Farbaufgabe ' + JSON.stringify(q.color_task));
+    expect(q.color_task.grey_url.includes('/__test/upload/') && q.color_task.mask_url !== q.color_task.grey_url, 'Bilder nicht hochgeladen');
+    const ups = await host.evaluate(() => window.__uploads);
+    expect(ups.filter(u => u.type === 'image/png').length === 3, 'Uploads: ' + JSON.stringify(ups));
+    const mask = await (await host.request.get(q.color_task.mask_url)).body();
+    expect(mask.length > 100 && mask.slice(1, 4).toString() === 'PNG', 'Maske ist kein PNG');
+  });
+  await step('Editor: gespeicherte Farbfrage öffnet wieder mit Vorschau', async () => {
+    await host.click('.library-item:has-text("Logos") >> text=Bearbeiten'); await sleep(600);
+    await host.click('.question-editor summary'); await sleep(600);
+    expect(await host.getAttribute('[data-format="0:0:color"]', 'aria-pressed') === 'true', 'Format nicht Farbe');
+    expect(await host.inputValue('[data-chex="0:0"]') === '#E30613', 'Lösung nicht geladen');
+    const grey = await host.$eval('[data-cprev="0:0"]', c => { const k = c.width / 240; return [...c.getContext('2d').getImageData(70 * k, 80 * k, 1, 1).data]; });
+    expect(grey[0] === 168, 'Vorschau nicht neu berechnet: ' + grey);
+    await host.click('#editorCancel'); await sleep(300);
+  });
+  await step('Editor: ohne angetippte Farbe kein Speichern', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Unfertig');
+    await host.click('[data-format="0:0:color"]'); await sleep(200);
+    const logo = await (await host.request.get(BASE + '/__test/logo.png')).body();
+    await host.setInputFiles('[data-img="0:0"]', { name: 'logo.png', mimeType: 'image/png', buffer: logo }); await sleep(400);
+    await host.click('#saveQuiz'); await sleep(300);
+    expect((await host.textContent('#builderError')).includes('Tippe im Bild'), 'keine Fehlermeldung: ' + await host.textContent('#builderError'));
+  });
+
+  await browser.close(); server.close();
+  process.exit(done() ? 1 : 0);
+})();

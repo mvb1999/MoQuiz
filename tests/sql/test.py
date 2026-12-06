@@ -237,4 +237,38 @@ stats = call('anon', "select public.host_get_game_stats(%s, %s)", (code2, sec2))
 check(len(stats['questions']) == 4 and any(r['points_awarded'] == 200 for r in stats['results']) and len(stats['buzzes']) == 1, 'Rückblick liefert Fragen, Ergebnisse und Buzzer')
 call('anon', "select public.host_get_game_stats(%s, 'falsch')", (code2,), expect_error='Kein Zugriff')
 
+# ---------- Version 3: Farbfrage ----------
+qid3 = call('authenticated', "select quiz_set_id from public.create_quiz_set('Farben')", uid=U1)[0][0]
+CT = {"grey_url": "https://x.supabase.co/grau.png", "mask_url": "https://x.supabase.co/maske.png", "pick": [0.4, 0.6], "tol": 18, "extra": "weg"}
+board3 = [{"title": "Logos", "questions": [
+  {"prompt": "Welche Farbe fehlt?", "correct_answer": "#d7263d", "image_url": "https://x.supabase.co/original.png", "color_task": CT, "points": 100},
+  {"prompt": "Unsichere Maske", "correct_answer": "#112233", "image_url": "https://x.supabase.co/o.png", "color_task": {**CT, "mask_url": "http://boese.ch/m.png"}, "points": 200},
+  {"prompt": "Keine Farbe als Lösung", "correct_answer": "Rot", "image_url": "https://x.supabase.co/o.png", "color_task": CT, "points": 300},
+]}]
+call('authenticated', "select public.save_quiz_set(%s, '', 'Farben', %s::jsonb)", (qid3, json.dumps(board3)), uid=U1)
+eq3 = call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid3,), uid=U1)[0][0]['categories'][0]['questions']
+check(eq3[0]['color_task'] == {"grey_url": CT['grey_url'], "mask_url": CT['mask_url'], "pick": [0.4, 0.6], "tol": 18}, 'Farbaufgabe gespeichert, fremde Felder entfernt')
+check(eq3[0]['correct_answer'] == '#D7263D', 'Farbcode wird einheitlich gross geschrieben')
+check(eq3[1]['color_task'] is None and eq3[2]['color_task'] is None, 'unsichere URL oder fehlender Farbcode ergibt keine Farbaufgabe')
+call('authenticated', "select public.save_quiz_set(%s, '', 'Farben', %s::jsonb)", (qid3, json.dumps([{"title": "Logos", "questions": [{**board3[0]['questions'][0], "color_task": "kaputt"}]}])), uid=U1)
+check(call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid3,), uid=U1)[0][0]['categories'][0]['questions'][0]['color_task'] is None, 'kaputte Farbaufgabe wird ignoriert')
+call('authenticated', "select public.save_quiz_set(%s, '', 'Farben', %s::jsonb)", (qid3, json.dumps(board3)), uid=U1)
+rm3 = call('authenticated', "select * from public.create_room()", uid=U1)[0]; rid3, code3, sec3 = rm3
+call('anon', "select public.host_select_quiz(%s, %s, %s)", (code3, sec3, qid3))
+T3 = call('anon', "select * from public.join_room(%s, 'Farbteam')", (code3,))[0]
+b3 = call('anon', "select public.host_get_board(%s, %s)", (code3, sec3))[0][0]['categories'][0]['questions']
+check(b3[0]['color_task']['pick'] == [0.4, 0.6] and b3[0]['image_url'].endswith('original.png'), 'Host und Beamer erhalten Original und Farbaufgabe')
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code3, sec3, b3[0]['id']))
+pq3 = call('anon', "select public.player_get_active_question(%s, %s)", (code3, T3[2]))[0][0]
+check(pq3['image_url'] is None, 'Handy erhält bei Farbfragen kein Originalbild')
+check(pq3['color_task'] == {"grey_url": CT['grey_url'], "mask_url": CT['mask_url']}, 'Handy erhält nur graue Version und Maske')
+check('correct_answer' not in pq3 and 'D7263D' not in json.dumps(pq3).upper(), 'Handy erhält den Farbcode nicht')
+call('anon', "select public.submit_answer(%s, %s, '#C81E3A')", (code3, T3[2]))
+check(call('anon', "select answer_text from public.get_my_submission(%s, %s)", (code3, T3[2]))[0][0] == '#C81E3A', 'Farbe wird als Antwort gespeichert')
+call('anon', "select public.host_finish_question(%s, %s)", (code3, sec3))
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code3, sec3, b3[1]['id']))
+pq3b = call('anon', "select public.player_get_active_question(%s, %s)", (code3, T3[2]))[0][0]
+check(pq3b['image_url'] is not None and pq3b['color_task'] is None, 'normale Bildfrage bleibt unverändert')
+call('anon', "select public.host_finish_question(%s, %s)", (code3, sec3))
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

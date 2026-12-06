@@ -65,7 +65,16 @@
       async signUp({ email }) { window.__authCalls = (window.__authCalls || []).concat([['signUp', email]]); return { data: { user: { id: 'u9' }, session: {} }, error: null }; },
       async signOut() { window.__mockUser = null; return { error: null }; },
     },
-    storage: { from() { return { async upload() { return { error: null }; }, getPublicUrl(p) { return { data: { publicUrl: 'https://example.com/' + p } }; } }; } },
+    storage: { from() { return {
+      // Hochgeladene Dateien landen beim Testserver und sind dort wieder abrufbar
+      async upload(path, file, opts) {
+        const type = opts?.contentType || file?.type || 'application/octet-stream';
+        (window.__uploads ||= []).push({ path, type, size: file?.size || 0 });
+        const r = await fetch('/__test/upload/' + path, { method: 'POST', headers: { 'Content-Type': type }, body: file });
+        return { error: r.ok ? null : { message: 'Upload fehlgeschlagen' } };
+      },
+      getPublicUrl(p) { return { data: { publicUrl: location.origin + '/__test/upload/' + p } }; },
+    }; } },
   };
   window.supabase = { createClient: () => client };
 })();

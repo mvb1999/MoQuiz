@@ -39,6 +39,23 @@ const { BASE, sleep, runner, expect } = require('./lib');
     const dl = await host.evaluate(() => window.__dialogs || []);
     expect(dl.length === before + 1 && dl.at(-1).includes('verwerfen'), 'keine Warnung bei ungespeicherten Änderungen');
   });
+  await step('Wer antwortet gilt für die ganze Kategorie', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    expect(await host.locator('[data-q$=":question_type"]').count() === 0, 'Auswahl pro Frage noch da');
+    await host.fill('#quizTitle', 'Buzzerrunde');
+    expect(await host.getAttribute('[data-cat-type="0:all"]', 'aria-pressed') === 'true', 'Standard ist nicht «Alle antworten»');
+    await host.click('[data-cat-type="0:buzzer"]'); await sleep(200);
+    expect((await host.textContent('[data-cat-toggle="0"] .cat-count')).includes('Buzzer'), 'Kopf zeigt die Art nicht');
+    await host.fill('[data-q="0:0:prompt"]', 'Wer war zuerst?'); await host.fill('[data-q="0:0:correct_answer"]', 'Ich');
+    await host.click('#saveQuiz'); await sleep(700);
+    const cats = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1]);
+    expect(cats[0].questions.every(q => q.question_type === 'buzzer'), 'Kategorie 1: ' + cats[0].questions.map(q => q.question_type));
+    expect(cats.slice(1).every(c => c.questions.every(q => q.question_type === 'all')), 'andere Kategorien verändert');
+    await host.click('.library-item:has-text("Buzzerrunde") >> text=Bearbeiten'); await sleep(500);
+    expect(await host.getAttribute('[data-cat-type="0:buzzer"]', 'aria-pressed') === 'true', 'Art nach dem Laden falsch');
+    await shot(host, 'ed-kategorie-art', true);
+    await host.click('#editorCancel'); await sleep(300);
+  });
   await step('Prüfung: Bildfrage braucht ein Bild', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Kaputt'); await host.fill('[data-q="0:0:prompt"]', 'Frage');

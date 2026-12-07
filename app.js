@@ -28,6 +28,13 @@ const $ = id => document.getElementById(id);
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
 const normaliseCode = v => String(v ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 const typeLabel = t => ({ buzzer: 'Buzzer', all: 'Alle antworten', team: 'Ein Team' }[t] || t);
+const TYPES = [['all', 'Alle antworten'], ['team', 'Ein Team'], ['buzzer', 'Buzzer']];
+/* Wer antwortet, wird pro Kategorie festgelegt. Gespeichert wird es weiterhin bei jeder Frage;
+   bei älteren Quizzes mit gemischten Arten gilt die häufigste Art der Kategorie. */
+function categoryType(qs) {
+  const n = {}; for (const q of qs) n[q.question_type || 'all'] = (n[q.question_type || 'all'] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || 'all';
+}
 function storageGet(key) { try { return window.localStorage?.getItem(key) ?? null; } catch { return null; } }
 function storageSet(key, value) { try { window.localStorage?.setItem(key, value); return true; } catch { return false; } }
 function storageRemove(key) { try { window.localStorage?.removeItem(key); return true; } catch { return false; } }
@@ -996,11 +1003,12 @@ function boardGridHtml({ interactive }) {
   if (!boardCategories.length) return '<div class="card"><p class="muted">Dieses Quiz hat noch keine Kategorien.</p></div>';
   return `<div class="board-wrap"><div class="board">${boardCategories.map(c => {
     const qs = boardQuestions.filter(q => q.category_id === c.id).sort((a, b) => a.position - b.position);
-    return `<div class="category-col"><div class="category-title">${safe(c.title)}</div>${qs.map(q => {
+    const ctype = categoryType(qs);
+    return `<div class="category-col"><div class="category-title">${safe(c.title)}${ctype !== 'all' ? `<span class="category-type">${typeLabel(ctype)}</span>` : ''}</div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const dbl = hostDoubles.ids.includes(q.id) && !used;
-      const tags = [q.question_type !== 'all' ? typeLabel(q.question_type) : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${dbl ? '<span class="dbl" title="Überraschungsfeld: doppelte Punkte">×2</span>' : ''}${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1765,8 +1773,8 @@ async function leavePlayerConfirm() {
    Editor
    ========================================================= */
 function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', color_task: null, colorPick: null, colorTol: 18 }; }
-function newCategory(title = 'Kategorie') { return { title, questions: [newQuestion(100)] }; }
-function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
+function newCategory(title = 'Kategorie') { return { title, question_type: 'all', questions: [newQuestion(100)] }; }
+function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), question_type: 'all', questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
   const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
@@ -1802,7 +1810,7 @@ async function editQuiz(id) {
   if (!requireAccount(() => editQuiz(id))) return;
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
-    builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(fromStoredQuestion) })) };
+    builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
     builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); markDirty(false);
   } catch (e) { setMsg('libraryError', errText(e)); }
 }
@@ -1831,7 +1839,7 @@ const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
 function questionSummary(q) {
   const fmt = { color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
-  const tags = [fmt, q.question_type !== 'all' ? typeLabel(q.question_type) : ''].filter(Boolean).join(', ');
+  const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
 }
@@ -1859,7 +1867,6 @@ function questionEditorHtml(q, ci, qi) {
     ${answer}
     <div class="q-foot">
       <div><label>Punkte</label><input type="number" min="0" step="50" data-q="${key}:points" value="${q.points}"></div>
-      <div><label>Wer antwortet</label><select data-q="${key}:question_type"><option value="all" ${q.question_type === 'all' ? 'selected' : ''}>Alle antworten</option><option value="team" ${q.question_type === 'team' ? 'selected' : ''}>Ein Team</option><option value="buzzer" ${q.question_type === 'buzzer' ? 'selected' : ''}>Buzzer</option></select></div>
       ${trashBtn(`removeQuestion(${ci},${qi})`, 'Frage löschen')}
     </div>
   </div></details>`;
@@ -1869,11 +1876,13 @@ function renderCategoryEditors() {
     const open = builderCatOpen.has(ci);
     return `<section class="cat ${open ? 'is-open' : ''}">
       <div class="cat-head">
-        <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}</span>${ICON_CHEV}</button>
+        <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}${(c.question_type || 'all') !== 'all' ? ', ' + typeLabel(c.question_type) : ''}</span>${ICON_CHEV}</button>
         ${trashBtn(`removeCategory(${ci})`, 'Kategorie löschen')}
       </div>
       ${open ? `<div class="cat-body">
         <label for="cat-${ci}">Name</label><input id="cat-${ci}" data-cat-title="${ci}" value="${safe(c.title)}">
+        <label>Wer antwortet</label>
+        <div class="segmented cat-type" role="group" aria-label="Wer antwortet">${TYPES.map(([t, l]) => `<button type="button" data-cat-type="${ci}:${t}" aria-pressed="${(c.question_type || 'all') === t}">${l}</button>`).join('')}</div>
         <div class="q-list">${c.questions.map((q, qi) => questionEditorHtml(q, ci, qi)).join('')}</div>
         <button class="btn ghost smallbtn add-q" type="button" onclick="addQuestion(${ci})">+ Frage</button>
       </div>` : ''}
@@ -1896,6 +1905,10 @@ function renderCategoryEditors() {
       const sum = e.target.closest('details')?.querySelector('summary'); if (sum) sum.innerHTML = questionSummary(q);
     };
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
+  });
+  root.querySelectorAll('[data-cat-type]').forEach(el => el.onclick = e => {
+    const [ci, t] = e.currentTarget.dataset.catType.split(':'); const c = builderState.categories[+ci];
+    if ((c.question_type || 'all') === t) return; c.question_type = t; markDirty(); renderCategoryEditors();
   });
   root.querySelectorAll('[data-format]').forEach(el => el.onclick = e => {
     const [ci, qi, f] = e.currentTarget.dataset.format.split(':'); const q = builderState.categories[+ci].questions[+qi];
@@ -2090,7 +2103,7 @@ function cleanBoard() {
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
-      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: 45 };
+      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: c.question_type || 'all', duration_seconds: 45 };
     }),
   }));
   return { board, errors };

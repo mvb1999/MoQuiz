@@ -160,7 +160,7 @@ body[data-mode=home] .brand{visibility:hidden}
 .board-wrap{overflow-x:auto;padding:4px 6px 12px 2px}
 .board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(140px,1fr);gap:12px;min-width:max-content}
 .category-col{display:grid;gap:10px;align-content:start}
-.category-title{min-height:72px;background:var(--pink);border:2px solid var(--ink);border-radius:10px;padding:10px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:17px;letter-spacing:-.01em;line-height:1.05}
+.category-title{min-height:72px;background:var(--pink);border:2px solid var(--ink);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:17px;letter-spacing:-.01em;line-height:1.05}
 .category-col:nth-child(4n+2) .category-title{background:var(--yellow)}
 .category-col:nth-child(4n+3) .category-title{background:var(--green)}
 .category-col:nth-child(4n+4) .category-title{background:var(--blue)}
@@ -573,9 +573,9 @@ kbd{display:inline-block;min-width:30px;text-align:center;border:1.5px solid var
 .question-editor-body textarea{min-height:0}
 .media-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
 .media-label{font-weight:700;font-size:14px;min-width:46px}
-.q-foot{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:12px;align-items:end}
+.q-foot{display:grid;grid-template-columns:120px auto;justify-content:space-between;gap:12px;align-items:end}
 .add-q{margin-top:14px}
-@media(max-width:560px){.q-foot{grid-template-columns:1fr 1fr}.q-foot .icon-btn{grid-column:2;justify-self:end}.q-tags{display:none}.cat-body{padding:0 12px 14px}}
+@media(max-width:560px){.q-tags{display:none}.cat-body{padding:0 12px 14px}}
 .select-sm{background-color:#fff;border-color:var(--line)}
 .join-card input:focus{border-color:var(--ink)}
 
@@ -608,3 +608,5 @@ kbd{display:inline-block;min-width:30px;text-align:center;border:1.5px solid var
 .sound-btn:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 #host>.sound-btn{position:fixed;right:16px;bottom:16px;z-index:30}
 #host{padding-bottom:56px}
+.category-type{font-size:.68em;font-weight:600;letter-spacing:0;opacity:.75}
+.cat-body .cat-type{margin-bottom:6px}

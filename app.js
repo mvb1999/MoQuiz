@@ -1161,7 +1161,7 @@ function renderScreen() {
 }
 function screenLobby() {
   const teams = teamsState;
-  return `<div class="scr-head"><div class="scr-brand">MOQUIZ</div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
+  return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="1731" height="570"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
   <div class="scr-lobby">
     <div>
       <h1>Mitspielen!</h1>
@@ -1176,7 +1176,7 @@ function screenBoard() {
   const rank = ui.ranking ? screenRanking() : '';
   const armed = sortedTeams().filter(t => t.joker_state === 'armed');
   const jk = armed.length ? `<div class="scr-jokers"><span>🃏 Joker gesetzt:</span>${armed.map(t => `<span class="tchip">${teamBadge(t)}&nbsp;<b>${t.joker_amount}</b></span>`).join('')}</div>` : '';
-  return `<div class="scr-head"><div><div class="scr-brand">MOQUIZ</div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>${joinMiniHtml()}</div>${jk}${boardGridHtml({ interactive: false })}${rank}`;
+  return `<div class="scr-head"><div><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="1731" height="570"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>${joinMiniHtml()}</div>${jk}${boardGridHtml({ interactive: false })}${rank}`;
 }
 function screenRanking() {
   const teams = sortedTeams(); const max = Math.max(1, ...teams.map(t => t.score));

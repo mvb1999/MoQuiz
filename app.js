@@ -112,13 +112,28 @@ const Sfx = (() => {
     double: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .15, { type: 'triangle', vol: .15, delay: i * .1 })),
     fanfare: () => [392, 523, 659, 784, 659, 784].forEach((f, i) => tone(f, i === 5 ? .7 : .16, { type: 'triangle', vol: .17, delay: i * .15 })),
   };
-  return {
-    play(name) { if (enabled && sounds[name]) { try { sounds[name](); } catch { /* ignorieren */ } } },
+  /* Der Beamer wird vom Host-Fenster geöffnet. Hat der Beamer selbst noch keine Freigabe
+     für Ton (der Browser verlangt einen Klick im Fenster), spielt das Host-Fenster die Töne.
+     Beide laufen auf demselben Laptop, der Ton kommt also aus denselben Lautsprechern. */
+  const ownRunning = () => !!ctx && ctx.state === 'running';
+  function opener() { try { const o = window.opener; return o && !o.closed && o.moquizSfx?.ownRunning() ? o.moquizSfx : null; } catch { return null; } }
+  const api = {
+    play(name) {
+      if (!enabled || !sounds[name]) return;
+      const o = !ownRunning() && opener();
+      if (o) { o.playRaw(name); return; }
+      try { sounds[name](); } catch { /* ignorieren */ }
+    },
+    playRaw(name) { try { sounds[name]?.(); } catch { /* ignorieren */ } },
+    ownRunning,
     unlock() { ensure(); },
     get enabled() { return enabled; },
     set enabled(v) { enabled = !!v; storageSet('moquizSound', v ? 'on' : 'off'); if (v) ensure(); },
-    get running() { return !!ctx && ctx.state === 'running'; },
+    sync(v) { enabled = !!v; },
+    get running() { return ownRunning() || !!opener(); },
   };
+  window.moquizSfx = api;
+  return api;
 })();
 function vibrate(pattern) { try { navigator.vibrate?.(pattern); } catch { /* nicht unterstützt */ } }
 
@@ -640,7 +655,9 @@ function onBroadcast(event, p) {
       if (current.mode === 'host') { if ((p.rev || 0) > (ui.rev || 0)) { ui = { ...defaultUi(), ...p }; storageSet(uiKey(), JSON.stringify(ui)); render(); } }
       else applyUi(p);
       break;
-    case 'hello': if (current.mode === 'host') broadcastUi(); break;
+    case 'hello': if (current.mode === 'host') { broadcastUi(); sendBroadcast('sound', { on: Sfx.enabled }); } break;
+    case 'sound': if (hostLike() && !!p.on !== Sfx.enabled) { Sfx.enabled = !!p.on; render(); } break;
+    case 'room-closed': if (current.mode !== 'host') roomGone('Der Raum wurde geschlossen.'); break;
     case 'screen-alive': lastScreenAlive = Date.now(); break;
     case 'grade': onGradeEvent(p); break;
     case 'award': if (current.mode === 'player' && p.teamId === current.teamId) toast(signed(p.delta) + ' Punkte vom Host'); break;
@@ -684,6 +701,12 @@ function showFeedback(delta) {
 /* Töne spielen auf dem Beamer. Ist keiner offen, spielt die Host-Steuerung. */
 function soundOwner() { return current.mode === 'screen' || (current.mode === 'host' && Date.now() - lastScreenAlive > 10000); }
 function playFx(name) { if (name && soundOwner()) Sfx.play(name); }
+/* Ton ein oder aus: gilt für Host, Beamer und Handy-Steuerung gleichzeitig */
+function setSound(on) {
+  Sfx.enabled = on;
+  if (current.roomId && hostLike()) sendBroadcast('sound', { on });
+  setTimeout(render, 80);
+}
 setInterval(() => { if (current.mode === 'screen' && current.roomId) sendBroadcast('screen-alive', {}); }, 4000);
 
 /* Hörfragen: Das Audio läuft dort, wo auch die Töne laufen (Beamer, sonst Host). */
@@ -759,6 +782,7 @@ async function refreshState() {
       ]);
       hostQuestionDetails = d?.[0] || null; hostSubmissions = s || [];
     } else { hostQuestionDetails = null; hostSubmissions = []; }
+    if (current.mode === 'host') setTimeout(maybeAutoColor, 0);
 
     if (current.mode === 'player') {
       if (roomState.active_question_id) { const d = await rpc('get_my_submission', teamArgs()); mySubmission = d?.[0] || null; }
@@ -776,10 +800,13 @@ async function refreshState() {
   }
 }
 const errorTarget = () => ({ host: 'hostError', player: 'playerError', screen: 'hostError' }[current.mode] || 'hostHomeError');
-function roomGone() {
+let closingRoom = false;
+function roomGone(text = 'Dieser Raum existiert nicht mehr.') {
+  if (closingRoom || !current.roomId) return;
   const mode = current.mode; leaveRoom(); show('home');
-  setMsg(mode === 'host' ? 'hostHomeError' : 'joinError', 'Dieser Raum existiert nicht mehr.');
-  if (mode === 'screen') { show('screen'); setHtml('screenBody', screenMessage('Dieser Raum existiert nicht mehr.')); }
+  ['teamModal', 'teamPhoneModal', 'emojiModal', 'phoneModal', 'finalModal', 'keysModal'].forEach(id => $(id)?.classList.add('hidden'));
+  setMsg(mode === 'host' ? 'hostHomeError' : 'joinError', text);
+  if (mode === 'screen') { show('screen'); setHtml('screenBody', screenMessage(text)); }
 }
 async function loadBoard(quizSetId) {
   const data = await rpc('host_get_board', hostArgs());
@@ -921,7 +948,6 @@ function renderHost() {
   $('hostCode').textContent = current.code || '----';
   $('hostJoinUrl').innerHTML = `Mitspielen auf<br><b>${safe(joinHost())}/${safe(current.code || '')}</b>`;
   $('hostQuizName').textContent = ui.quizTitle || quizSets.find(q => q.id === roomState?.quiz_set_id)?.title || (roomState?.quiz_set_id ? 'Quiz' : 'Noch kein Quiz gewählt');
-  $('hostState').textContent = ui.podium ? 'Siegerehrung' : roomState ? ({ lobby: 'Lobby', board: 'Board', question: 'Frage läuft', buzzer: 'Buzzer-Frage', results: 'Auswertung' }[roomState.phase] || roomState.phase) : 'Verbinde …';
   soundButton('soundToggle', Sfx.enabled, Sfx.enabled ? 'Ton ausschalten' : 'Ton einschalten');
   renderTeamList();
   if (!roomState) return;
@@ -980,15 +1006,13 @@ function boardGridHtml({ interactive }) {
   }).join('')}</div></div>`;
 }
 function renderHostBoard() {
-  const remaining = boardQuestions.filter(q => !usedQuestionIds.has(q.id) && hasContent(q)).length;
   const strip = ui.ranking ? `<div class="leaderboard-strip">${sortedTeams().map(t => `<div class="leader-chip"><strong>${rankOf(t.id)}. ${safe(teamLabel(t))}</strong> ${t.score}</div>`).join('')}</div>` : '';
   setHtml('hostBoard', `<div class="section-title">
-      <div><h2 style="margin:0">Quiz-Board</h2><div class="small muted">Noch ${plural(remaining, 'Frage', 'Fragen')} offen</div></div>
+      <h2 style="margin:0">Quiz-Board</h2>
       <div class="toolbar">
         <button class="btn smallbtn ${ui.ranking ? 'is-on' : ''}" onclick="toggleRanking()">${ui.ranking ? 'Rangliste ausblenden' : 'Rangliste zeigen'}</button>
         <button class="btn secondary smallbtn" onclick="openFinalPicker()">Finalrunde</button>
         <button class="btn pink smallbtn" onclick="showPodium()">Spiel beenden</button>
-        <button class="linkbtn" onclick="changeQuiz()">Quiz wechseln</button>
       </div>
     </div>${strip}${boardGridHtml({ interactive: true })}
     <div class="board-legend">
@@ -1493,6 +1517,23 @@ async function finishToPodium() {
   setUi({ solution: null, double: null, final: null, podium: true });
   await refreshState();
 }
+/* Farbfrage: Haben alle ihre Farbe abgegeben (oder ist die Zeit samt Nachfrist um),
+   erhält das beste Team sofort die Punkte, und Beamer und Handys zeigen die Lösung. */
+let autoColorKey = null, zeroSince = 0;
+async function maybeAutoColor() {
+  if (current.mode !== 'host' || !roomState?.active_question_id || autoColorKey === activeRoundKey) return;
+  const q = activeQuestion;
+  if (!q || q.id !== roomState.active_question_id || !colorTaskOf(q) || q.question_type === 'buzzer') return;
+  if (!isHexColor(hostQuestionDetails?.correct_answer || '')) return;
+  const rows = rowsForQuestion(q); if (!rows.length) return;
+  const all = rows.every(r => r.sub?.submitted_at);
+  const late = zeroSince && Date.now() - zeroSince > 6000;
+  if (!all && !roomState.question_revealed && !late) return;
+  autoColorKey = activeRoundKey;
+  if (q.question_type === 'all' && !roomState.question_revealed) await hostCall('host_reveal_answers');
+  if (rows.some(r => r.sub?.submitted_at)) await applySuggestions(true); else await refreshState();
+  if (activeQuestion?.id === q.id && ui.solution?.qid !== q.id) toggleSolution();
+}
 const closeBuzzer = async () => { await hostCall('host_close_buzzer'); await refreshState(); };
 const reopenBuzzer = async () => { await hostCall('host_reopen_buzzer'); await refreshState(); };
 const revealAnswers = async () => { await hostCall('host_reveal_answers'); await refreshState(); };
@@ -1587,8 +1628,15 @@ const controlLink = () => location.origin + '/?steuerung#' + controlToken();
 function openPhoneControl() { $('phoneQr').innerHTML = qrSvg(controlLink(), 'QR-Code für die Steuerung'); $('phoneModal').classList.remove('hidden'); }
 function switchToScreen() { $('phoneModal').classList.add('hidden'); location.href = '/?beamer#' + hostToken(); }
 async function leaveHostConfirm() {
-  if (!(await askConfirm('Raum schliessen? Danach kommst du mit diesem Gerät nicht mehr in die Steuerung.', { ok: 'Raum schliessen', danger: true }))) return;
-  leaveRoom(); show('home');
+  if (!(await askConfirm('Raum schliessen? Alle Teams und der Beamer verlassen den Raum.', { ok: 'Raum schliessen', danger: true }))) return;
+  closingRoom = true;
+  try {
+    try { await rpc('host_close_room', hostArgs()); }
+    catch (e) { if (!/Could not find the function/i.test(e.message)) { showError(e); return; } }
+    // Allen Geräten im Raum Bescheid geben, bevor die Verbindung getrennt wird
+    try { await uiChannel?.send({ type: 'broadcast', event: 'room-closed', payload: {} }); } catch { /* offline */ }
+    leaveRoom(); show('home');
+  } finally { closingRoom = false; }
 }
 
 /* =========================================================
@@ -1598,7 +1646,7 @@ let selfieData = null;
 function renderEmojiPicker() {
   const list = TEAM_EMOJIS.includes(selectedEmoji) || !selectedEmoji ? TEAM_EMOJIS : [selectedEmoji, ...TEAM_EMOJIS.slice(0, -1)];
   $('emojiPicker').innerHTML = list.map(e => `<button type="button" data-emoji="${e}" aria-pressed="${!selfieData && e === selectedEmoji}" aria-label="Emoji ${e}">${e}</button>`).join('')
-    + `<button type="button" class="pick-more" id="moreEmoji" aria-label="Alle Emojis">+</button>`
+    + `<button type="button" class="pick-more" id="moreEmoji" aria-label="Alle Emojis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>`
     + `<button type="button" class="pick-selfie" id="takeSelfie" aria-pressed="${!!selfieData}" aria-label="${selfieData ? 'Selfie neu aufnehmen' : 'Selfie aufnehmen'}">${selfieData ? `<img src="${selfieData}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'}</button>`;
   $('emojiPicker').querySelectorAll('[data-emoji]').forEach(b => b.onclick = () => { selectedEmoji = b.dataset.emoji; selfieData = null; renderEmojiPicker(); });
   $('moreEmoji').onclick = openEmojiSheet;
@@ -2089,7 +2137,9 @@ function tick() {
     if (rem === 0 && lastRem > 0) { playFx('end'); if (current.mode === 'player' && canAnswerNow() && !mySubmission) vibrate(200); }
   }
   const changedToZero = rem === 0 && lastRem !== 0;
+  if (changedToZero) zeroSince = Date.now(); else if (rem !== 0) zeroSince = 0;
   lastRem = rem;
+  if (zeroSince && current.mode === 'host') maybeAutoColor();
   if (hostLike() && activeQuestion?.question_type === 'all' && changedToZero) render();
   if (current.mode === 'player' && roomState.active_question_id && activeQuestion) {
     if (canAnswerNow() && !mySubmission && !roomState.question_revealed && !roomState.question_paused && rem === 0) submitCurrentAnswer(true);
@@ -2133,13 +2183,12 @@ function bindStatic() {
   $('addCategory').onclick = addCategory;
   $('saveQuiz').onclick = saveQuiz; $('saveQuizBottom').onclick = saveQuiz;
   $('quizTitle').oninput = e => { if (builderState) { builderState.title = e.target.value; markDirty(); } };
-  $('hostBuilderShortcut').onclick = () => openBuilder('host');
   $('openScreen').onclick = openScreen;
   $('phoneControl').onclick = openPhoneControl;
   $('closePhone').onclick = () => $('phoneModal').classList.add('hidden');
   $('switchToScreen').onclick = switchToScreen;
   $('copyControlLink').onclick = () => copyText(controlLink(), 'Steuerungslink kopiert');
-  $('soundToggle').onclick = () => { Sfx.enabled = !Sfx.enabled; render(); };
+  $('soundToggle').onclick = () => setSound(!Sfx.enabled);
   $('leaveHost').onclick = leaveHostConfirm;
   $('leavePlayer').onclick = leavePlayerConfirm;
   $('addPhone').onclick = openTeamPhone;
@@ -2148,7 +2197,8 @@ function bindStatic() {
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
   $('cancelTeamPicker').onclick = closeTeamPicker;
   $('cancelFinal').onclick = () => $('finalModal').classList.add('hidden');
-  $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) Sfx.unlock(); else Sfx.enabled = !Sfx.enabled; setTimeout(render, 80); };
+  $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) { Sfx.unlock(); setTimeout(render, 80); } else setSound(!Sfx.enabled); };
+  window.addEventListener('storage', e => { if (e.key === 'moquizSound' && e.newValue) { Sfx.sync(e.newValue !== 'off'); render(); } });
   $('scrFull').onclick = toggleFullscreen;
   document.addEventListener('keydown', e => {
     if (current.mode === 'screen' && (e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) toggleFullscreen();

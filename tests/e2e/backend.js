@@ -185,6 +185,12 @@ function createWorld() {
       }
       notify('rooms', r.id); return ok(null);
     },
+    host_close_room: (a) => {
+      const r = hostRoom(a); if (!r) return err('Kein Zugriff auf diesen Raum.');
+      for (const [id, t] of Object.entries(W.teams)) if (t.room_id === r.id) { delete W.teams[id]; delete W.avatars?.[id]; }
+      for (const k of Object.keys(W.subs)) if (k.startsWith(r.id + ':')) delete W.subs[k];
+      delete W.rooms[r.id]; W.log.push(['close', r.code]); return ok(null);
+    },
     host_reveal_answers: (a) => { const r = hostRoom(a); r.question_revealed = true; notify('rooms', r.id); return ok(null); },
     host_add_time: (a) => { const r = hostRoom(a); if (r.question_paused) r.paused_remaining_seconds += a.p_seconds; else r.question_ends_at = new Date(new Date(r.question_ends_at).getTime() + a.p_seconds * 1000).toISOString(); notify('rooms', r.id); return ok(null); },
     host_toggle_pause: (a) => {

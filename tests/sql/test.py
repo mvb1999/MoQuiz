@@ -305,4 +305,15 @@ check(n_av == 1, f'alte Teambilder werden gelöscht ({n_av} übrig)')
 call('anon', "select public.player_set_avatar(%s, %s, '')", (code3, T4[2]))
 check(len(call('anon', "select * from public.get_team_avatars(%s)", (code3,))) == 0, 'Teambild entfernen')
 
+# ---------- Version 6: Raum schliessen ----------
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code3, T4[2], img))
+call('anon', "select public.host_close_room(%s, 'falsch')", (code3,), expect_error='Kein Zugriff')
+call('anon', "select public.host_close_room(%s, %s)", (code3, sec3))
+check(len(call('anon', "select * from public.rooms where id = %s", (rid3,))) == 0, 'Raum ist gelöscht')
+check(len(call('anon', "select * from public.teams where room_id = %s", (rid3,))) == 0, 'Teams sind mitgelöscht')
+with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
+    left = c.execute("select (select count(*) from private.team_avatars where room_id = %s) + (select count(*) from private.submissions where room_id = %s) + (select count(*) from private.team_tokens where room_id = %s)", (rid3, rid3, rid3)).fetchone()[0]
+check(left == 0, f'Antworten, Teambilder und Zugänge sind mitgelöscht ({left} übrig)')
+call('anon', "select * from public.submit_answer(%s, %s, 'x')", (code3, T4[2]), expect_error='nicht mehr in diesem Raum')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

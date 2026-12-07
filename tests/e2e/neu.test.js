@@ -141,7 +141,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(await screen.isVisible('.podium'), 'nicht zurück zur Siegerehrung');
   });
   await step('Quizübersicht ohne Export und Import', async () => {
-    await host.click('#hostBuilderShortcut'); await sleep(700);
+    await host.click('#openBuilder'); await sleep(700);
     expect(!(await host.isVisible('text=Exportieren')) && !(await host.isVisible('text=Datei importieren')), 'Export oder Import noch sichtbar');
   });
   await browser.close(); server.close();

@@ -70,26 +70,23 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(+(await p2.getAttribute('[data-cg="v"]', 'aria-valuenow')) === +before + 1, 'Pfeiltaste wirkt nicht');
   });
   await step('Teams geben ihre Farbe ab', async () => {
-    await p1.tap('#colorSubmit'); await p2.tap('#colorSubmit'); await sleep(900);
+    await p1.tap('#colorSubmit'); await sleep(700);
     const s1 = Object.entries(W.subs).find(([, x]) => x.team_id === team('Quizzards').id)?.[1];
     expect(s1 && /^#[0-9A-F]{6}$/.test(s1.answer_text), 'Abgabe ' + s1?.answer_text);
     expect((await p1.textContent('#playerBody')).includes('Farbe abgegeben'), 'Bestätigung fehlt');
     expect(await p1.isVisible('.pcv .tint'), 'eigenes Logo nach Abgabe fehlt');
+    expect(team('Quizzards').score === 0 && !(await host.isVisible('text=Lösung verbergen')), 'schon gewertet, obwohl ein Team fehlt');
+    await p2.tap('#colorSubmit'); await sleep(300);
   });
-  await step('Aufdecken zeigt alle eingefärbten Logos ohne Prozent', async () => {
-    await reveal(host); await sleep(800);
-    expect(await screen.locator('.ctile').count() === 2, 'Kacheln: ' + await screen.locator('.ctile').count());
-    expect(await screen.locator('.ctile-pct').count() === 0, 'Prozent schon sichtbar');
-    expect((await host.textContent('#hostQuestion')).includes('Am nächsten'), 'kein Vorschlag');
-    await shot(screen, 'f03-beamer-aufgedeckt');
-  });
-  await step('Automatisch bewerten: das nächste Team erhält die Punkte', async () => {
-    await host.click('text=Automatisch bewerten'); await sleep(900);
+  await step('Nach der letzten Abgabe: Punkte und Lösung sofort, ohne Klick', async () => {
+    await sleep(1200);
     expect(team('Quizzards').score === 300, 'Team 1: ' + team('Quizzards').score);
     expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
+    expect(await screen.locator('.ctile').count() === 2, 'Kacheln: ' + await screen.locator('.ctile').count());
+    expect(!(await host.isVisible('text=Automatisch bewerten')), 'Knopf «Automatisch bewerten» noch da');
+    expect(await host.isVisible('text=Lösung verbergen'), 'Lösung nicht automatisch gezeigt');
   });
   await step('Lösung: Original, Prozent und Rangfolge', async () => {
-    await host.keyboard.press('l'); await sleep(800);
     expect(await screen.isVisible('.scr-color-orig[src$="logo.png"]'), 'Original fehlt auf dem Beamer');
     const first = await screen.textContent('.ctile >> nth=0');
     expect(first.includes('Quizzards') && /(9\d|100)[.,]\d %/.test(first), 'erste Kachel: ' + JSON.stringify(first.replace(/\s+/g, ' ')));
@@ -113,7 +110,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
   // ---------- Editor ----------
   await step('Editor: Logo hochladen und Farbe antippen', async () => {
-    await host.click('#hostBuilderShortcut'); await sleep(600);
+    await host.click('#openBuilder'); await sleep(600);
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Logos');
     await host.click('[data-format="0:0:color"]'); await sleep(200);

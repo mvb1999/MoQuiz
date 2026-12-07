@@ -46,23 +46,33 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Während der Song läuft: keine Aufgabe, Timer wartet', async () => {
     await host.click('button.qcell[aria-label="Musik 300 Punkte"]'); await sleep(1200);
+    expect(!(await screen.evaluate(() => audioPlaying())), 'Song startet von selbst');
+    await host.click('.audio-bar >> text=Abspielen'); await sleep(700);
     const body = await p1.textContent('#playerBody');
     expect(body.includes('Gut zuhören') && !body.includes('Tippt das Tempo') && !(await p1.isVisible('#tempoPad')), 'Handy verrät die Aufgabe: ' + body.replace(/\s+/g, ' ').slice(0, 120));
     const scr = await screen.textContent('#screenBody');
     expect(scr.includes('Gut zuhören') && !scr.includes('Tippt das Tempo') && !scr.includes('[Tempo]'), 'Beamer verrät die Aufgabe');
     expect(room().question_paused === true, 'Timer läuft schon');
-    expect(await host.isVisible('text=Tippen freigeben'), 'Host hat keinen Knopf «Tippen freigeben»');
+    expect(await host.isVisible('text=Aufgabe zeigen'), 'Host hat keinen Knopf «Aufgabe zeigen»');
     expect(await screen.evaluate(() => audioPlaying()), 'Song läuft nicht auf dem Beamer');
     await shot(p1, 't01-handy-zuhoeren', true); await shot(screen, 't01-beamer-zuhoeren');
   });
-  await step('Song fertig: Tippfläche erscheint von selbst, Timer läuft', async () => {
-    expect(await waitFor(() => p1.isVisible('#tempoPad'), 9000), 'Tippfläche erscheint nicht nach dem Song');
+  await step('Song fertig: Erklärung erscheint, Timer wartet noch', async () => {
+    expect(await waitFor(async () => (await p1.textContent('#playerBody')).includes('Gleich geht es los'), 9000), 'Erklärung erscheint nicht nach dem Song');
+    expect(!(await p1.isVisible('#tempoPad')), 'Tippfläche schon vor dem Start da');
+    expect((await screen.textContent('#screenBody')).includes('im Takt des Songs'), 'Beamer erklärt die Aufgabe nicht');
+    expect(room().question_paused === true, 'Timer läuft schon während der Erklärung');
+    await shot(p1, 't015-handy-erklaerung', true); await shot(screen, 't015-beamer-erklaerung'); await shot(host, 't015-host-erklaerung');
+  });
+  await step('Host startet den Timer: Tippfläche erscheint, Timer läuft', async () => {
+    await host.click('text=Timer starten'); await sleep(900);
+    expect(await waitFor(() => p1.isVisible('#tempoPad'), 3000), 'Tippfläche erscheint nicht nach dem Start');
     expect((await p1.textContent('.player-prompt')).trim() === 'Tippt das Tempo nach!', 'Frage auf dem Handy: ' + await p1.textContent('.player-prompt'));
     expect(await p2.isVisible('#tempoPad'), 'Team 2 sieht die Tippfläche nicht');
     expect((await screen.textContent('#screenBody')).includes('Tippt das Tempo nach!'), 'Beamer zeigt die Aufgabe nicht');
     await sleep(400);
     expect(room().question_paused === false, 'Timer läuft nach dem Song nicht weiter');
-    expect(!(await host.isVisible('text=Tippen freigeben')), 'Knopf «Tippen freigeben» noch da');
+    expect(!(await host.isVisible('text=Timer starten')), 'Knopf «Timer starten» noch da');
     await shot(p1, 't02-handy-tippen', true); await shot(screen, 't02-beamer-tippen');
   });
   await step('Zu wenige Tipps: keine Abgabe, nochmals tippen', async () => {
@@ -112,6 +122,18 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(r.half.f === 2 && Math.abs(r.half.d - 0.5) < 0.01, 'halbes Tempo: ' + JSON.stringify(r.half));
     expect(r.dbl.f === 0.5 && Math.abs(r.dbl.d - 0.42) < 0.01, 'doppeltes Tempo: ' + JSON.stringify(r.dbl));
     expect(r.ok === 'match' && r.no === 'wrong' && r.fin === 'match', 'Ein Team: ' + JSON.stringify(r));
+    await host.click('text=Zurück zum Board'); await sleep(700);
+  });
+  await step('Blockiert der Beamer den Ton, spielt der Host das Audio ab', async () => {
+    await screen.evaluate(() => { HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('blockiert', 'NotAllowedError')); }; });
+    await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1000);
+    await host.click('.audio-bar >> text=Abspielen'); await sleep(1500);
+    expect(await host.evaluate(() => audioPlaying()), 'Host spielt das Audio nicht ab');
+    expect(!(await screen.evaluate(() => audioPlaying())), 'Beamer spielt trotzdem');
+    expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host zeigt die Wiedergabe nicht');
+    expect(room().question_paused === false, 'Timer startet nicht');
+    await host.click('.audio-bar >> text=Pause'); await sleep(300);
+    expect(!(await host.evaluate(() => audioPlaying())), 'Pause wirkt nicht');
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
   await step('Editor: Format «Tempo» speichert Marker und BPM', async () => {

@@ -36,6 +36,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Kurzlink ohne www und mit Code', async () => {
     expect(await host.evaluate(c => joinUrl(c), code) === BASE + '/' + code, 'falscher Link');
   });
+  await step('Board zeigt «Für alle», Handy ohne Rahmen', async () => {
+    const heads = await host.$$eval('.category-title', els => els.map(e => e.textContent));
+    expect(heads.length && heads.every(t => t.includes('Für alle')), 'Kategorien: ' + JSON.stringify(heads));
+    expect(await p1.$eval('#playerBody', el => getComputedStyle(el).borderTopWidth) === '0px', 'Handy hat einen Rahmen');
+  });
   await step('Kein Einsatz-Joker mehr', async () => {
     expect(!(await p2.textContent('#playerBody')).includes('Joker') && !(await p2.isVisible('#jokerOpen')), 'Joker noch auf dem Handy');
   });
@@ -51,7 +56,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Multiple Choice: Option antippen, die Antwort ist gespeichert', async () => {
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(1000);
     expect((await p1.textContent('.player-prompt')).trim() === 'Welcher Fluss fliesst durch Basel?', 'Frage ohne Optionen erwartet');
+    const bgs = await p1.$$eval('#playerBody .mc-opt', els => els.map(e => getComputedStyle(e).backgroundColor));
+    expect(bgs.length === 4 && bgs.every(b => b === 'rgb(255, 255, 255)'), 'Optionen nicht weiss: ' + bgs);
     await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="C"]'); await sleep(800);
+    const chosen = await p1.$eval('#playerBody .mc-opt.is-chosen', e => getComputedStyle(e).backgroundColor);
+    expect(chosen === 'rgb(255, 212, 38)', 'gewählte Option nicht eingefärbt: ' + chosen);
     const s1 = Object.values(W.subs).find(x => x.team_id === team('Quizzards').id && x.answer_text?.startsWith('B'));
     expect(s1?.answer_text === 'B) Rhein', 'Antwort ' + s1?.answer_text);
     await reveal(host); await sleep(600);
@@ -63,10 +72,16 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await shot(p1, 'n03-mc', true); await shot(screen, 'n03-mc-beamer');
     await host.click('text=Zurück zum Board'); await sleep(800);
   });
-  await step('Hörfrage läuft auf dem Beamer und lässt sich steuern', async () => {
+  await step('Hörfrage: zuerst die Frage, der Host startet Audio und Timer', async () => {
     expect((await host.textContent('button.qcell[aria-label="Musik 200 Punkte"]')).includes('Audio'), 'Board zeigt Audio nicht');
-    await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1800);
+    await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1500);
+    const room = Object.values(W.rooms)[0];
+    expect(!(await screen.evaluate(() => audioPlaying())), 'Audio startet von selbst');
+    expect(room.question_paused === true, 'Timer läuft schon vor dem Abspielen');
+    expect((await screen.textContent('.scr-prompt')).includes('Wie heisst dieser Ton?'), 'Beamer zeigt die Frage nicht');
+    await host.click('.audio-bar >> text=Abspielen'); await sleep(900);
     expect(await screen.evaluate(() => audioPlaying()), 'Audio läuft nicht auf dem Beamer');
+    expect(room.question_paused === false, 'Timer startet nicht mit dem Abspielen');
     expect(!(await p1.isVisible('[data-timer]')), 'Handy zeigt einen Timer');
     expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host sieht Wiedergabe nicht');
     await shot(host, 'n04-host-audio', true);

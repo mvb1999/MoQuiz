@@ -82,6 +82,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(team('Quizzards').score === 300, 'Team 1: ' + team('Quizzards').score);
     expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
     expect(await screen.locator('.ctile').count() === 2, 'Kacheln: ' + await screen.locator('.ctile').count());
+    for (let i = 0; i < 20 && await host.isVisible('text=Automatisch bewerten'); i++) await sleep(150);   // Host-Ansicht braucht einen Moment
     expect(!(await host.isVisible('text=Automatisch bewerten')), 'Knopf «Automatisch bewerten» noch da');
     expect(await host.isVisible('text=Lösung verbergen'), 'Lösung nicht automatisch gezeigt');
   });

@@ -471,7 +471,7 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
 let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
@@ -494,7 +494,9 @@ function remainingSeconds() {
 }
 const hasContent = q => !!((q?.prompt || '').trim() || q?.image_url || q?.audio_url);
 const isFinalActive = () => !!roomState?.active_question_id && ui.final?.qid === roomState.active_question_id;
-const tempoOpen = q => !!q && ui.tempo?.qid === q.id && !!ui.tempo.open;
+const tempoOpen = q => !!q && ui.tempo?.qid === q.id && ui.tempo.stage === 'open';
+const tempoExplain = q => !!q && ui.tempo?.qid === q.id && ui.tempo.stage === 'explain';
+const TEMPO_HOWTO = 'Tippt auf dem Handy im Takt des Songs auf die gelbe Fläche. Halbes oder doppeltes Tempo zählt auch.';
 const joinHost = () => (location.host || 'moquiz').replace(/^www\./, '');
 const joinUrl = (code = current.code) => location.protocol + '//' + joinHost() + '/' + code;
 /* Nachbuzzern: Antwortet bei «Ein Team» das ausgewählte Team falsch, buzzern die übrigen
@@ -758,11 +760,18 @@ function onBroadcast(event, p) {
     case 'screen-alive': lastScreenAlive = Date.now(); break;
     case 'grade': onGradeEvent(p); break;
     case 'award': if (current.mode === 'player' && p.teamId === current.teamId) toast(signed(p.delta) + ' Punkte vom Host'); break;
-    case 'audio': if (current.mode === 'screen' && p.qid && p.qid === roomState?.active_question_id) audioCmd(p.cmd); break;
+    case 'audio':
+      if (current.mode === 'screen' && p.qid && p.qid === roomState?.active_question_id) {
+        if (p.cmd === 'fallback') { audioBlocked = false; if (audioPlaying()) audioEl.pause(); render(); }   // läuft jetzt beim Host
+        else audioCmd(p.cmd);
+      }
+      break;
     case 'audio-state':
       if (current.mode === 'host') {
+        if (p.blocked) { onScreenAudioBlocked(p.qid); break; }
         remoteAudioPlaying = !!p.playing && p.qid === roomState?.active_question_id; render();
-        if (p.ended && p.qid && p.qid === roomState?.active_question_id) openTempo();      // Song fertig: Tempofrage freigeben
+        if (remoteAudioPlaying) audioTimerGo();                                            // am Beamer gestartet
+        if (p.ended && p.qid) onSongEnded(p.qid);
       }
       break;
     case 'wager':
@@ -784,8 +793,7 @@ function onGradeEvent(p) {
   if (current.mode === 'player') {
     if (p.teamId !== current.teamId) return;
     lastGrade = { rk, delta: p.delta };
-    showFeedback(p.delta);
-    vibrate(p.delta > 0 ? [60, 40, 60] : p.delta < 0 ? 300 : 40);
+    if (!parseEstimate(activeQuestion?.prompt)) { showFeedback(p.delta); vibrate(p.delta > 0 ? [60, 40, 60] : p.delta < 0 ? 300 : 40); }
     render();
   } else {
     playFx(p.delta > 0 ? 'correct' : p.delta < 0 ? 'wrong' : '');
@@ -815,7 +823,7 @@ setInterval(() => { if (current.mode === 'screen' && current.roomId) sendBroadca
 function audioPlaying() { return !!audioEl && !!audioSrc && !audioEl.paused && !audioEl.ended; }
 function onAudioState() {
   if (current.mode === 'screen') sendBroadcast('audio-state', { playing: audioPlaying(), ended: !!audioEl?.ended, qid: roomState?.active_question_id || null });
-  if (current.mode === 'host' && audioEl?.ended && soundOwner()) openTempo();
+  if (current.mode === 'host' && audioEl?.ended) onSongEnded(roomState?.active_question_id);
   render();
 }
 function audioFor(q) {
@@ -828,16 +836,60 @@ async function audioCmd(cmd) {
   const a = audioFor(activeQuestion); if (!a) return;
   if (cmd === 'pause' || (cmd === 'toggle' && audioPlaying())) { a.pause(); return; }
   if (cmd === 'restart') a.currentTime = 0;
-  try { await a.play(); audioBlocked = false; } catch { audioBlocked = true; }
+  a.muted = false;
+  try { await a.play(); audioBlocked = false; }
+  catch {
+    audioBlocked = true;
+    /* Der Browser des Beamers blockiert Ton ohne Klick: Der Host spielt das Audio dann selbst ab */
+    if (current.mode === 'screen') sendBroadcast('audio-state', { playing: false, blocked: true, qid: roomState?.active_question_id || null });
+  }
   render();
 }
 function stopAudio() {
   if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); }
   audioSrc = null; audioBlocked = false; remoteAudioPlaying = false;
 }
+/* Hörfragen: Zuerst steht nur die Frage da, der Timer wartet. Startet der Host das Audio, läuft auch der Timer.
+   Blockiert der Beamer den Ton (noch kein Klick im Beamer-Fenster), spielt der Host das Audio selbst ab. */
+let audioHereQid = null, audioAskedAt = 0;
+const audioHere = () => soundOwner() || (!!audioHereQid && audioHereQid === roomState?.active_question_id);
+const heldForAudio = q => !!q && (!!q.audio_url || isTempo(q)) && q.question_type !== 'buzzer';
 function hostAudio(cmd) {
-  if (soundOwner()) audioCmd(cmd);
-  else { sendBroadcast('audio', { cmd, qid: roomState?.active_question_id }); if (cmd !== 'pause') remoteAudioPlaying = cmd === 'restart' || !remoteAudioPlaying; render(); }
+  const q = activeQuestion; if (!q?.audio_url) return;
+  const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
+  if (here) audioCmd(cmd);
+  else {
+    audioAskedAt = Date.now(); primeAudio(q);
+    sendBroadcast('audio', { cmd, qid: roomState?.active_question_id });
+    if (cmd !== 'pause') remoteAudioPlaying = cmd === 'restart' || !remoteAudioPlaying;
+    render();
+  }
+  if (cmd === 'restart' || cmd === 'play' || (cmd === 'toggle' && !playing)) audioTimerGo();
+}
+/* Im Klick des Hosts den Ton hier freischalten, damit das Audio notfalls hier laufen darf */
+function primeAudio(q) {
+  const a = audioFor(q); if (!a || !a.paused) return;
+  a.muted = true;
+  const p = a.play();
+  if (p?.then) p.then(() => { if (!audioHere()) a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
+}
+function onScreenAudioBlocked(qid) {
+  if (current.mode !== 'host' || audioHere() || qid !== roomState?.active_question_id || Date.now() - audioAskedAt > 6000) return;
+  audioHereQid = qid; remoteAudioPlaying = false;
+  sendBroadcast('audio', { cmd: 'fallback', qid });
+  audioCmd('play');
+  toast('Der Beamer blockiert den Ton. Das Audio läuft hier.', 3500);
+}
+async function audioTimerGo() {
+  const q = activeQuestion;
+  if (current.mode !== 'host' || !q?.audio_url || isTempo(q) || !heldForAudio(q) || ui.audioGo === q.id) return;
+  setUi({ audioGo: q.id });
+  if (roomState?.question_paused) await togglePause();
+}
+/* Song fertig: Bei der Tempofrage folgt jetzt die Erklärung */
+function onSongEnded(qid) {
+  const q = activeQuestion;
+  if (current.mode === 'host' && q && q.id === qid && isTempo(q) && ui.tempo?.qid !== q.id) advanceTempo();
 }
 const screenAudioPlay = () => audioCmd('play');
 
@@ -931,7 +983,7 @@ function onRoundChange(was, rk) {
   if (isNew) {
     playFx('start');
     if (current.mode === 'player') vibrate(40);
-    if (hostLike() && soundOwner() && activeQuestion?.audio_url) setTimeout(() => audioCmd('play'), 600);
+    audioHereQid = null;
   }
 }
 function detectEffects(prevRoom) {
@@ -939,7 +991,7 @@ function detectEffects(prevRoom) {
   if (prevWinner !== undefined && winner && winner !== prevWinner) {
     playFx('buzz');
     if (soundOwner() && audioPlaying()) audioEl.pause();                             // Buzzer stoppt die Musik
-    if (current.mode === 'host' && isTempo(activeQuestion)) openTempo();             // und gibt bei der Tempofrage das Tippen frei
+    if (current.mode === 'host' && isTempo(activeQuestion)) advanceTempo();          // und gibt bei der Tempofrage das Tippen frei
     if (current.mode === 'player' && winner === current.teamId) vibrate([80, 40, 80]);
   }
   prevWinner = winner;
@@ -979,7 +1031,7 @@ function updateTimers() {
 }
 function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false } = {}) {
   return `<div class="mc-grid">${mc.options.map((o, i) => {
-    const cls = ['mc-opt', 'mc-' + i, correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : ''].join(' ');
+    const cls = ['mc-opt', correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : '', correctLetter && chosen === o.letter && correctLetter !== o.letter ? 'is-wrong' : ''].filter(Boolean).join(' ');
     const inner = `<span class="mc-letter">${o.letter}</span><span>${safe(o.text)}</span>`;
     return buttons ? `<button type="button" class="${cls}" data-mc="${o.letter}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   }).join('')}</div>`;
@@ -1047,7 +1099,7 @@ function renderHost() {
 function renderTeamList() {
   const teams = sortedTeams();
   $('teamCount').textContent = plural(teams.length, 'Team', 'Teams');
-  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow"><div class="rank">${rankOf(t.id)}.</div><div style="min-width:0">${teamBadge(t)}<div class="teamrow-bottom"><span class="score">${t.score} Punkte</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div></div></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
+  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow"><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
 function joinPanelHtml() {
   return `<div class="card join-panel">
@@ -1074,7 +1126,7 @@ function boardGridHtml({ interactive }) {
   return `<div class="board-wrap"><div class="board">${boardCategories.map(c => {
     const qs = boardQuestions.filter(q => q.category_id === c.id).sort((a, b) => a.position - b.position);
     const ctype = categoryType(qs);
-    return `<div class="category-col"><div class="category-title">${safe(c.title)}${ctype !== 'all' ? `<span class="category-type">${typeLabel(ctype)}</span>` : ''}</div>${qs.map(q => {
+    return `<div class="category-col"><div class="category-title">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
@@ -1097,66 +1149,71 @@ function renderHostBoard() {
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
   const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
-  const tp = isTempo(q), tWait = tp && !tempoOpen(q);
+  const tp = isTempo(q), tStage = tp ? (tempoOpen(q) ? 'open' : tempoExplain(q) ? 'explain' : 'listen') : null;
   const correct = hostQuestionDetails?.correct_answer || '';
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
   const submittedCount = rows.filter(r => r.sub?.submitted_at).length;
   let status = '';
-  if (isRebound()) status = winner ? '' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte. Warte auf den ersten Buzzer …' : 'Buzzer gesperrt';
-  else if (q.question_type === 'all') status = `${submittedCount} von ${plural(teamsState.length, 'Team', 'Teams')} ${submittedCount === 1 ? 'hat' : 'haben'} geantwortet`;
-  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Buzzer offen. Warte auf den ersten Buzzer …' : 'Buzzer gesperrt';
+  if (isRebound()) status = winner ? '' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte' : 'Buzzer gesperrt';
+  else if (q.question_type === 'all') status = `${submittedCount} von ${teamsState.length} haben geantwortet`;
+  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
   else if (q.question_type === 'team') status = `Frage an ${safe(teamLabel(getTeam(roomState.active_team_id)))}`;
-  if (tWait && !winner) status = 'Die Teams tippen das Tempo, sobald der Song fertig ist.';
+  if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
+  else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
+  else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet mit dem Abspielen';
 
+  /* Antworten als kompakte Kacheln: Team, Antwort, Vorschlag, Wertung */
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const shown = submitted && visible;
+    const ans = shown ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
       <div class="grade">
-        <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})">Richtig ${signed(pts)}</button>
-        <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)">0 Punkte</button>
-        <button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})">Falsch ${signed(-pts)}</button>
-        ${g !== undefined ? `<span class="graded">gewertet: ${signed(g)}</span>` : ''}
+        <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig ${signed(pts)}">Richtig ${signed(pts)}</button>
+        <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="0 Punkte">0</button>
+        <button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch ${signed(-pts)}">Falsch ${signed(-pts)}</button>
       </div>` : '';
-    return `<div class="submission ${s && visible ? 'sug-' + s.kind : ''}"><div class="submission-head"><div style="min-width:0">${teamBadge(team)}<div class="small ${submitted ? 'ok' : 'muted'}">${submitted ? (visible ? 'Antwort abgegeben' : 'Antwort abgegeben (verdeckt)') : 'Noch keine Abgabe'}</div></div><div class="score">${team.score} P.</div></div>${ans}</div>`;
+    const state = shown ? '' : `<span class="sub-state ${submitted ? 'ok' : ''}">${submitted ? '✓' : '…'}</span>`;
+    return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}</div>`;
   }).join('');
 
   const tools = [];
-  if (tWait) tools.push(`<button class="btn primary" onclick="openTempo()">Tippen freigeben</button>`);
+  if (tStage === 'listen' && !winner) tools.push(`<button class="btn secondary" onclick="advanceTempo()">Aufgabe zeigen</button>`);
+  if (tStage === 'explain' && !winner) tools.push(`<button class="btn primary" onclick="advanceTempo()">Timer starten</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
     if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Für andere Teams freigeben (±${reboundPoints()})</button>`);
   }
   if (qType(q) === 'buzzer' && !winner) tools.push(roomState.buzzer_open ? `<button class="btn secondary" onclick="closeBuzzer()">Buzzer sperren</button>` : `<button class="btn primary" onclick="reopenBuzzer()">Buzzer freigeben</button>`);
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
-  if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
+  if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0 && submittedCount) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   const mcAuto = (mc || ct || tp || (parseEstimate(q.prompt) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
-  const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
+  const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
   if (timerActive) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
   tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? 'Lösung verbergen' : 'Lösung allen zeigen'}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
 
   setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''}">
-    <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div></div>
+    <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div>${timerBlock('inline')}</div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
     ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
-    ${timerBlock()}
-    ${status ? `<div class="status-line">${status}</div>` : ''}
-    ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : ''}
-    <div class="submission-list">${subsHtml}</div>
-    <div class="solution"><strong>Lösung${solShown ? ' (wird allen gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : safe(correct || 'Keine Lösung hinterlegt.')}</div>
-    <div class="question-controls"><div class="toolbar">${tools.join('')}</div></div>
+    ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
+    ${subsHtml ? `<div class="submission-list">${subsHtml}</div>` : ''}
+    <div class="question-controls">
+      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${safe(answerWithUnit(q, correct) || 'Keine Lösung hinterlegt.')}</span>`}</div>
+      <div class="toolbar">${tools.join('')}</div>
+    </div>
   </div>`);
 }
 function hostAudioBar() {
-  const here = soundOwner(), playing = here ? audioPlaying() : remoteAudioPlaying;
+  const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
   return `<div class="audio-bar"><span>🎵 Hörfrage</span>
     <button class="btn smallbtn ${playing ? 'is-on' : ''}" onclick="hostAudio('toggle')">${playing ? 'Pause' : 'Abspielen'}</button>
     <button class="btn smallbtn" onclick="hostAudio('restart')">Von vorne</button></div>`;
@@ -1350,6 +1407,7 @@ function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner)
    Mit der Lösung zeigt jede Zeile, wie weit das Team daneben lag (halbes oder doppeltes Tempo umgerechnet). */
 function screenTempoQuestion(q, rows, showAnswers, solShown, status, winner) {
   const audio = q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : '';
+  if (tempoExplain(q)) return `<div class="scr-q scr-q-tempo"><div class="chips">${questionBadges(q)}</div><div class="scr-tempo-listen"><div class="scr-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="scr-tempo-howto">${TEMPO_HOWTO} Gemessen werden ${TEMPO_WINDOW / 1000} Sekunden ab dem ersten Tipp.</p><div class="scr-status">Gleich geht es los</div></div></div>`;
   if (!tempoOpen(q)) return `<div class="scr-q scr-q-tempo"><div class="chips">${questionBadges(q)}</div><div class="scr-tempo-listen"><div class="scr-prompt">Gut zuhören</div>${audio}</div></div>`;
   const target = solShown ? tempoTarget(ui.solution.text) : null, R = 15;
   const lanes = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }) => {
@@ -1446,13 +1504,17 @@ function playerQuestion() {
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
   const badges = questionBadges(q);
-  /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht */
+  /* Schätzfrage mit Lösung: nur noch euer Tipp und die Lösung, ohne Frage und ohne Punkte */
+  if (est && solShown) return estResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
+  /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht; danach folgt die Erklärung */
   let body = tp && !tOpen && !mySubmission
-    ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`
+    ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
+      ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
+      : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
     : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
   const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
-  const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
+  const result = est ? '' : grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
   const me = getTeam(current.teamId);
   if (isRebound() && roomState.active_team_id === current.teamId) {
     const mine = mySubmission ? `<div class="submitted"><strong>Eure Antwort</strong><div class="ans">${ct ? hexChip(mineText) : safe(answerOnly(mySubmission.answer_text) || '(leer)')}</div></div>` : '';
@@ -1469,14 +1531,21 @@ function playerQuestion() {
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
-    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe(answerWithUnit(q, mine) || '(leer)')}</div>${est && solShown && parseNumber(mine) != null && parseNumber(ui.solution.text) != null ? `<div class="small">${parseNumber(mine) === parseNumber(ui.solution.text) ? 'Exakt richtig' : fmtNum(Math.abs(parseNumber(mine) - parseNumber(ui.solution.text))) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}</div>`;
+    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div></div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (mc) body += mcGrid(mc, { buttons: true });
-  else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}">${est.unit ? `<span class="est-unit">${safe(est.unit)}</span>` : ''}</div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
+  else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
+}
+function estResultHtml(q, mine) {
+  const t = String(mine || '').trim();
+  return `<div class="est-result">
+    <div class="est-row"><span>Euer Tipp</span><b>${t ? safe(answerWithUnit(q, t)) : 'keiner'}</b></div>
+    <div class="est-row sol"><span>Lösung</span><b>${safe(ui.solution.text || '')}</b></div>
+  </div>`;
 }
 function playerColorView(ct, mine, solShown) {
   const sol = solShown ? ui.solution : null, hasMine = isHexColor(mine);
@@ -1609,7 +1678,7 @@ function bindPlayerBody() {
   }
   document.querySelectorAll('#playerBody [data-mc]').forEach(b => b.onclick = () => {
     const mc = parseMC(activeQuestion?.prompt); const o = mc?.options.find(x => x.letter === b.dataset.mc); if (!o) return;
-    document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-dim', x !== b); });
+    document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-chosen', x === b); });
     submitCurrentAnswer(false, `${o.letter}) ${o.text}`);
   });
   const range = $('wagerRange');
@@ -1669,24 +1738,30 @@ async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; cl
 async function startQuestion(qid, teamId) {
   setUi({ solution: null, ranking: false, showJoin: false });
   if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) return;
-  await holdTempoTimer(qid);
+  await holdTimer(qid);
   await refreshState();
 }
-/* Tempofrage: Der Timer wartet, bis der Song fertig ist (bei Buzzer-Fragen startet er ohnehin erst beim Buzzern) */
-async function holdTempoTimer(qid) {
-  const q = boardQuestions.find(x => x.id === qid);
-  if (isTempo(q) && q.question_type !== 'buzzer') await hostCall('host_toggle_pause');
+/* Hör- und Tempofragen: Der Timer wartet, bis der Host das Audio startet bzw. das Tippen freigibt
+   (bei Buzzer-Fragen startet er ohnehin erst beim Buzzern) */
+async function holdTimer(qid) {
+  if (heldForAudio(boardQuestions.find(x => x.id === qid))) await hostCall('host_toggle_pause');
 }
-let tempoOpening = false;
-async function openTempo() {
+/* Tempofrage in drei Schritten: Song hören, Aufgabe lesen, tippen (Host startet den Timer) */
+let tempoBusy = false;
+async function advanceTempo() {
   const q = activeQuestion;
-  if (current.mode !== 'host' || tempoOpening || !q || !isTempo(q) || q.id !== roomState?.active_question_id || tempoOpen(q)) return;
-  tempoOpening = true;
+  if (current.mode !== 'host' || tempoBusy || !q || !isTempo(q) || q.id !== roomState?.active_question_id || tempoOpen(q)) return;
+  tempoBusy = true;
   try {
-    setUi({ tempo: { qid: q.id, open: true } });
+    if (!tempoExplain(q) && qType(q) !== 'buzzer') {
+      if (audioHere() ? audioPlaying() : remoteAudioPlaying) hostAudio('pause');
+      setUi({ tempo: { qid: q.id, stage: 'explain' } });
+      return;
+    }
+    setUi({ tempo: { qid: q.id, stage: 'open' } });
     playFx('start');
     if (roomState.question_paused && qType(q) !== 'buzzer') { await hostCall('host_toggle_pause'); await refreshState(); }
-  } finally { tempoOpening = false; }
+  } finally { tempoBusy = false; }
 }
 async function finishQuestion() {
   const qid = roomState?.active_question_id;
@@ -1798,7 +1873,7 @@ async function startFinalQuestion() {
   const f = ui.final; if (!f) return;
   if (!(await hostCall('host_start_question', { p_question_id: f.qid, p_team_id: null, p_no_joker: true }))) return;
   setUi({ final: { ...f, stage: 'question' }, solution: null });
-  await holdTempoTimer(f.qid);
+  await holdTimer(f.qid);
   await refreshState();
 }
 const cancelFinal = () => setUi({ final: null });
@@ -2419,7 +2494,7 @@ function exposeGlobals() {
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
     editQuiz, duplicateQuiz, deleteQuiz, removeCategory, addQuestion, removeQuestion, removeQuestionAudio,
-    showRecap, hideRecap, hostAudio, screenAudioPlay, openTempo,
+    showRecap, hideRecap, hostAudio, screenAudioPlay, advanceTempo,
   });
 }
 function bindStatic() {
@@ -2476,7 +2551,7 @@ function bindStatic() {
 const SHORTCUTS = [
   ['Leertaste', 'Timer pausieren oder fortsetzen'], ['L', 'Lösung allen zeigen oder verbergen'], ['A', 'Antworten jetzt aufdecken'],
   ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
-  ['T', 'Tempofrage: Tippen freigeben'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
+  ['T', 'Tempofrage: Aufgabe zeigen, dann Timer starten'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
 ];
 function openKeys() {
   $('keysList').innerHTML = SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${safe(k)}</kbd><span>${safe(d)}</span></div>`).join('');
@@ -2494,7 +2569,7 @@ function onHostKey(e) {
   else if (k === 'l' && q) act = toggleSolution;
   else if (k === 'a' && q?.question_type === 'all' && !roomState.question_revealed && rem !== 0) act = revealAnswers;
   else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt) || !!colorTaskOf(q) || isTempo(q));
-  else if (k === 't' && q && isTempo(q) && !tempoOpen(q)) act = openTempo;
+  else if (k === 't' && q && isTempo(q) && !tempoOpen(q)) act = advanceTempo;
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = finishQuestion;

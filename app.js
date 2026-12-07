@@ -922,9 +922,7 @@ function renderHost() {
   $('hostJoinUrl').innerHTML = `Mitspielen auf<br><b>${safe(joinHost())}/${safe(current.code || '')}</b>`;
   $('hostQuizName').textContent = ui.quizTitle || quizSets.find(q => q.id === roomState?.quiz_set_id)?.title || (roomState?.quiz_set_id ? 'Quiz' : 'Noch kein Quiz gewählt');
   $('hostState').textContent = ui.podium ? 'Siegerehrung' : roomState ? ({ lobby: 'Lobby', board: 'Board', question: 'Frage läuft', buzzer: 'Buzzer-Frage', results: 'Auswertung' }[roomState.phase] || roomState.phase) : 'Verbinde …';
-  $('soundToggle').textContent = 'Ton: ' + (Sfx.enabled ? 'an' : 'aus');
-  $('toggleJoinInfo').textContent = ui.showJoin ? 'QR-Code auf Beamer ausblenden' : 'QR-Code auf Beamer zeigen';
-  $('toggleJoinInfo').classList.toggle('is-on', !!ui.showJoin);
+  soundButton('soundToggle', Sfx.enabled, Sfx.enabled ? 'Ton ausschalten' : 'Ton einschalten');
   renderTeamList();
   if (!roomState) return;
   const view = ui.podium ? 'podium' : !roomState.quiz_set_id ? 'lobby' : roomState.active_question_id ? 'question' : ui.final?.stage === 'wager' ? 'final' : 'board';
@@ -1131,11 +1129,21 @@ function recapHtml({ forScreen }) {
 /* =========================================================
    Rendering: Beamer
    ========================================================= */
+/* Lautsprecher unten rechts: durchgestrichen, wenn kein Ton läuft */
+const SOUND_WAVES = '<path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+function soundButton(id, on, label) {
+  const b = $(id); if (!b) return;
+  if (b.dataset.on !== String(on)) {
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.2h3.8L12 5.3v13.4l-4.7-3.9H3.5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>${SOUND_WAVES}${on ? '' : '<path d="M3 3.5l17.5 17.5" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/><path d="M3 3.5l17.5 17.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'}</svg>`;
+    b.dataset.on = String(on);
+  }
+  b.setAttribute('aria-label', label); b.title = label;
+}
 function screenMessage(text) { return `<div class="scr-msg">${safe(text)}</div>`; }
 function joinMiniHtml() { return `<div class="scr-joinmini">${qrSvg(joinUrl())}<div>Mitspielen<br>${safe(joinHost())}<br>Code <b>${safe(current.code)}</b></div></div>`; }
 function renderScreen() {
   show('screen');
-  $('scrSound').textContent = !Sfx.enabled ? 'Ton: aus' : Sfx.running ? 'Ton: an' : 'Ton aktivieren';
+  soundButton('scrSound', Sfx.enabled && Sfx.running, !Sfx.enabled ? 'Ton einschalten' : Sfx.running ? 'Ton ausschalten' : 'Ton aktivieren');
   $('scrTools').classList.toggle('attn', Sfx.enabled && !Sfx.running);
   let html;
   if (!roomState) html = screenMessage('Verbinde …');
@@ -2131,14 +2139,12 @@ function bindStatic() {
   $('closePhone').onclick = () => $('phoneModal').classList.add('hidden');
   $('switchToScreen').onclick = switchToScreen;
   $('copyControlLink').onclick = () => copyText(controlLink(), 'Steuerungslink kopiert');
-  $('toggleJoinInfo').onclick = () => setUi({ showJoin: !ui.showJoin });
   $('soundToggle').onclick = () => { Sfx.enabled = !Sfx.enabled; render(); };
   $('leaveHost').onclick = leaveHostConfirm;
   $('leavePlayer').onclick = leavePlayerConfirm;
   $('addPhone').onclick = openTeamPhone;
   $('closeTeamPhone').onclick = () => $('teamPhoneModal').classList.add('hidden');
   $('copyTeamLink').onclick = () => copyText(teamLink(), 'Link fürs Team kopiert');
-  $('openKeys').onclick = openKeys;
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
   $('cancelTeamPicker').onclick = closeTeamPicker;
   $('cancelFinal').onclick = () => $('finalModal').classList.add('hidden');

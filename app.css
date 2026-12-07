@@ -138,11 +138,8 @@ body[data-mode=home] .brand{visibility:hidden}
 .score-actions{display:flex;gap:6px}
 .score-actions .btn{border-width:1.5px;padding:5px 8px;font-size:12px}
 .side-tools .stack{gap:2px}
-.side-tools .btn:not(.primary){border-color:transparent;background:transparent;justify-content:flex-start;padding:9px 10px;font-weight:400}
+.side-tools .btn:not(.primary){border-color:transparent;background:transparent;box-shadow:none;justify-content:flex-start;padding:9px 10px;font-weight:400}
 .side-tools .btn:not(.primary):hover:not(:disabled){background:var(--hover)}
-.side-tools .btn:not(.primary).is-on{background:var(--ink);color:#fff}
-.side-tools .btn.primary{margin-bottom:8px}
-.side-tools .linkbtn{margin-top:6px}
 .section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
 
 .lobby-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
@@ -271,7 +268,7 @@ button.qcell:active:not(:disabled){transform:translate(2px,2px);box-shadow:1px 1
 body[data-mode=screen] .wrap{max-width:none;padding:0}
 .screen{min-height:100vh;min-height:100dvh;padding:clamp(18px,2.6vw,44px);display:flex;flex-direction:column}
 .screen-body{flex:1;display:flex;flex-direction:column;min-height:0}
-.scr-tools{position:fixed;right:14px;bottom:14px;display:flex;gap:8px;z-index:40;opacity:.35;transition:opacity .2s}
+.scr-tools{position:fixed;right:14px;bottom:14px;display:flex;align-items:center;gap:8px;z-index:40;opacity:.35;transition:opacity .2s}
 .scr-tools:hover,.scr-tools.attn{opacity:1}
 .scr-head{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:clamp(12px,2vw,26px)}
 .scr-brand{line-height:0}
@@ -456,7 +453,6 @@ body[data-mode=screen] .wrap{max-width:none;padding:0}
 .key-row{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;font-size:15px}
 kbd{display:inline-block;min-width:30px;text-align:center;border:1.5px solid var(--ink);border-bottom-width:3px;border-radius:6px;padding:2px 7px;font:inherit;font-size:13px;font-weight:700;background:#fff}
 .player-foot{gap:18px;flex-wrap:wrap}
-@media(hover:none){.keys-link{display:none}}
 @media(max-width:950px){.recap{grid-template-columns:1fr}}
 .scr-jokers .tchip{display:inline-flex;align-items:center;border:2px solid var(--ink);border-radius:999px;background:var(--blue-soft);padding:4px 14px 4px 4px;font-size:clamp(14px,1.2vw,22px)}
 
@@ -602,3 +598,12 @@ kbd{display:inline-block;min-width:30px;text-align:center;border:1.5px solid var
 .emoji-set button:hover,.emoji-set button:focus-visible{background:var(--hover)}
 /* Dialoge: Schliessen-Kreuz bleibt auch auf dem Handy neben dem Titel */
 .modal-card>.section-title{flex-direction:row;align-items:center;flex-wrap:nowrap}
+
+/* ---------- Lautsprecher unten rechts (Host und Beamer) ---------- */
+.sound-btn{appearance:none;width:44px;height:44px;border:1.5px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink);display:grid;place-items:center;padding:0;cursor:pointer}
+.sound-btn svg{width:24px;height:24px}
+.sound-btn:hover{background:var(--hover)}
+.sound-btn:hover svg path[stroke="#fff"]{stroke:var(--hover)}
+.sound-btn:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+#host>.sound-btn{position:fixed;right:16px;bottom:16px;z-index:30}
+#host{padding-bottom:56px}

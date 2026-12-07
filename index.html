@@ -82,6 +82,7 @@
 
   <!-- ============ Host (Steuerung) ============ -->
   <section id="host" class="hidden">
+    <button class="sound-btn" id="soundToggle" type="button"></button>
     <div class="roomhead">
       <div class="roomcode-line">
         <div class="code" id="hostCode">----</div>
@@ -107,13 +108,10 @@
         </div>
         <div class="card side-tools">
           <div class="stack">
-            <button class="btn primary full" id="openScreen" type="button">Beamer-Ansicht öffnen</button>
+            <button class="btn ghost full" id="openScreen" type="button">Beamer-Ansicht öffnen</button>
             <button class="btn ghost full" id="phoneControl" type="button">Steuerung aufs Handy</button>
-            <button class="btn ghost full" id="toggleJoinInfo" type="button">QR-Code auf Beamer zeigen</button>
-            <button class="btn ghost full" id="soundToggle" type="button">Ton: an</button>
-            <button class="btn secondary full" id="hostBuilderShortcut" type="button">Meine Quizzes</button>
-            <button class="linkbtn keys-link" id="openKeys" type="button">Tastenkürzel</button>
-            <button class="linkbtn" id="leaveHost" type="button">Raum schliessen</button>
+            <button class="btn ghost full" id="hostBuilderShortcut" type="button">Meine Quizzes</button>
+            <button class="btn ghost full" id="leaveHost" type="button">Raum schliessen</button>
           </div>
         </div>
       </aside>
@@ -135,7 +133,7 @@
   <section id="screen" class="hidden screen">
     <div id="screenBody" class="screen-body"><div class="scr-msg">Verbinde …</div></div>
     <div class="scr-tools" id="scrTools">
-      <button class="btn smallbtn" id="scrSound" type="button">Ton aktivieren</button>
+      <button class="sound-btn" id="scrSound" type="button"></button>
       <button class="btn smallbtn" id="scrFull" type="button">Vollbild (F)</button>
     </div>
   </section>

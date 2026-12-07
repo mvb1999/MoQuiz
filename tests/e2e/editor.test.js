@@ -75,6 +75,46 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect((await host.textContent('#builderError')).includes('mindestens zwei'), 'keine Meldung bei zu wenig Optionen');
     await host.click('#editorCancel'); await sleep(300);
   });
+  await step('Schätzfrage mit Einheit erstellen und wieder laden', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Schätzen');
+    await host.fill('[data-q="0:0:prompt"]', 'Wie schwer ist ein afrikanischer Elefant?');
+    await host.click('[data-format="0:0:estimate"]'); await sleep(200);
+    await host.fill('[data-q="0:0:correct_answer"]', 'ziemlich schwer'); await host.fill('[data-q="0:0:unit"]', 'kg');
+    expect((await host.textContent('[data-est-note="0:0"]')).includes('Angabe in kg'), 'Vorschau der Einheit fehlt');
+    await host.click('#saveQuiz'); await sleep(300);
+    expect((await host.textContent('#builderError')).includes('muss eine Zahl sein'), 'keine Meldung bei Text als Lösung');
+    await host.fill('[data-q="0:0:correct_answer"]', "6'000");
+    await host.click('#saveQuiz'); await sleep(700);
+    const q = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions[0];
+    expect(q.prompt === 'Wie schwer ist ein afrikanischer Elefant?\n\nAngabe in kg' && q.correct_answer === "6'000", 'gespeichert: ' + JSON.stringify(q));
+    await host.click('.library-item:has-text("Schätzen") >> text=Bearbeiten'); await sleep(500);
+    await host.click('.question-editor summary'); await sleep(200);
+    expect(await host.getAttribute('[data-format="0:0:estimate"]', 'aria-pressed') === 'true' && await host.inputValue('[data-q="0:0:unit"]') === 'kg'
+      && await host.inputValue('[data-q="0:0:prompt"]') === 'Wie schwer ist ein afrikanischer Elefant?', 'Schätzfrage nicht wieder erkannt');
+    await shot(host, 'ed-schaetzen', true);
+    await host.click('#editorCancel'); await sleep(300);
+  });
+  await step('Fragen verschieben: die Punkte bleiben am Platz', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Verschieben');
+    await host.fill('[data-q="0:0:prompt"]', 'Eigentlich schwer'); await host.fill('[data-q="0:0:correct_answer"]', 'x');
+    await host.click('[data-move="0:0:1"]'); await sleep(200);
+    const rows = async () => host.$$eval('.cat-body .question-editor summary', els => els.map(e => e.querySelector('.q-pts').textContent + ' ' + e.querySelector('.q-prev').textContent));
+    let r = await rows();
+    expect(r[0] === '100 Noch leer' && r[1] === '200 Eigentlich schwer', 'nach «Nach unten»: ' + JSON.stringify(r));
+    expect(await host.isDisabled('[data-move="0:0:-1"]') && await host.isDisabled('[data-move="0:4:1"]'), 'Pfeile am Rand nicht gesperrt');
+    await host.click('.question-editor[open] summary .q-prev'); await sleep(200);   // zuklappen, damit alle Zeilen sichtbar sind
+    await host.locator('[data-drag="0:1"]').dragTo(host.locator('[data-drop="0:4"]')); await sleep(300);
+    r = await rows();
+    expect(r[4] === '500 Eigentlich schwer' && r[1] === '200 Noch leer', 'nach dem Ziehen: ' + JSON.stringify(r));
+    await host.click('[data-move="0:4:-1"]'); await sleep(200);
+    r = await rows(); expect(r[3] === '400 Eigentlich schwer', 'nach «Nach oben»: ' + JSON.stringify(r));
+    await host.click('#saveQuiz'); await sleep(700);
+    const qs = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions;
+    expect(qs.map(q => q.points).join() === '100,200,300,400,500' && qs[3].prompt === 'Eigentlich schwer', 'gespeichert: ' + qs.map(q => q.points + ':' + q.prompt).join(' | '));
+    await shot(host, 'ed-verschieben', true);
+  });
   await step('Prüfung: Bildfrage braucht ein Bild', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Kaputt'); await host.fill('[data-q="0:0:prompt"]', 'Frage');

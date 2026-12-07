@@ -614,3 +614,32 @@ button.mc-opt:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink
 .opt-row .mc-letter{width:34px;height:34px}
 .opt-row input[type=radio]{width:20px;height:20px;accent-color:var(--green2)}
 @media(max-width:700px){.mc-grid{grid-template-columns:1fr}}
+
+/* ---------- Schätzfrage ---------- */
+.unit-hint{display:inline-block;margin:-6px 0 14px;padding:4px 12px;border:1.5px solid var(--ink);border-radius:999px;background:var(--yellow-soft);font-weight:700;font-size:15px}
+.scr-unit{align-self:center;margin:calc(-1 * clamp(6px,1.4vh,24px)) auto clamp(12px,2.4vh,32px);padding:.25em .9em;border:2px solid var(--ink);border-radius:999px;background:var(--yellow);font-weight:700;font-size:clamp(18px,1.8vw,34px);width:max-content}
+.est-input{display:flex;align-items:center;gap:10px}
+.est-input input{flex:1;min-width:0;font-size:clamp(26px,8vw,40px);font-weight:700;text-align:right;font-variant-numeric:tabular-nums;padding:12px 16px}
+.est-unit{font-size:clamp(22px,6vw,32px);font-weight:700}
+.scr-ans .d{font-size:clamp(13px,1vw,18px);font-weight:600;opacity:.8}
+.est-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.est-note{margin:8px 0 0;font-size:13px;color:var(--muted)}
+
+/* ---------- Editor: Fragen verschieben ---------- */
+.q-move{display:inline-flex;align-items:center;gap:2px;margin-left:-4px}
+.q-move .icon-btn{width:28px;height:28px;border-color:transparent;background:transparent}
+.q-move .icon-btn svg{width:12px;height:12px}
+.q-move .icon-btn:hover:not(:disabled){border-color:var(--ink);background:#fff}
+.q-move .icon-btn:disabled{opacity:.25;cursor:default}
+.q-move .icon-btn.flip svg{transform:rotate(180deg)}
+.q-grip{display:inline-grid;place-items:center;width:18px;height:28px;color:var(--muted);cursor:grab}
+.q-grip svg{width:8px;height:14px}
+.q-grip:active{cursor:grabbing}
+@media(hover:none){.q-grip{display:none}}
+.question-editor.is-dragging{opacity:.4}
+.question-editor.drop-before{box-shadow:inset 0 3px 0 var(--ink)}
+.question-editor.drop-after{box-shadow:inset 0 -3px 0 var(--ink)}
+.question-editor.is-moved>summary{animation:moved .9s ease-out}
+@keyframes moved{from{background:var(--yellow-soft)}to{background:transparent}}
+@media(prefers-reduced-motion:reduce){.question-editor.is-moved>summary{animation:none}}
+@media(max-width:560px){.est-fields{grid-template-columns:1fr}}

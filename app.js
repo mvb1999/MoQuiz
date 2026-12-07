@@ -203,7 +203,18 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); return mc ? mc.text : (q?.prompt || ''); }
+function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt); return est ? est.text : (q?.prompt || ''); }
+/* Schätzfrage: Die letzte Zeile der Frage nennt das Format der Angabe, z.B. "Angabe in kg"
+   oder "Angabe als Zahl". Die Lösung ist eine Zahl; gewertet wird, wer am nächsten liegt. */
+function parseEstimate(prompt) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').trimEnd().split('\n');
+  const m = lines.length > 1 && lines.at(-1).match(/^\s*Angabe (?:in (.+?)|als Zahl)\s*$/);
+  return m ? { text: lines.slice(0, -1).join('\n').trim(), unit: (m[1] || '').trim() } : null;
+}
+const composeEstimate = (text, unit) => String(text || '').trim() + '\n\n' + (String(unit || '').trim() ? 'Angabe in ' + String(unit).trim() : 'Angabe als Zahl');
+const estimateHint = est => est.unit ? 'Angabe in ' + est.unit : 'Angabe als Zahl';
+/* Antwort mit Einheit anzeigen, z.B. "5500 kg" */
+function answerWithUnit(q, raw) { const est = parseEstimate(q?.prompt), t = String(raw ?? '').trim(); return est && est.unit && t && parseNumber(t) != null && !t.toLowerCase().endsWith(est.unit.toLowerCase()) ? t + ' ' + est.unit : t; }
 
 function normAnswer(s) {
   return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
@@ -256,6 +267,18 @@ function suggestionsFor(q, correct, rows) {
     for (const x of scored) {
       const win = single ? x.p >= COLOR_PASS : x.p === best && x.p > 0;
       out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtPct(x.p) + ')' } : { kind: 'wrong', label: fmtPct(x.p) };
+    }
+    return out;
+  }
+  const est = parseEstimate(q.prompt);
+  if (est && isNumericSolution(correct)) {
+    const target = parseNumber(correct), unit = est.unit ? ' ' + est.unit : '';
+    const nums = answered.map(r => ({ r, n: parseNumber(answerOnly(r.sub.answer_text)) })).filter(x => x.n != null);
+    const best = Math.min(...nums.map(x => Math.abs(x.n - target)));
+    for (const x of nums) {
+      const d = Math.abs(x.n - target), lbl = d === 0 ? 'Exakt richtig' : fmtNum(d) + unit + ' daneben';
+      if (qType(q) === 'all') out[x.r.team.id] = d === best ? { kind: 'nearest', label: (d === 0 ? lbl : 'Am nächsten, ' + lbl) } : { kind: 'wrong', label: lbl };
+      else out[x.r.team.id] = d === 0 ? { kind: 'match', label: lbl } : { kind: 'info', label: lbl };
     }
     return out;
   }
@@ -1000,7 +1023,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}${ctype !== 'all' ? `<span class="category-type">${typeLabel(ctype)}</span>` : ''}</div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1033,7 +1056,7 @@ function renderHostQuestion() {
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerOnly(sub.answer_text) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
       <div class="grade">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})">Richtig ${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)">0 Punkte</button>
@@ -1052,7 +1075,7 @@ function renderHostQuestion() {
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = (mc || ct) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = (mc || ct || (parseEstimate(q.prompt) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
@@ -1213,16 +1236,21 @@ function screenQuestion() {
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
-  const answers = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }) => {
+  const est = parseEstimate(q.prompt), target = est && solShown ? parseNumber(hostQuestionDetails?.correct_answer ?? ui.solution.text) : null;
+  let shown = rows.filter(r => r.sub?.submitted_at);
+  const dist = r => { const n = parseNumber(answerOnly(r.sub.answer_text)); return n == null ? Infinity : Math.abs(n - target); };
+  if (target != null) shown = [...shown].sort((a, b) => dist(a) - dist(b));
+  const answers = showAnswers ? shown.map(({ team, sub }) => {
     const g = gradeOf(team.id, sub);
     const cls = g > 0 ? 'good' : g < 0 || (g === 0 && localGrades[activeRoundKey]?.[team.id] === 0) ? 'bad' : '';
     const w = isFinalActive() ? parseWager(sub.answer_text).wager : null;
-    return `<div class="scr-ans ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerOnly(sub.answer_text) || '(leer)')}</div>${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
+    return `<div class="scr-ans ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</div>${target != null && Number.isFinite(dist({ sub })) ? `<div class="d">${dist({ sub }) === 0 ? 'exakt' : fmtNum(dist({ sub })) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
   }).join('') : '';
   return `<div class="scr-q ${isFinalActive() ? 'is-final' : ''}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
+    ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
@@ -1324,12 +1352,12 @@ function playerWager() {
     ${myWager != null ? `<div class="submitted">Einsatz gesetzt: ${myWager} Punkte</div>` : ''}`;
 }
 function playerQuestion() {
-  const q = activeQuestion, mc = parseMC(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
+  const q = activeQuestion, mc = parseMC(q.prompt), est = parseEstimate(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
   const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q);
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
   const badges = questionBadges(q);
-  let body = `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
+  let body = `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
   const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
@@ -1349,10 +1377,11 @@ function playerQuestion() {
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
-    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>Antwort abgegeben</strong><div class="ans">${safe(mine || '(leer)')}</div></div>`;
+    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe(answerWithUnit(q, mine) || '(leer)')}</div>${est && solShown && parseNumber(mine) != null && parseNumber(ui.solution.text) != null ? `<div class="small">${parseNumber(mine) === parseNumber(ui.solution.text) ? 'Exakt richtig' : fmtNum(Math.abs(parseNumber(mine) - parseNumber(ui.solution.text))) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}</div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (mc) body += mcGrid(mc, { buttons: true });
+  else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}">${est.unit ? `<span class="est-unit">${safe(est.unit)}</span>` : ''}</div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
 }
@@ -1414,6 +1443,10 @@ function bindPlayerBody() {
     ans.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCurrentAnswer(false); } };
   }
   const submit = $('submitAnswer'); if (submit) submit.onclick = () => submitCurrentAnswer(false);
+  if (ans && parseEstimate(activeQuestion?.prompt)) {   /* Schätzfrage: nur Zahlen abgeben */
+    const send = () => { if (parseNumber(draftAnswer) == null) { toast('Bitte eine Zahl eingeben'); ans.focus(); return; } submitCurrentAnswer(false); };
+    submit.onclick = send; ans.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
+  }
   document.querySelectorAll('#playerBody [data-mc]').forEach(b => b.onclick = () => {
     const mc = parseMC(activeQuestion?.prompt); const o = mc?.options.find(x => x.letter === b.dataset.mc); if (!o) return;
     document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-dim', x !== b); });
@@ -1489,14 +1522,18 @@ async function finishToPodium() {
   setUi({ solution: null, final: null, podium: true });
   await refreshState();
 }
-/* Farbfrage: Haben alle ihre Farbe abgegeben (oder ist die Zeit samt Nachfrist um),
-   erhält das beste Team sofort die Punkte, und Beamer und Handys zeigen die Lösung. */
+/* Farbfrage und Schätzfrage: Haben alle abgegeben (oder ist die Zeit samt Nachfrist um),
+   erhält das beste Team sofort die Punkte, und Beamer und Handys zeigen die Lösung.
+   Schätzfragen nur bei «Alle antworten», sonst entscheidet der Host. */
 let autoColorKey = null, zeroSince = 0;
 async function maybeAutoColor() {
   if (current.mode !== 'host' || !roomState?.active_question_id || autoColorKey === activeRoundKey) return;
   const q = activeQuestion;
-  if (!q || q.id !== roomState.active_question_id || !colorTaskOf(q) || qType(q) === 'buzzer') return;
-  if (!isHexColor(hostQuestionDetails?.correct_answer || '')) return;
+  if (!q || q.id !== roomState.active_question_id) return;
+  const correct = hostQuestionDetails?.correct_answer || '';
+  const color = colorTaskOf(q) && qType(q) !== 'buzzer' && isHexColor(correct);
+  const estimate = parseEstimate(q.prompt) && qType(q) === 'all' && isNumericSolution(correct);
+  if (!color && !estimate) return;
   const rows = rowsForQuestion(q); if (!rows.length) return;
   const all = rows.every(r => r.sub?.submitted_at);
   const late = zeroSince && Date.now() - zeroSince > 6000;
@@ -1553,7 +1590,7 @@ async function manualAward(teamId, delta) {
 function toggleSolution() {
   const q = activeQuestion; if (!q) return;
   if (ui.solution?.qid === q.id) setUi({ solution: null });
-  else setUi({ solution: { qid: q.id, text: hostQuestionDetails?.correct_answer || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
+  else setUi({ solution: { qid: q.id, text: answerWithUnit(q, hostQuestionDetails?.correct_answer || '') || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
 async function showPodium() { if (await askConfirm('Spiel beenden und Siegerehrung zeigen?', { ok: 'Spiel beenden' })) setUi({ podium: true, ranking: false, showJoin: false }); }
@@ -1729,7 +1766,7 @@ async function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', unit: '', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, question_type: 'all', questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), question_type: 'all', questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
@@ -1741,6 +1778,8 @@ function fromStoredQuestion(q) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
     let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
     Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
+  } else if (parseEstimate(q.prompt)) {
+    const est = parseEstimate(q.prompt); Object.assign(base, { format: 'estimate', prompt: est.text, unit: est.unit });
   } else if (q.audio_url) base.format = 'audio';
   else if (q.image_url) base.format = 'image';
   return base;
@@ -1792,15 +1831,29 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
 const fileButton = (label, accept, attr) => `<label class="btn ghost smallbtn file-btn">${label}<input type="file" class="file-input" accept="${accept}" ${attr}></label>`;
 const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
+const ICON_UP = '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_GRIP = '<svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></g></svg>';
+/* Fragen verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
+   So wird eine schwierigere Frage einfach weiter nach unten (mehr Punkte) gezogen. */
+let movedKey = null;
+function moveQuestion(ci, from, to) {
+  const qs = builderState.categories[ci].questions;
+  if (to < 0 || to >= qs.length || from === to) return;
+  const slots = qs.map(q => q.points), open = qs.map((_, i) => builderOpen.has(ci + ':' + i));
+  const [q] = qs.splice(from, 1); qs.splice(to, 0, q);
+  const [o] = open.splice(from, 1); open.splice(to, 0, o);
+  qs.forEach((x, i) => { x.points = slots[i]; builderOpen.delete(ci + ':' + i); if (open[i]) builderOpen.add(ci + ':' + i); });
+  movedKey = ci + ':' + to; markDirty(); renderCategoryEditors();
+}
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -1821,8 +1874,11 @@ function questionEditorHtml(q, ci, qi) {
   const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
+    : q.format === 'estimate' ? `<div class="est-fields"><div><label for="ea-${key}">Lösung (Zahl)</label><input id="ea-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" inputmode="decimal" placeholder="z.B. 6000"></div><div><label for="eu-${key}">Angabe in</label><input id="eu-${key}" data-q="${key}:unit" value="${safe(q.unit || '')}" placeholder="z.B. kg, mm, Liter"></div></div><p class="est-note" data-est-note="${key}">Die Teams sehen: «${safe(estimateHint({ unit: (q.unit || '').trim() }))}»</p>`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
-  return `<details class="question-editor" data-open="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${questionSummary(q)}</summary><div class="question-editor-body">
+  const n = builderState.categories[ci].questions.length;
+  const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
+  return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
     <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
@@ -1865,12 +1921,31 @@ function renderCategoryEditors() {
       const [ci, qi, f] = e.target.dataset.q.split(':'); let v = e.target.value;
       if (f === 'points') v = Number(v) || 0;
       const q = builderState.categories[+ci].questions[+qi]; q[f] = v; markDirty();
-      const sum = e.target.closest('details')?.querySelector('summary'); if (sum) sum.innerHTML = questionSummary(q);
+      if (f === 'unit') { const n = root.querySelector(`[data-est-note="${ci}:${qi}"]`); if (n) n.textContent = `Die Teams sehen: «${estimateHint({ unit: String(v).trim() })}»`; }
+      const sum = e.target.closest('details')?.querySelector('summary'); if (sum) { const mv = sum.querySelector('.q-move'); sum.innerHTML = questionSummary(q); if (mv) sum.prepend(mv); }
     };
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
   });
   root.querySelectorAll('[data-opt]').forEach(el => el.oninput = e => { const [ci, qi, oi] = e.target.dataset.opt.split(':').map(Number); builderState.categories[ci].questions[qi].options[oi] = e.target.value; markDirty(); });
   root.querySelectorAll('[data-correct]').forEach(el => el.onchange = e => { const [ci, qi, oi] = e.target.dataset.correct.split(':').map(Number); builderState.categories[ci].questions[qi].correctLetter = MC_LETTERS[oi]; markDirty(); });
+  root.querySelectorAll('[data-move]').forEach(b => b.onclick = e => {
+    e.preventDefault(); e.stopPropagation();
+    const [ci, qi, d] = b.dataset.move.split(':').map(Number); moveQuestion(ci, qi, qi + d);
+    root.querySelector(`[data-move="${ci}:${qi + d}:${d}"]:not(:disabled)`)?.focus();
+  });
+  let drag = null;
+  root.querySelectorAll('[data-drag]').forEach(g => {
+    g.onclick = e => { e.preventDefault(); e.stopPropagation(); };
+    g.ondragstart = e => { drag = g.dataset.drag; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); g.closest('.question-editor').classList.add('is-dragging'); };
+    g.ondragend = () => { drag = null; root.querySelectorAll('.is-dragging, .drop-before, .drop-after').forEach(x => x.classList.remove('is-dragging', 'drop-before', 'drop-after')); };
+  });
+  root.querySelectorAll('[data-drop]').forEach(d => {
+    const same = () => drag && drag.split(':')[0] === d.dataset.drop.split(':')[0] && drag !== d.dataset.drop;
+    d.ondragover = e => { if (!same()) return; e.preventDefault(); const down = +drag.split(':')[1] < +d.dataset.drop.split(':')[1]; d.classList.toggle('drop-after', down); d.classList.toggle('drop-before', !down); };
+    d.ondragleave = () => d.classList.remove('drop-before', 'drop-after');
+    d.ondrop = e => { if (!same()) return; e.preventDefault(); const [ci, from] = drag.split(':').map(Number); moveQuestion(ci, from, +d.dataset.drop.split(':')[1]); };
+  });
+  if (movedKey) { const k = movedKey; setTimeout(() => { if (movedKey === k) movedKey = null; root.querySelector(`[data-open="${k}"]`)?.classList.remove('is-moved'); }, 900); }
   root.querySelectorAll('[data-cat-type]').forEach(el => el.onclick = e => {
     const [ci, t] = e.currentTarget.dataset.catType.split(':'); const c = builderState.categories[+ci];
     if ((c.question_type || 'all') === t) return; c.question_type = t; markDirty(); renderCategoryEditors();
@@ -2067,6 +2142,11 @@ function cleanBoard() {
         else if (!isHexColor(correct)) errors.push(where + ': Die Lösung muss ein Farbcode wie #E30613 sein.');
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
+      }
+      if (q.format === 'estimate') {
+        if (!isNumericSolution(correct)) errors.push(where + ': Die Lösung einer Schätzfrage muss eine Zahl sein.');
+        if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
+        prompt = composeEstimate(prompt, q.unit); correct = correct.trim();
       }
       if (q.format === 'mc') {
         const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);

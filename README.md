@@ -40,7 +40,8 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
   ```
   Die Lösung wird als `B) Rhein` gespeichert. Der Editor erstellt dieses Format automatisch. Die Teams tippen auf ihre Option, «Automatisch bewerten» vergibt die Punkte.
 - **Mehrere richtige Antworten:** in der Lösung mit `/` trennen, z.B. `Biel / Bienne`.
-- **Schätzfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
+- **Schätzfrage** (Format im Editor): Lösung als Zahl und dazu die Einheit, z.B. «kg». Die Frage zeigt «Angabe in kg», das Handy ein Zahlenfeld mit der Einheit. Gespeichert wird die Einheit als letzte Zeile der Frage (`Angabe in kg` oder `Angabe als Zahl`). Bei «Alle antworten» erhält nach der letzten Abgabe das Team mit der nächsten Zahl sofort die Punkte, und die Lösung erscheint; der Beamer sortiert die Tipps nach Abstand. Bei «Ein Team» und Buzzer zeigt MOQUIZ den Abstand, der Host entscheidet.
+- **Zahlen in Freitextfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
 - **Finalrunde:** Die Teams sehen zuerst nur die Kategorie und setzen einen Teil ihrer Punkte. Der Einsatz wird vor die Antwort geschrieben (`Einsatz 300 | Antwort`).
 - **Farbfrage:** Ein Logo, bei dem eine Farbe grau ist. Die Teams färben es auf dem Handy mit drei waagrechten Reglern (Farbton, Sättigung, Helligkeit) ein, angelehnt an dialed.gg. Gewertet wird der Farbabstand nach CIEDE2000, angezeigt als Prozent (100 minus Farbabstand). Bei «Alle antworten» erhält das Team mit dem höchsten Prozentwert die Punkte, bei «Ein Team» und Buzzer gilt die Farbe ab 90 % als richtig. Haben alle abgegeben (oder ist die Zeit samt sechs Sekunden Nachfrist um), vergibt MOQUIZ die Punkte selbst und zeigt die Lösung sofort (ausser bei Buzzer-Fragen). Der Beamer zeigt nach dem Aufdecken alle eingefärbten Logos, mit der Lösung dann Original, Prozent und Rangfolge. Die Handys erhalten nur die graue Version und eine Maske, nie das Original oder den Farbcode.
 - **Hörfragen:** Im Editor lässt sich pro Frage eine Audiodatei hochladen (MP3, M4A, WAV, OGG, max. 15 MB). Sie läuft auf dem Beamer (ohne offenen Beamer in der Host-Steuerung) und startet automatisch. Der Host steuert sie mit «Abspielen», «Pause» und «Von vorne». Ein Buzzer stoppt die Musik. Die Handys erfahren nur, dass es eine Hörfrage ist.
@@ -58,7 +59,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Quiz verwalten
 
-- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Schätzfrage, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol. Mit den Pfeilen oder durch Ziehen am Griff lassen sich Fragen innerhalb der Kategorie verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
 - **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
 
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
@@ -94,7 +95,7 @@ Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über e
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Fragen verschieben, Farbfrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

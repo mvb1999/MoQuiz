@@ -89,6 +89,7 @@ function createWorld() {
   set('c2q1', { prompt: 'In welcher Stadt spielt «Breaking Bad»?', question_type: 'team', correct_answer: 'Albuquerque' });
   set('c4q5', { prompt: 'In welchem Jahr wurde die Eidgenossenschaft gegründet?', correct_answer: '1291' });
   set('c1q2', { prompt: 'Wie heisst dieser Ton?', correct_answer: 'A', audio_url: `http://localhost:${PORT}/__test/ton.wav` });
+  set('c1q3', { prompt: 'Tippt das Tempo nach!\n\n[Tempo]', correct_answer: '120 BPM', audio_url: `http://localhost:${PORT}/__test/ton.wav` });
   const T = `http://localhost:${PORT}/__test/`;
   set('c2q4', { prompt: 'Und bei diesem Logo?', correct_answer: '#6E4FB5', image_url: T + 'breit-grau.png', color_task: { grey_url: T + 'breit-grau.png', mask_url: T + 'breit-maske.png', pick: [0.02, 0.5], tol: 18 } });
   set('c2q3', { prompt: 'Welche Farbe fehlt im Logo?', correct_answer: '#D7263D', image_url: T + 'logo.png', color_task: { grey_url: T + 'grau.png', mask_url: T + 'maske.png', pick: [0.29, 0.5], tol: 18 } });

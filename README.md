@@ -44,6 +44,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 - **Zahlen in Freitextfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
 - **Finalrunde:** Die Teams sehen zuerst nur die Kategorie und setzen einen Teil ihrer Punkte. Der Einsatz wird vor die Antwort geschrieben (`Einsatz 300 | Antwort`).
 - **Farbfrage:** Ein Logo, bei dem eine Farbe grau ist. Die Teams färben es auf dem Handy mit drei waagrechten Reglern (Farbton, Sättigung, Helligkeit) ein, angelehnt an dialed.gg. Gewertet wird der Farbabstand nach CIEDE2000, angezeigt als Prozent (100 minus Farbabstand). Bei «Alle antworten» erhält das Team mit dem höchsten Prozentwert die Punkte, bei «Ein Team» und Buzzer gilt die Farbe ab 90 % als richtig. Haben alle abgegeben (oder ist die Zeit samt sechs Sekunden Nachfrist um), vergibt MOQUIZ die Punkte selbst und zeigt die Lösung sofort (ausser bei Buzzer-Fragen). Der Beamer zeigt nach dem Aufdecken alle eingefärbten Logos, mit der Lösung dann Original, Prozent und Rangfolge. Die Handys erhalten nur die graue Version und eine Maske, nie das Original oder den Farbcode.
+- **Tempofrage:** Ein Song läuft auf dem Beamer, ohne dass die Aufgabe sichtbar ist (Beamer und Handys zeigen nur «Gut zuhören»). Ist der Song fertig, erscheint auf den Handys eine grosse Tippfläche, und die Teams tippen den Takt nach. Gemessen wird acht Sekunden ab dem ersten Tipp; bei zu wenigen gleichmässigen Tipps lässt sich nochmals tippen. Halbes und doppeltes Tempo zählen gleich. Gespeichert wird die Tempofrage wie Multiple Choice ohne eigene Datenbankspalte: Die letzte Zeile der Frage ist `[Tempo]`, die Lösung das Tempo (`128 BPM`), die Antwort der Teams ebenso (`127.4 BPM`). Während der Song läuft, wartet der Timer. Ist der Song fertig (oder buzzert bei einer Buzzer-Frage ein Team), gibt MOQUIZ das Tippen selbst frei; mit «Tippen freigeben» geht es auch früher. Gewertet wird wie bei der Farbfrage: Bei «Alle antworten» erhält das Team mit der kleinsten Abweichung die Punkte, bei «Ein Team» und Buzzer gilt das Tempo bis ±5 % als richtig. Haben alle abgegeben, vergibt MOQUIZ die Punkte selbst und zeigt die Lösung. Der Beamer zeigt dann pro Team die Abweichung in Prozent auf einer Skala um das richtige Tempo.
 - **Hörfragen:** Im Editor lässt sich pro Frage eine Audiodatei hochladen (MP3, M4A, WAV, OGG, max. 15 MB). Sie läuft auf dem Beamer (ohne offenen Beamer in der Host-Steuerung) und startet automatisch. Der Host steuert sie mit «Abspielen», «Pause» und «Von vorne». Ein Buzzer stoppt die Musik. Die Handys erfahren nur, dass es eine Hörfrage ist.
 - **Teambild:** Beim Beitreten wählt ein Team ein Emoji. Über «+» stehen alle Emojis zur Auswahl (mit Suche, die Liste in `vendor/emoji-de.js` lädt erst beim Öffnen). Alternativ nimmt die Kamera ein Selfie auf. Das Handy schneidet es quadratisch zu (192 × 192 Pixel, rund 15 KB) und speichert es in `private.team_avatars`. Teambilder werden nach zwei Tagen gelöscht.
 - **Raum schliessen:** löscht den Raum samt Teams, Antworten und Teambildern (`host_close_room`). Teams und Beamer erhalten sofort die Meldung «Der Raum wurde geschlossen.» und landen auf der Startseite.
@@ -59,7 +60,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Quiz verwalten
 
-- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Schätzfrage, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol. Mit den Pfeilen oder durch Ziehen am Griff lassen sich Fragen innerhalb der Kategorie verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Schätzfrage, Farbe, Bild, Audio oder Tempo. Bei «Tempo» braucht es eine Audiodatei und das Tempo in BPM (20 bis 400); mit «Mittippen» lässt es sich zur Vorschau antippen. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol. Mit den Pfeilen oder durch Ziehen am Griff lassen sich Fragen innerhalb der Kategorie verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
 - **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
 
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
@@ -74,6 +75,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 | V | Vorschläge übernehmen oder automatisch bewerten |
 | + | 10 Sekunden mehr |
 | P | Audio abspielen oder pausieren |
+| T | Tempofrage: Tippen freigeben |
 | B | Zurück zum Board |
 | R | Rangliste zeigen oder ausblenden |
 | ? | Übersicht der Tastenkürzel |
@@ -95,7 +97,7 @@ Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über e
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Fragen verschieben, Farbfrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Fragen verschieben, Farbfrage, Tempofrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

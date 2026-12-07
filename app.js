@@ -203,7 +203,7 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt); return est ? est.text : (q?.prompt || ''); }
+function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
 /* Schätzfrage: Die letzte Zeile der Frage nennt das Format der Angabe, z.B. "Angabe in kg"
    oder "Angabe als Zahl". Die Lösung ist eine Zahl; gewertet wird, wer am nächsten liegt. */
 function parseEstimate(prompt) {
@@ -215,6 +215,21 @@ const composeEstimate = (text, unit) => String(text || '').trim() + '\n\n' + (St
 const estimateHint = est => est.unit ? 'Angabe in ' + est.unit : 'Angabe als Zahl';
 /* Antwort mit Einheit anzeigen, z.B. "5500 kg" */
 function answerWithUnit(q, raw) { const est = parseEstimate(q?.prompt), t = String(raw ?? '').trim(); return est && est.unit && t && parseNumber(t) != null && !t.toLowerCase().endsWith(est.unit.toLowerCase()) ? t + ' ' + est.unit : t; }
+
+/* Tempofrage: wird wie Multiple Choice ohne eigene Datenbankspalte gespeichert.
+   Die letzte Zeile der Frage ist «[Tempo]», die Lösung das Tempo, z.B. «128 BPM».
+   Die Teams tippen den Takt auf dem Handy, erst wenn der Song fertig ist. */
+const TEMPO_MARK = '[Tempo]';
+const TEMPO_PASS = 5;          // Ein-Team- und Buzzer-Fragen: bis ±5 % gilt das Tempo als richtig
+const TEMPO_WINDOW = 8000;     // So lange wird nach dem ersten Tipp gemessen (Millisekunden)
+function parseTempo(prompt) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').split('\n');
+  let i = lines.length - 1; while (i >= 0 && !lines[i].trim()) i--;
+  if (i < 0 || lines[i].trim().toLowerCase() !== TEMPO_MARK.toLowerCase()) return null;
+  return { text: lines.slice(0, i).join('\n').trim() };
+}
+const composeTempo = text => (String(text || '').trim() + '\n\n' + TEMPO_MARK).trim();
+const isTempo = q => !!parseTempo(q?.prompt);
 
 function normAnswer(s) {
   return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
@@ -256,6 +271,27 @@ function isNumericSolution(correct) {
   const c = String(correct ?? '').trim(); if (!c || parseNumber(c) == null) return false;
   return c.replace(/[\d'’.,\s-]/g, '').length <= 6;
 }
+const tempoTarget = correct => { const n = parseNumber(correct); return n > 0 ? n : null; };
+/* Halbes oder doppeltes Tempo zählt: gewertet wird die Variante, die am nächsten liegt */
+function tempoFold(bpm, target) {
+  if (!(bpm > 0) || !(target > 0)) return null;
+  let best = null;
+  for (const f of [0.5, 1, 2]) { const d = (bpm * f - target) / target * 100; if (!best || Math.abs(d) < Math.abs(best.d)) best = { f, d }; }
+  return best;
+}
+/* Tempo aus den Tipps: Median der Abstände, Ausreisser (Doppeltipps, verpasste Schläge) weglassen, Mittelwert */
+function tapsToBpm(t) {
+  if (!t || t.length < 4) return null;
+  const iv = []; for (let i = 1; i < t.length; i++) iv.push(t[i] - t[i - 1]);
+  const med = [...iv].sort((a, b) => a - b)[iv.length >> 1];
+  const k = iv.filter(x => x > med * 0.7 && x < med * 1.3);
+  if (k.length < 3) return null;
+  return 60000 / (k.reduce((a, b) => a + b, 0) / k.length);
+}
+const tempoAnswer = bpm => (Math.round(bpm * 10) / 10).toFixed(1) + ' BPM';
+const fmtBpm = n => (Math.round(n * 10) / 10).toLocaleString('de-CH', { maximumFractionDigits: 1 }) + ' BPM';
+const fmtDev = d => (Math.abs(d) < 0.05 ? '±' : d > 0 ? '+' : '−') + Math.abs(d).toLocaleString('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+const foldNote = f => f === 2 ? ' (×2)' : f === 0.5 ? ' (×½)' : '';
 function fmtNum(n) { return Number.isInteger(n) ? n.toLocaleString('de-CH') : n.toLocaleString('de-CH', { maximumFractionDigits: 2 }); }
 /* Vorschläge für die Bewertung. rows: [{team, sub}] */
 function suggestionsFor(q, correct, rows) {
@@ -279,6 +315,16 @@ function suggestionsFor(q, correct, rows) {
       const d = Math.abs(x.n - target), lbl = d === 0 ? 'Exakt richtig' : fmtNum(d) + unit + ' daneben';
       if (qType(q) === 'all') out[x.r.team.id] = d === best ? { kind: 'nearest', label: (d === 0 ? lbl : 'Am nächsten, ' + lbl) } : { kind: 'wrong', label: lbl };
       else out[x.r.team.id] = d === 0 ? { kind: 'match', label: lbl } : { kind: 'info', label: lbl };
+    }
+    return out;
+  }
+  if (isTempo(q)) {
+    const target = tempoTarget(correct); if (!target) return out;
+    const scored = answered.map(r => ({ r, fo: tempoFold(parseNumber(answerOnly(r.sub.answer_text)), target) })).filter(x => x.fo);
+    const single = q.question_type !== 'all', best = Math.min(...scored.map(x => Math.abs(x.fo.d)));
+    for (const x of scored) {
+      const a = Math.abs(x.fo.d), win = single ? a <= TEMPO_PASS : a === best;
+      out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtDev(x.fo.d) + foldNote(x.fo.f) + ')' } : { kind: 'wrong', label: fmtDev(x.fo.d) + foldNote(x.fo.f) };
     }
     return out;
   }
@@ -425,7 +471,7 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '' });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null });
 let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
@@ -448,6 +494,7 @@ function remainingSeconds() {
 }
 const hasContent = q => !!((q?.prompt || '').trim() || q?.image_url || q?.audio_url);
 const isFinalActive = () => !!roomState?.active_question_id && ui.final?.qid === roomState.active_question_id;
+const tempoOpen = q => !!q && ui.tempo?.qid === q.id && !!ui.tempo.open;
 const joinHost = () => (location.host || 'moquiz').replace(/^www\./, '');
 const joinUrl = (code = current.code) => location.protocol + '//' + joinHost() + '/' + code;
 /* Nachbuzzern: Antwortet bei «Ein Team» das ausgewählte Team falsch, buzzern die übrigen
@@ -712,7 +759,12 @@ function onBroadcast(event, p) {
     case 'grade': onGradeEvent(p); break;
     case 'award': if (current.mode === 'player' && p.teamId === current.teamId) toast(signed(p.delta) + ' Punkte vom Host'); break;
     case 'audio': if (current.mode === 'screen' && p.qid && p.qid === roomState?.active_question_id) audioCmd(p.cmd); break;
-    case 'audio-state': if (current.mode === 'host') { remoteAudioPlaying = !!p.playing && p.qid === roomState?.active_question_id; render(); } break;
+    case 'audio-state':
+      if (current.mode === 'host') {
+        remoteAudioPlaying = !!p.playing && p.qid === roomState?.active_question_id; render();
+        if (p.ended && p.qid && p.qid === roomState?.active_question_id) openTempo();      // Song fertig: Tempofrage freigeben
+      }
+      break;
     case 'wager':
       if (current.mode === 'host' && ui.final?.qid && p.qid === ui.final.qid) {
         hostWagers[p.teamId] = Math.max(0, Number(p.amount) || 0);
@@ -762,7 +814,8 @@ setInterval(() => { if (current.mode === 'screen' && current.roomId) sendBroadca
 /* Hörfragen: Das Audio läuft dort, wo auch die Töne laufen (Beamer, sonst Host). */
 function audioPlaying() { return !!audioEl && !!audioSrc && !audioEl.paused && !audioEl.ended; }
 function onAudioState() {
-  if (current.mode === 'screen') sendBroadcast('audio-state', { playing: audioPlaying(), qid: roomState?.active_question_id || null });
+  if (current.mode === 'screen') sendBroadcast('audio-state', { playing: audioPlaying(), ended: !!audioEl?.ended, qid: roomState?.active_question_id || null });
+  if (current.mode === 'host' && audioEl?.ended && soundOwner()) openTempo();
   render();
 }
 function audioFor(q) {
@@ -871,7 +924,7 @@ function syncQuizTitle() {
   if (t && t !== ui.quizTitle) { ui = { ...ui, quizTitle: t, rev: ui.rev + 1 }; storageSet(uiKey(), JSON.stringify(ui)); broadcastUi(); }
 }
 function onRoundChange(was, rk) {
-  draftAnswer = ''; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false;
+  draftAnswer = ''; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
   if (current.mode === 'player') { lastGrade = null; $('feedback').classList.add('hidden'); }
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
   if (!rk || isNew) stopAudio();
@@ -886,6 +939,7 @@ function detectEffects(prevRoom) {
   if (prevWinner !== undefined && winner && winner !== prevWinner) {
     playFx('buzz');
     if (soundOwner() && audioPlaying()) audioEl.pause();                             // Buzzer stoppt die Musik
+    if (current.mode === 'host' && isTempo(activeQuestion)) openTempo();             // und gibt bei der Tempofrage das Tippen frei
     if (current.mode === 'player' && winner === current.teamId) vibrate([80, 40, 80]);
   }
   prevWinner = winner;
@@ -1023,7 +1077,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}${ctype !== 'all' ? `<span class="category-type">${typeLabel(ctype)}</span>` : ''}</div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1043,6 +1097,7 @@ function renderHostBoard() {
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
   const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
+  const tp = isTempo(q), tWait = tp && !tempoOpen(q);
   const correct = hostQuestionDetails?.correct_answer || '';
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
@@ -1052,6 +1107,7 @@ function renderHostQuestion() {
   else if (q.question_type === 'all') status = `${submittedCount} von ${plural(teamsState.length, 'Team', 'Teams')} ${submittedCount === 1 ? 'hat' : 'haben'} geantwortet`;
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Buzzer offen. Warte auf den ersten Buzzer …' : 'Buzzer gesperrt';
   else if (q.question_type === 'team') status = `Frage an ${safe(teamLabel(getTeam(roomState.active_team_id)))}`;
+  if (tWait && !winner) status = 'Die Teams tippen das Tempo, sobald der Song fertig ist.';
 
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
@@ -1067,6 +1123,7 @@ function renderHostQuestion() {
   }).join('');
 
   const tools = [];
+  if (tWait) tools.push(`<button class="btn primary" onclick="openTempo()">Tippen freigeben</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
     if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Für andere Teams freigeben (±${reboundPoints()})</button>`);
@@ -1075,7 +1132,7 @@ function renderHostQuestion() {
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = (mc || ct || (parseEstimate(q.prompt) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = (mc || ct || tp || (parseEstimate(q.prompt) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
@@ -1236,6 +1293,7 @@ function screenQuestion() {
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
+  if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
   const est = parseEstimate(q.prompt), target = est && solShown ? parseNumber(hostQuestionDetails?.correct_answer ?? ui.solution.text) : null;
   let shown = rows.filter(r => r.sub?.submitted_at);
   const dist = r => { const n = parseNumber(answerOnly(r.sub.answer_text)); return n == null ? Infinity : Math.abs(n - target); };
@@ -1286,6 +1344,37 @@ function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner)
     <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner && !tileHtml ? `<div class="scr-status">${status}</div>` : ''}
+  </div>`;
+}
+/* Tempofrage auf dem Beamer: zuerst nur «Gut zuhören», danach die Aufgabe.
+   Mit der Lösung zeigt jede Zeile, wie weit das Team daneben lag (halbes oder doppeltes Tempo umgerechnet). */
+function screenTempoQuestion(q, rows, showAnswers, solShown, status, winner) {
+  const audio = q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : '';
+  if (!tempoOpen(q)) return `<div class="scr-q scr-q-tempo"><div class="chips">${questionBadges(q)}</div><div class="scr-tempo-listen"><div class="scr-prompt">Gut zuhören</div>${audio}</div></div>`;
+  const target = solShown ? tempoTarget(ui.solution.text) : null, R = 15;
+  const lanes = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }) => {
+    const bpm = parseNumber(answerOnly(sub.answer_text));
+    return { team, sub, bpm, fo: target ? tempoFold(bpm, target) : null };
+  }) : [];
+  if (target) lanes.sort((a, b) => (a.fo ? Math.abs(a.fo.d) : 1e9) - (b.fo ? Math.abs(b.fo.d) : 1e9));
+  const best = lanes[0]?.fo ? Math.abs(lanes[0].fo.d) : null;
+  const zone = (t, cls) => `<i class="tz ${cls}" style="left:${50 - Math.min(t, R) / R * 50}%;width:${Math.min(t, R) / R * 100}%"></i>`;
+  const laneHtml = lanes.map((l, i) => {
+    const g = gradeOf(l.team.id, l.sub), cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
+    const dot = l.fo ? `<i class="tdot ${Math.abs(l.fo.d) > R ? 'out' : ''}" style="left:${50 + Math.max(-R, Math.min(R, l.fo.d)) / R * 50}%"></i>` : '';
+    return `<div class="tlane ${cls} ${best != null && l.fo && Math.abs(l.fo.d) === best ? 'is-best' : ''}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}
+      ${target ? `<b class="tl-rank">${i + 1}.</b>` : ''}<div class="tl-team">${teamBadge(l.team)}</div>
+      ${target ? `<div class="tl-track">${zone(10, 'z1')}${zone(TEMPO_PASS, 'z2')}<i class="tmid"></i>${dot}</div>` : ''}
+      <div class="tl-val"><b>${l.fo ? fmtDev(l.fo.d) : l.bpm ? safe(fmtBpm(l.bpm)) : '(leer)'}</b>${l.fo ? `<span>${safe(fmtBpm(l.bpm))}${foldNote(l.fo.f)}</span>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="scr-q scr-q-tempo ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
+    <div class="scr-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div>
+    ${target ? `<div class="scr-tempo-sol"><small>Lösung</small>${safe(fmtBpm(target))}</div>` : `<div class="scr-tempo-sub">Halbes oder doppeltes Tempo zählt auch.</div>`}
+    ${target ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`}
+    ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
+    ${status && !winner && !laneHtml ? `<div class="scr-status">${status}</div>` : ''}
+    ${laneHtml ? `<div class="tlanes ${target ? 'has-sol' : ''}">${target ? '<div class="tl-scale"><div><span>langsamer</span><span>genau</span><span>schneller</span></div></div>' : ''}${laneHtml}</div>` : ''}
   </div>`;
 }
 function screenFinalWager() {
@@ -1353,11 +1442,14 @@ function playerWager() {
 }
 function playerQuestion() {
   const q = activeQuestion, mc = parseMC(q.prompt), est = parseEstimate(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
-  const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q);
+  const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q), tp = isTempo(q), tOpen = tp && tempoOpen(q);
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
   const badges = questionBadges(q);
-  let body = `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
+  /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht */
+  let body = tp && !tOpen && !mySubmission
+    ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`
+    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
   const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
@@ -1377,9 +1469,10 @@ function playerQuestion() {
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
-    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe(answerWithUnit(q, mine) || '(leer)')}</div>${est && solShown && parseNumber(mine) != null && parseNumber(ui.solution.text) != null ? `<div class="small">${parseNumber(mine) === parseNumber(ui.solution.text) ? 'Exakt richtig' : fmtNum(Math.abs(parseNumber(mine) - parseNumber(ui.solution.text))) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}</div>`;
+    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe(answerWithUnit(q, mine) || '(leer)')}</div>${est && solShown && parseNumber(mine) != null && parseNumber(ui.solution.text) != null ? `<div class="small">${parseNumber(mine) === parseNumber(ui.solution.text) ? 'Exakt richtig' : fmtNum(Math.abs(parseNumber(mine) - parseNumber(ui.solution.text))) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}</div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
+  else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (mc) body += mcGrid(mc, { buttons: true });
   else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}">${est.unit ? `<span class="est-unit">${safe(est.unit)}</span>` : ''}</div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
@@ -1434,8 +1527,75 @@ function bindColorGame() {
   $('colorSubmit').onclick = () => { $('colorSubmit').disabled = true; colorDraft.touched = true; submitCurrentAnswer(false, draftHex()); };
   paint();
 }
+/* Tempofrage auf dem Handy: grosse Tippfläche, gemessen wird 8 Sekunden ab dem ersten Tipp */
+let tempoDraft = null;          // { qid, taps, state: 'idle' | 'run' | 'done', bpm }
+function tempoGameHtml() {
+  return `<div class="tg" id="tempoGame">
+    <p class="tg-hint">Halbes oder doppeltes Tempo zählt auch.</p>
+    <button class="tg-pad" id="tempoPad" type="button" aria-label="Im Takt tippen">Tippen</button>
+    <div class="tg-bar" aria-hidden="true"><i id="tempoBar"></i></div>
+    <div class="tg-status" id="tempoStatus" aria-live="polite"></div>
+    <div class="tg-actions"><button class="btn ghost" id="tempoRedo" type="button">Nochmals tippen</button><button class="btn primary big" id="tempoSubmit" type="button">Tempo abgeben</button></div>
+  </div>`;
+}
+function tempoSubmittedHtml(mine, solShown) {
+  const bpm = parseNumber(mine), target = solShown ? tempoTarget(ui.solution.text) : null, fo = target ? tempoFold(bpm, target) : null;
+  return `<div class="submitted"><strong>Tempo abgegeben</strong><div class="ans">${bpm ? safe(fmtBpm(bpm)) : '(leer)'}</div>${fo ? `<div class="tg-dev">${fmtDev(fo.d)}${foldNote(fo.f)} neben der Lösung</div>` : ''}</div>`;
+}
+function bindTempoGame() {
+  const pad = $('tempoPad'), q = activeQuestion; if (!pad || !q) return;
+  if (!tempoDraft || tempoDraft.qid !== q.id) {
+    tempoDraft = { qid: q.id, taps: [], state: 'idle', bpm: null };
+    vibrate([40, 40, 40]);
+    requestAnimationFrame(() => $('tempoGame')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  }
+  const st = tempoDraft;
+  pad.onpointerdown = e => { e.preventDefault(); tempoTap(); };
+  pad.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); tempoTap(); } };
+  $('tempoRedo').onclick = () => { Object.assign(st, { taps: [], state: 'idle', bpm: null }); paintTempo(); };
+  $('tempoSubmit').onclick = () => { if (!st.bpm) return; $('tempoSubmit').disabled = true; submitCurrentAnswer(false, tempoAnswer(st.bpm)); };
+  paintTempo();
+  if (st.state === 'run') tempoLoop();
+}
+function tempoTap() {
+  const st = tempoDraft; if (!st || st.state === 'done') return;
+  const now = performance.now();
+  if (st.taps.length && now - st.taps[st.taps.length - 1] < 90) return;     // Doppelberührung
+  st.taps.push(now);
+  const pad = $('tempoPad'); if (pad) { pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit'); }
+  if (st.state === 'idle') { st.state = 'run'; paintTempo(); tempoLoop(); }
+}
+function tempoLoop() {
+  cancelAnimationFrame(tempoLoop.raf);
+  const step = () => {
+    const st = tempoDraft; if (!st || st.state !== 'run') return;
+    const el = performance.now() - st.taps[0];
+    if (el >= TEMPO_WINDOW) { st.state = 'done'; st.bpm = tapsToBpm(st.taps); vibrate(30); paintTempo(); return; }
+    const bar = $('tempoBar'); if (bar) bar.style.width = (el / TEMPO_WINDOW * 100).toFixed(1) + '%';
+    const s = $('tempoStatus'); if (s) s.textContent = 'Noch ' + Math.ceil((TEMPO_WINDOW - el) / 1000) + ' s';
+    tempoLoop.raf = requestAnimationFrame(step);
+  };
+  tempoLoop.raf = requestAnimationFrame(step);
+}
+function paintTempo() {
+  const st = tempoDraft, pad = $('tempoPad'); if (!st || !pad) return;
+  pad.classList.toggle('is-done', st.state === 'done');
+  pad.setAttribute('aria-disabled', String(st.state === 'done'));
+  if (st.state !== 'run') $('tempoBar').style.width = st.state === 'done' ? '100%' : '0%';
+  $('tempoStatus').textContent = st.state === 'idle' ? 'Tippt im Takt auf die Fläche.' : st.state === 'run' ? 'Noch ' + Math.ceil(TEMPO_WINDOW / 1000) + ' s'
+    : st.bpm ? 'Erfasst: ' + plural(st.taps.length, 'Tipp', 'Tipps') : 'Zu wenige gleichmässige Tipps. Versucht es nochmals.';
+  $('tempoRedo').classList.toggle('hidden', st.state !== 'done');
+  $('tempoSubmit').classList.toggle('hidden', !(st.state === 'done' && st.bpm));
+}
+/* Läuft die Zeit ab, gibt das Handy das gemessene Tempo selbst ab */
+function tempoDraftAnswer() {
+  const st = tempoDraft; if (!st || st.qid !== activeQuestion?.id) return '';
+  const bpm = st.bpm || tapsToBpm(st.taps);
+  return bpm ? tempoAnswer(bpm) : '';
+}
 function bindPlayerBody() {
   bindColorGame();
+  bindTempoGame();
   const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; }
   const ans = $('playerAnswer');
   if (ans) {
@@ -1509,7 +1669,24 @@ async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; cl
 async function startQuestion(qid, teamId) {
   setUi({ solution: null, ranking: false, showJoin: false });
   if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) return;
+  await holdTempoTimer(qid);
   await refreshState();
+}
+/* Tempofrage: Der Timer wartet, bis der Song fertig ist (bei Buzzer-Fragen startet er ohnehin erst beim Buzzern) */
+async function holdTempoTimer(qid) {
+  const q = boardQuestions.find(x => x.id === qid);
+  if (isTempo(q) && q.question_type !== 'buzzer') await hostCall('host_toggle_pause');
+}
+let tempoOpening = false;
+async function openTempo() {
+  const q = activeQuestion;
+  if (current.mode !== 'host' || tempoOpening || !q || !isTempo(q) || q.id !== roomState?.active_question_id || tempoOpen(q)) return;
+  tempoOpening = true;
+  try {
+    setUi({ tempo: { qid: q.id, open: true } });
+    playFx('start');
+    if (roomState.question_paused && qType(q) !== 'buzzer') { await hostCall('host_toggle_pause'); await refreshState(); }
+  } finally { tempoOpening = false; }
 }
 async function finishQuestion() {
   const qid = roomState?.active_question_id;
@@ -1522,7 +1699,7 @@ async function finishToPodium() {
   setUi({ solution: null, final: null, podium: true });
   await refreshState();
 }
-/* Farbfrage und Schätzfrage: Haben alle abgegeben (oder ist die Zeit samt Nachfrist um),
+/* Farb-, Tempo- und Schätzfrage: Haben alle abgegeben (oder ist die Zeit samt Nachfrist um),
    erhält das beste Team sofort die Punkte, und Beamer und Handys zeigen die Lösung.
    Schätzfragen nur bei «Alle antworten», sonst entscheidet der Host. */
 let autoColorKey = null, zeroSince = 0;
@@ -1533,7 +1710,8 @@ async function maybeAutoColor() {
   const correct = hostQuestionDetails?.correct_answer || '';
   const color = colorTaskOf(q) && qType(q) !== 'buzzer' && isHexColor(correct);
   const estimate = parseEstimate(q.prompt) && qType(q) === 'all' && isNumericSolution(correct);
-  if (!color && !estimate) return;
+  const tempo = isTempo(q) && qType(q) !== 'buzzer' && !!tempoTarget(correct) && tempoOpen(q);
+  if (!color && !estimate && !tempo) return;
   const rows = rowsForQuestion(q); if (!rows.length) return;
   const all = rows.every(r => r.sub?.submitted_at);
   const late = zeroSince && Date.now() - zeroSince > 6000;
@@ -1620,6 +1798,7 @@ async function startFinalQuestion() {
   const f = ui.final; if (!f) return;
   if (!(await hostCall('host_start_question', { p_question_id: f.qid, p_team_id: null, p_no_joker: true }))) return;
   setUi({ final: { ...f, stage: 'question' }, solution: null });
+  await holdTempoTimer(f.qid);
   await refreshState();
 }
 const cancelFinal = () => setUi({ final: null });
@@ -1737,14 +1916,14 @@ async function buzzNow() {
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;
   autoSubmitBusy = true;
-  let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : draftAnswer);
+  let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : isTempo(activeQuestion) ? tempoDraftAnswer() : draftAnswer);
   if (isFinalActive()) answer = `Einsatz ${myWager ?? 0} | ${answer}`;
   const btn = $('submitAnswer'); if (btn) btn.disabled = true;
   try {
     await rpc('submit_answer', teamArgs({ p_answer: answer }));
     submittedRound = activeRoundKey; vibrate(30); toast(auto ? 'Zeit abgelaufen, Antwort abgegeben' : 'Antwort abgegeben');
   } catch (e) {
-    showError(e); if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false;
+    showError(e); if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false; if ($('tempoSubmit')) $('tempoSubmit').disabled = false;
   } finally { autoSubmitBusy = false; }
   await refreshState();
 }
@@ -1773,6 +1952,8 @@ function fromStoredQuestion(q) {
   const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
+  const tp = parseTempo(q.prompt);
+  if (tp) { const bpm = tempoTarget(q.correct_answer); Object.assign(base, { format: 'tempo', prompt: tp.text, correct_answer: bpm ? String(Math.round(bpm * 10) / 10) : '' }); return base; }
   const mc = parseMC(q.prompt);
   if (mc) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
@@ -1831,7 +2012,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -1853,7 +2034,7 @@ function moveQuestion(ci, from, to) {
   movedKey = ci + ':' + to; markDirty(); renderCategoryEditors();
 }
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -1871,8 +2052,9 @@ function audioBlock(q, key, ci, qi) {
 function questionEditorHtml(q, ci, qi) {
   const key = ci + ':' + qi, hasImg = !!(q._imagePreview || q.image_url), hasAud = !!(q._audioPreview || q.audio_url);
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
-  const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || hasAud;
+  const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
+    : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : q.format === 'estimate' ? `<div class="est-fields"><div><label for="ea-${key}">Lösung (Zahl)</label><input id="ea-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" inputmode="decimal" placeholder="z.B. 6000"></div><div><label for="eu-${key}">Angabe in</label><input id="eu-${key}" data-q="${key}:unit" value="${safe(q.unit || '')}" placeholder="z.B. kg, mm, Liter"></div></div><p class="est-note" data-est-note="${key}">Die Teams sehen: «${safe(estimateHint({ unit: (q.unit || '').trim() }))}»</p>`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
@@ -1880,7 +2062,7 @@ function questionEditorHtml(q, ci, qi) {
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
-    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
     ${answer}
@@ -1964,6 +2146,15 @@ function renderCategoryEditors() {
     setMsg('builderError'); markDirty(); renderCategoryEditors();
   });
   bindColorEditors(root);
+  /* Tempo im Editor bestimmen: zur Vorschau mittippen */
+  root.querySelectorAll('[data-bpmtap]').forEach(b => b.onclick = () => {
+    const key = b.dataset.bpmtap, [ci, qi] = key.split(':').map(Number), q = builderState.categories[ci].questions[qi], now = performance.now();
+    const t = (b._taps && now - b._taps[b._taps.length - 1] < 2000) ? b._taps : (b._taps = []);
+    t.push(now);
+    const bpm = tapsToBpm(t);
+    b.textContent = bpm ? 'Mittippen (' + t.length + ')' : 'Mittippen ' + t.length + '/5';
+    if (bpm) { q.correct_answer = String(Math.round(bpm * 10) / 10); const inp = $('bpm-' + key); if (inp) inp.value = q.correct_answer; markDirty(); }
+  });
   root.querySelectorAll('[data-audio]').forEach(el => el.onchange = e => {
     const file = e.target.files?.[0]; if (!file) return;
     if (!audioMime(file)) { setMsg('builderError', 'Bitte eine Audiodatei wählen (MP3, M4A, WAV oder OGG).'); e.target.value = ''; return; }
@@ -2136,6 +2327,13 @@ function cleanBoard() {
       const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
       if (q.format === 'image' && !(q.image_url || q._imageFile)) errors.push(where + ': Bitte ein Bild wählen.');
       if (q.format === 'audio' && !(q.audio_url || q._audioFile)) errors.push(where + ': Bitte eine Audiodatei wählen.');
+      if (q.format === 'tempo') {
+        const bpm = parseNumber(correct);
+        if (!(q.audio_url || q._audioFile)) errors.push(where + ': Eine Tempofrage braucht eine Audiodatei.');
+        else if (!(bpm >= 20 && bpm <= 400)) errors.push(where + ': Das Tempo muss zwischen 20 und 400 BPM liegen.');
+        prompt = composeTempo(prompt.trim() || 'Tippt das Tempo nach!');
+        correct = bpm ? (Math.round(bpm * 10) / 10) + ' BPM' : '';
+      }
       if (q.format === 'color') {
         if (!(q.image_url || q._imageFile)) errors.push(where + ': Eine Farbfrage braucht ein Bild.');
         else if (!q.colorPick) errors.push(where + ': Tippe im Bild auf die Farbe, die erraten werden soll.');
@@ -2221,7 +2419,7 @@ function exposeGlobals() {
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
     editQuiz, duplicateQuiz, deleteQuiz, removeCategory, addQuestion, removeQuestion, removeQuestionAudio,
-    showRecap, hideRecap, hostAudio, screenAudioPlay,
+    showRecap, hideRecap, hostAudio, screenAudioPlay, openTempo,
   });
 }
 function bindStatic() {
@@ -2278,7 +2476,7 @@ function bindStatic() {
 const SHORTCUTS = [
   ['Leertaste', 'Timer pausieren oder fortsetzen'], ['L', 'Lösung allen zeigen oder verbergen'], ['A', 'Antworten jetzt aufdecken'],
   ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
-  ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
+  ['T', 'Tempofrage: Tippen freigeben'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
 ];
 function openKeys() {
   $('keysList').innerHTML = SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${safe(k)}</kbd><span>${safe(d)}</span></div>`).join('');
@@ -2295,7 +2493,8 @@ function onHostKey(e) {
   if (k === ' ' && tag !== 'BUTTON' && q && (qType(q) !== 'buzzer' || winner) && rem > 0 && !roomState.question_revealed) act = togglePause;
   else if (k === 'l' && q) act = toggleSolution;
   else if (k === 'a' && q?.question_type === 'all' && !roomState.question_revealed && rem !== 0) act = revealAnswers;
-  else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt) || !!colorTaskOf(q));
+  else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt) || !!colorTaskOf(q) || isTempo(q));
+  else if (k === 't' && q && isTempo(q) && !tempoOpen(q)) act = openTempo;
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = finishQuestion;

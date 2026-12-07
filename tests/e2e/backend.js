@@ -83,7 +83,7 @@ function createWorld() {
   }));
   const set = (id, patch) => Object.assign(qs.categories.flatMap(c => c.questions).find(q => q.id === id), patch);
   set('c0q1', { prompt: 'Welche Stadt liegt am Bielersee?', correct_answer: 'Biel / Bienne' });
-  set('c0q2', { prompt: 'Welcher Fluss fliesst durch Basel?\n\nA) Aare\nB) Rhein\nC) Rhone\nD) Limmat', correct_answer: 'B) Rhein' });
+  set('c0q2', { prompt: 'Welcher Fluss fliesst durch Basel?', correct_answer: 'Rhein' });
   set('c0q3', { prompt: 'Wie hoch ist das Matterhorn in Metern?', correct_answer: '4478' });
   set('c1q1', { prompt: 'Wer singt «Hallelujah» im Original?', question_type: 'buzzer', correct_answer: 'Leonard Cohen' });
   set('c2q1', { prompt: 'In welcher Stadt spielt «Breaking Bad»?', question_type: 'team', correct_answer: 'Albuquerque' });
@@ -124,7 +124,7 @@ function createWorld() {
     join_room: (a) => {
       const r = roomByCode(a.p_code); if (!r) return err('Raum nicht gefunden.');
       if (Object.values(W.teams).some(t => t.room_id === r.id && t.name.toLowerCase() === a.p_name.toLowerCase())) return err('Dieser Teamname ist schon vergeben.');
-      const t = { id: uid('team'), room_id: r.id, name: a.p_name, score: 0, joined_at: new Date(now() + Object.keys(W.teams).length).toISOString(), team_token: uid('tok'), joker_state: 'available', joker_amount: null, joker_question_id: null, fifty_used: false };
+      const t = { id: uid('team'), room_id: r.id, name: a.p_name, score: 0, joined_at: new Date(now() + Object.keys(W.teams).length).toISOString(), team_token: uid('tok'), joker_state: 'available', joker_amount: null, joker_question_id: null, fifty_used: false, avatar_version: 0 };
       W.teams[t.id] = t; notify('teams', r.id);
       return ok([{ room_id: r.id, team_id: t.id, team_token: t.team_token }]);
     },
@@ -214,6 +214,16 @@ function createWorld() {
       if (r.active_question_id) return err('Den Joker könnt ihr nur zwischen den Fragen zurücknehmen.');
       if (t.joker_state !== 'armed') return err('Der Joker ist nicht gesetzt oder schon eingesetzt.');
       Object.assign(t, { joker_state: 'available', joker_amount: null, joker_question_id: null }); notify('teams', r.id); return ok(null);
+    },
+    player_set_avatar: (a) => {
+      const r = roomByCode(a.p_code); const t = r && teamByToken(r, a.p_team_token); if (!t) return err('Ihr seid nicht mehr in diesem Raum.');
+      if (a.p_data && (a.p_data.length > 80000 || !/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(a.p_data))) return err('Das Bild ist zu gross oder ungültig.');
+      W.avatars = W.avatars || {}; if (a.p_data) W.avatars[t.id] = a.p_data; else delete W.avatars[t.id];
+      t.avatar_version = (t.avatar_version || 0) + 1; W.log.push(['avatar', t.name, (a.p_data || '').length]); notify('teams', r.id); return ok(null);
+    },
+    get_team_avatars: (a) => {
+      const r = roomByCode(a.p_code); if (!r) return ok([]);
+      return ok(Object.values(W.teams).filter(t => t.room_id === r.id && W.avatars?.[t.id]).map(t => ({ team_id: t.id, data: W.avatars[t.id] })));
     },
     player_use_fifty: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const q = allQ().find(x => x.id === r.active_question_id);

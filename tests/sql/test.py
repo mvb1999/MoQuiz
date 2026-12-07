@@ -281,4 +281,28 @@ pq3b = call('anon', "select public.player_get_active_question(%s, %s)", (code3, 
 check(pq3b['image_url'] is not None and pq3b['color_task'] is None, 'normale Bildfrage bleibt unverändert')
 call('anon', "select public.host_finish_question(%s, %s)", (code3, sec3))
 
+# ---------- Version 5: Teambild ----------
+import base64
+img = 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff' + b'x' * 3000).decode()
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code3, T3[2], img))
+av = call('anon', "select team_id::text, data from public.get_team_avatars(%s)", (code3.lower(),))
+check(len(av) == 1 and av[0][1] == img, 'Teambild gespeichert und abrufbar')
+check(call('anon', "select avatar_version from public.teams where id = %s", (T3[1],))[0][0] == 1, 'teams zeigt nur die Version des Bildes')
+cols = [r[0] for r in call('anon', "select column_name from information_schema.columns where table_schema='public' and table_name='teams'")]
+check('avatar_version' in cols and not any('data' == c for c in cols), 'das Bild selbst liegt nicht in public.teams')
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code3, T3[2], 'javascript:alert(1)'), expect_error='ungültig')
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code3, T3[2], 'data:image/jpeg;base64,' + 'A' * 90000), expect_error='zu gross')
+call('anon', "select public.player_set_avatar(%s, 'falsch', %s)", (code3, img), expect_error='nicht mehr in diesem Raum')
+call('anon', "select * from private.team_avatars", expect_error='permission denied')
+with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
+    c.execute("update private.team_avatars set created_at = now() - interval '3 days'")
+check(len(call('anon', "select * from public.get_team_avatars(%s)", (code3,))) == 0, 'alte Teambilder werden nicht mehr ausgeliefert')
+T4 = call('anon', "select * from public.join_room(%s, 'Zweites Team')", (code3,))[0]
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code3, T4[2], img))
+with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
+    n_av = c.execute("select count(*) from private.team_avatars").fetchone()[0]
+check(n_av == 1, f'alte Teambilder werden gelöscht ({n_av} übrig)')
+call('anon', "select public.player_set_avatar(%s, %s, '')", (code3, T4[2]))
+check(len(call('anon', "select * from public.get_team_avatars(%s)", (code3,))) == 0, 'Teambild entfernen')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

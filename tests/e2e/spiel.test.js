@@ -60,11 +60,13 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect((await screen.textContent('#screenBody')).includes('Biel'), 'Lösung nicht auf dem Beamer');
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
-  await step('Multiple Choice wird automatisch bewertet', async () => {
+  await step('Freitext mit Gross- und Kleinschreibung wird erkannt', async () => {
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(900);
-    await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="A"]'); await sleep(900);
+    expect(!(await p1.isVisible('#playerBody [data-mc]')), 'Multiple Choice noch sichtbar');
+    await p1.fill('#playerAnswer', 'rhein'); await p1.click('#submitAnswer');
+    await p2.fill('#playerAnswer', 'Aare'); await p2.click('#submitAnswer'); await sleep(900);
     await reveal(host); await sleep(600);
-    await host.click('text=Automatisch bewerten'); await sleep(900);
+    await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
     expect(team('Quizzards').score === 300, 'Punkte ' + team('Quizzards').score);
     await host.click('text=Zurück zum Board'); await sleep(700);
   });

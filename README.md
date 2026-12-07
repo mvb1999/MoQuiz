@@ -24,28 +24,20 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Ablauf
 
 1. **Host:** «Raum erstellen» (Konto nötig), Quiz wählen. Die Teams treten über `moquiz.ch/CODE` bei (ohne www). «Beamer-Ansicht öffnen» öffnet ein zweites Fenster ohne Lösungen und Steuerknöpfe (`/?beamer`). Mit «Steuerung aufs Handy» übernimmt das Handy die Steuerung (`/?steuerung`), der Laptop zeigt dann nur noch die Beamer-Ansicht.
-2. **Teams:** QR-Code scannen oder Adresse öffnen, Raumcode und Teamname eingeben, Emoji wählen. Über «Weiteres Handy verbinden» spielen mehrere Handys im gleichen Team mit.
+2. **Teams:** QR-Code scannen oder Adresse öffnen, Raumcode und Teamname eingeben, Teambild wählen (Emoji oder Selfie). Über «Weiteres Handy verbinden» spielen mehrere Handys im gleichen Team mit.
 3. **Spiel:** Fragen auf dem Board anklicken. Antworten werden automatisch mit der Lösung verglichen und als Vorschlag markiert, der Host bestätigt mit einem Klick.
 
 ## Spielelemente
 
 - **Fragetypen** (in der Datenbank): Alle antworten, Ein Team, Buzzer.
-- **Multiple Choice:** wird als lesbarer Text in der Frage gespeichert, ohne eigene Datenbankspalte:
-  ```
-  Welcher Fluss fliesst durch Basel?
-
-  A) Aare
-  B) Rhein
-  ```
-  Die Lösung wird als `B) Rhein` gespeichert. Der Editor erstellt dieses Format automatisch.
 - **Mehrere richtige Antworten:** in der Lösung mit `/` trennen, z.B. `Biel / Bienne`.
 - **Schätzfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
 - **Überraschungsfelder:** Pro Spiel werden zufällig Felder mit doppelten Punkten verteilt (Anzahl unter dem Board einstellbar). Nur der Host sieht die Markierung.
 - **Finalrunde:** Die Teams sehen zuerst nur die Kategorie und setzen einen Teil ihrer Punkte. Der Einsatz wird vor die Antwort geschrieben (`Einsatz 300 | Antwort`).
-- **Farbfrage:** Ein Logo, bei dem eine Farbe grau ist. Die Teams färben es auf dem Handy mit drei senkrechten Reglern (Farbton, Sättigung, Helligkeit) ein, wie bei dialed.gg. Gewertet wird der Farbabstand nach CIEDE2000, angezeigt als Prozent (100 minus Farbabstand). Bei «Alle antworten» erhält das Team mit dem höchsten Prozentwert die Punkte, bei «Ein Team» und Buzzer gilt die Farbe ab 90 % als richtig. Der Beamer zeigt nach dem Aufdecken alle eingefärbten Logos, mit der Lösung dann Original, Prozent und Rangfolge. Die Handys erhalten nur die graue Version und eine Maske, nie das Original oder den Farbcode.
+- **Farbfrage:** Ein Logo, bei dem eine Farbe grau ist. Die Teams färben es auf dem Handy mit drei waagrechten Reglern (Farbton, Sättigung, Helligkeit) ein, angelehnt an dialed.gg. Gewertet wird der Farbabstand nach CIEDE2000, angezeigt als Prozent (100 minus Farbabstand). Bei «Alle antworten» erhält das Team mit dem höchsten Prozentwert die Punkte, bei «Ein Team» und Buzzer gilt die Farbe ab 90 % als richtig. Der Beamer zeigt nach dem Aufdecken alle eingefärbten Logos, mit der Lösung dann Original, Prozent und Rangfolge. Die Handys erhalten nur die graue Version und eine Maske, nie das Original oder den Farbcode.
 - **Einsatz-Joker** (einmal pro Spiel und Team): Zwischen zwei Fragen setzt ein Team einen Teil seiner Punkte auf die nächste Frage, ohne sie zu kennen. Richtig: Einsatz gewonnen, falsch: Einsatz verloren. Der Einsatz ersetzt die normalen Punkte der Frage (auch bei doppelten Punkten). Bei Buzzer-Fragen gilt er nur, wenn das Team zuerst buzzert, bei «Ein Team» nur für das ausgewählte Team. Sonst bleibt er für eine spätere Frage gesetzt. In der Finalrunde wird kein Joker verbraucht. Zurücknehmen geht nur zwischen den Fragen.
-- **50:50-Joker** (einmal pro Spiel und Team): blendet bei Multiple Choice (ab drei Optionen) falsche Antworten aus, bis zwei übrig bleiben. Die Datenbank wählt die Optionen aus, die Lösung erfährt das Handy dabei nicht.
 - **Hörfragen:** Im Editor lässt sich pro Frage eine Audiodatei hochladen (MP3, M4A, WAV, OGG, max. 15 MB). Sie läuft auf dem Beamer (ohne offenen Beamer in der Host-Steuerung) und startet automatisch. Der Host steuert sie mit «Abspielen», «Pause» und «Von vorne». Ein Buzzer stoppt die Musik. Die Handys erfahren nur, dass es eine Hörfrage ist.
+- **Teambild:** Beim Beitreten wählt ein Team ein Emoji. Über «+» stehen alle Emojis zur Auswahl (mit Suche, die Liste in `vendor/emoji-de.js` lädt erst beim Öffnen). Alternativ nimmt die Kamera ein Selfie auf. Das Handy schneidet es quadratisch zu (192 × 192 Pixel, rund 15 KB) und speichert es in `private.team_avatars`. Teambilder werden nach zwei Tagen gelöscht.
 - **Siegerehrung:** Podest mit Konfetti auf Beamer und Handys. Danach zeigt «Rückblick zeigen» den Punkteverlauf und Auszeichnungen (meiste richtige Antworten, schnellster Buzzer, grösster Sprung, mutigster Joker).
 
 ## Gestaltung
@@ -57,7 +49,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Quiz verwalten
 
-- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
 - **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
 
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
@@ -93,7 +85,7 @@ Lösung zeigen, Rangliste, Überraschungsfelder, Finalrunde und Siegerehrung ver
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Joker, 50:50, Hörfrage, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Schätzfrage, Farbfrage, Buzzer, Joker, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

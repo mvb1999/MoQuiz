@@ -36,8 +36,9 @@
         <input id="joinCode" class="code-input" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next">
         <label for="teamName">Teamname</label>
         <input id="teamName" class="name-input" maxlength="24" placeholder="z.B. Die Quizzards" enterkeyhint="go">
-        <label id="emojiLabel">Team-Emoji</label>
+        <label id="emojiLabel">Teambild</label>
         <div class="emoji-picker" id="emojiPicker" role="group" aria-labelledby="emojiLabel"></div>
+        <input type="file" id="selfieInput" accept="image/*" capture="user" hidden>
         <button class="btn primary big full" id="joinRoom" type="submit">Mitspielen</button>
         <div class="error" id="joinError" role="alert"></div>
       </form>
@@ -201,6 +202,15 @@
     <p id="dlgText" class="dlg-text"></p>
     <input id="dlgInput" class="hidden" readonly aria-label="Link">
     <div class="dlg-actions"><button class="btn ghost" id="dlgCancel" type="button">Abbrechen</button><button class="btn primary" id="dlgOk" type="button">OK</button></div>
+  </div>
+</div>
+
+<div id="emojiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="emojiTitle">
+  <div class="modal-card emoji-card">
+    <div class="section-title" style="margin-bottom:10px"><h3 id="emojiTitle" style="margin:0">Emoji wählen</h3><button class="modal-close" id="closeEmoji" type="button" aria-label="Schliessen">×</button></div>
+    <input id="emojiSearch" type="search" placeholder="Suchen, z.B. Katze" autocomplete="off" enterkeyhint="search" aria-label="Emoji suchen">
+    <div id="emojiTabs" class="emoji-tabs"></div>
+    <div id="emojiGrid" class="emoji-grid"></div>
   </div>
 </div>
 

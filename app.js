@@ -17,8 +17,7 @@
 const SUPABASE_URL = 'https://ottfpxtkgjkesidwfoxn.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_QL_3phtu_z8r8NMaIhBtig_yvxyOV6V';
 const SUPABASE_SCRIPTS = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', 'https://unpkg.com/@supabase/supabase-js@2'];
-const TEAM_EMOJIS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐝', '🐧', '🦖', '🍕', '🚀', '🔥'];
-const MC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const TEAM_EMOJIS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐝', '🦖', '🍕', '🔥'];
 const SESSION_KEY = 'quizDuellSession';
 const OWNER_SECRETS_KEY = 'quizDuellOwnerSecrets';
 
@@ -167,21 +166,9 @@ function qrSvg(text, label = 'QR-Code zum Beitreten') {
 }
 
 /* =========================================================
-   Antworten: Multiple Choice, Vergleich mit Lösung, Schätzfragen, Einsatz
+   Antworten: Vergleich mit Lösung, Schätzfragen, Einsatz
    ========================================================= */
-/* Multiple Choice wird als lesbarer Text in der Frage gespeichert:
-   Fragetext, Leerzeile, danach Zeilen "A) ...", "B) ..." usw. */
-function parseMC(prompt) {
-  const lines = String(prompt ?? '').replace(/\r/g, '').split('\n');
-  let i = lines.length - 1; while (i >= 0 && !lines[i].trim()) i--;
-  const opts = [];
-  while (i >= 0) { const m = lines[i].match(/^\s*([A-F])\)\s+(.+?)\s*$/); if (!m) break; opts.unshift({ letter: m[1], text: m[2] }); i--; }
-  if (opts.length < 2 || !opts.every((o, k) => o.letter === MC_LETTERS[k])) return null;
-  return { text: lines.slice(0, i + 1).join('\n').trim(), options: opts };
-}
-function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
-function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); return mc ? mc.text : (q?.prompt || ''); }
+const promptText = q => q?.prompt || '';
 
 function normAnswer(s) {
   return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
@@ -235,14 +222,6 @@ function suggestionsFor(q, correct, rows) {
       const win = single ? x.p >= COLOR_PASS : x.p === best && x.p > 0;
       out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtPct(x.p) + ')' } : { kind: 'wrong', label: fmtPct(x.p) };
     }
-    return out;
-  }
-  const mc = parseMC(q.prompt);
-  if (mc) {
-    let cl = mcLetter(correct);
-    if (!cl) { const hit = mc.options.find(o => normAnswer(o.text) === normAnswer(correct)); cl = hit?.letter || null; }
-    if (!cl) return out;
-    for (const r of answered) out[r.team.id] = mcLetter(answerOnly(r.sub.answer_text)) === cl ? { kind: 'match', label: 'Richtige Option' } : { kind: 'wrong', label: 'Falsche Option' };
     return out;
   }
   if (isNumericSolution(correct)) {
@@ -335,14 +314,32 @@ const hexChip = hex => isHexColor(hex) ? `<span class="hexchip"><span class="swa
 /* =========================================================
    Teams und Emojis
    ========================================================= */
+/* Emoji am Namensanfang: Flaggen, Hautfarben, Tastenkappen und zusammengesetzte Emojis */
+const EMOJI_PREFIX = /^(\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:\uFE0F|\p{Emoji_Modifier})?)*)\s+(.+)$/u;
 function splitTeam(name) {
   const s = String(name ?? '').trim();
-  const m = s.match(/^(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*)\s+(.+)$/u);
+  const m = s.match(EMOJI_PREFIX);
   return m ? { emoji: m[1], label: m[2] } : { emoji: null, label: s };
+}
+/* Teambilder: werden pro Raum geladen und zwischengespeichert */
+const avatarCache = new Map(), avatarVersion = new Map();
+let avatarLoading = false;
+async function loadAvatars() {
+  const need = teamsState.some(t => (t.avatar_version || 0) !== (avatarVersion.get(t.id) || 0));
+  if (!need || avatarLoading || !current.code) return;
+  avatarLoading = true;
+  try {
+    const rows = await rpc('get_team_avatars', { p_code: current.code });
+    const got = new Map((rows || []).map(r => [r.team_id, r.data]));
+    teamsState.forEach(t => { avatarVersion.set(t.id, t.avatar_version || 0); if (got.has(t.id)) avatarCache.set(t.id, got.get(t.id)); else avatarCache.delete(t.id); });
+    render();
+  } catch { /* Teambilder sind ein Extra, das Spiel läuft auch ohne */ }
+  finally { avatarLoading = false; }
 }
 function teamBadge(t) {
   if (!t) return '';
-  const { emoji, label } = splitTeam(t.name);
+  const { emoji, label } = splitTeam(t.name), av = avatarCache.get(t.id);
+  if (av) return `<span class="tb"><img class="tb-emoji tb-avatar" src="${safe(av)}" alt=""><span class="tb-name">${safe(label)}</span></span>`;
   return `<span class="tb">${emoji ? `<span class="tb-emoji" aria-hidden="true">${emoji}</span>` : `<span class="tb-emoji tb-initial" aria-hidden="true">${safe(label.slice(0, 1).toUpperCase())}</span>`}<span class="tb-name">${safe(label)}</span></span>`;
 }
 const teamLabel = t => t ? splitTeam(t.name).label : 'Ein Team';
@@ -735,6 +732,7 @@ async function refreshState() {
     if (te) throw te;
     const prevRoom = roomState;
     roomState = room; teamsState = teams || [];
+    loadAvatars();
 
     if (hostLike()) {
       if (roomState.quiz_set_id) {
@@ -875,14 +873,6 @@ function updateTimers() {
     const bar = el.firstElementChild; if (bar && !idle && total) bar.style.width = Math.max(0, Math.min(100, rem / total * 100)) + '%';
   });
 }
-function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false, hidden = [] } = {}) {
-  return `<div class="mc-grid">${mc.options.map((o, i) => {
-    const gone = hidden.includes(o.letter);
-    const cls = ['mc-opt', 'mc-' + i, correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : '', gone ? 'is-gone' : ''].join(' ');
-    const inner = `<span class="mc-letter">${o.letter}</span><span>${safe(o.text)}</span>`;
-    return buttons ? `<button type="button" class="${cls}" data-mc="${o.letter}" ${gone ? 'disabled aria-label="Durch 50:50 ausgeblendet"' : ''}>${inner}</button>` : `<div class="${cls}">${inner}</div>`;
-  }).join('')}</div>`;
-}
 function jokerChips() {
   return sortedTeams().filter(t => jokerOn(t)).map(t => `<span class="chip ink">🃏 ${safe(teamLabel(t))} setzt ${t.joker_amount}</span>`).join(' ');
 }
@@ -956,7 +946,6 @@ function teamJokerLine(t) {
   if (t.joker_state === 'armed') bits.push(`<span class="jk armed">🃏 Joker gesetzt: ${t.joker_amount}</span>`);
   else if (jokerOn(t)) bits.push(`<span class="jk armed">🃏 ${t.joker_amount} auf dieser Frage</span>`);
   else if (t.joker_state === 'used') bits.push(`<span class="jk">Joker eingesetzt</span>`);
-  if (t.fifty_used) bits.push(`<span class="jk">50:50 eingesetzt</span>`);
   return bits.length ? `<div class="jk-line">${bits.join('')}</div>` : '';
 }
 function joinPanelHtml() {
@@ -987,7 +976,7 @@ function boardGridHtml({ interactive }) {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const dbl = hostDoubles.ids.includes(q.id) && !used;
-      const tags = [q.question_type !== 'all' ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== 'all' ? typeLabel(q.question_type) : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${dbl ? '<span class="dbl" title="Überraschungsfeld: doppelte Punkte">×2</span>' : ''}${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1011,7 +1000,7 @@ function renderHostBoard() {
 }
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
-  const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
+  const rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
   const correct = hostQuestionDetails?.correct_answer || '';
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
@@ -1039,7 +1028,7 @@ function renderHostQuestion() {
   if (q.question_type === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = (mc || ct) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = ct && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (q.question_type !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
@@ -1053,7 +1042,6 @@ function renderHostQuestion() {
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
     ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
-    ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${timerBlock()}
     ${status ? `<div class="status-line">${status}</div>` : ''}
     ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : ''}
@@ -1183,10 +1171,9 @@ function screenRanking() {
   return `<div class="scr-rank"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
 function screenQuestion() {
-  const q = activeQuestion, mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
+  const q = activeQuestion, rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const solShown = ui.solution?.qid === q.id;
-  const correctL = solShown && mc ? mcLetter(ui.solution.text) : null;
   let status = '';
   if (q.question_type === 'all') { const n = rows.filter(r => r.sub?.submitted_at).length; status = `${n} / ${teamsState.length} Antworten`; }
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
@@ -1206,7 +1193,6 @@ function screenQuestion() {
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
-    ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
     <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
@@ -1331,7 +1317,7 @@ function playerWager() {
     ${myWager != null ? `<div class="submitted">Einsatz gesetzt: ${myWager} Punkte</div>` : ''}`;
 }
 function playerQuestion() {
-  const q = activeQuestion, mc = parseMC(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
+  const q = activeQuestion, winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
   const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q);
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
@@ -1340,7 +1326,7 @@ function playerQuestion() {
   const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
-  const me = getTeam(current.teamId), hidden = q.fifty_hidden || [];
+  const me = getTeam(current.teamId);
   const armedNote = me?.joker_state === 'armed' ? `<div class="chips" style="justify-content:center;margin-bottom:8px"><span class="chip ink">🃏 Euer Joker (${me.joker_amount}) ${q.question_type === 'buzzer' ? 'gilt, wenn ihr zuerst buzzert' : 'bleibt für eine spätere Frage gesetzt'}</span></div>` : '';
   if (q.question_type === 'buzzer' && !winner) {
     body += armedNote;
@@ -1353,14 +1339,9 @@ function playerQuestion() {
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
-    body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, hidden }) : '';
     body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>Antwort abgegeben</strong><div class="ans">${safe(mine || '(leer)')}</div></div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
-  else if (mc) {
-    const canFifty = me && !me.fifty_used && mc.options.length >= 3 && !hidden.length;
-    body += `${canFifty ? `<div class="mc-help"><button class="btn smallbtn" id="fiftyBtn" type="button">50:50-Joker</button></div>` : ''}${mcGrid(mc, { buttons: true, hidden })}`;
-  }
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
 }
@@ -1422,18 +1403,12 @@ function bindPlayerBody() {
     ans.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCurrentAnswer(false); } };
   }
   const submit = $('submitAnswer'); if (submit) submit.onclick = () => submitCurrentAnswer(false);
-  document.querySelectorAll('#playerBody [data-mc]').forEach(b => b.onclick = () => {
-    const mc = parseMC(activeQuestion?.prompt); const o = mc?.options.find(x => x.letter === b.dataset.mc); if (!o) return;
-    document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-dim', x !== b); });
-    submitCurrentAnswer(false, `${o.letter}) ${o.text}`);
-  });
   const range = $('wagerRange');
   if (range) {
     range.oninput = e => { wagerDraft = +e.target.value; $('wagerOut').textContent = wagerDraft; };
     document.querySelectorAll('#playerBody [data-w]').forEach(b => b.onclick = () => { wagerDraft = +b.dataset.w; range.value = wagerDraft; $('wagerOut').textContent = wagerDraft; });
     $('wagerSubmit').onclick = () => setWager(+range.value);
   }
-  const fifty = $('fiftyBtn'); if (fifty) fifty.onclick = useFifty;
   const jr = $('jokerRange');
   if (jr) {
     jr.oninput = e => { jokerDraft = +e.target.value; $('jokerOut').textContent = jokerDraft; };
@@ -1611,23 +1586,75 @@ async function leaveHostConfirm() {
 /* =========================================================
    Aktionen: Spieler
    ========================================================= */
+let selfieData = null;
 function renderEmojiPicker() {
-  $('emojiPicker').innerHTML = TEAM_EMOJIS.map(e => `<button type="button" data-emoji="${e}" aria-pressed="${e === selectedEmoji}" aria-label="Emoji ${e}">${e}</button>`).join('');
-  $('emojiPicker').querySelectorAll('button').forEach(b => b.onclick = () => { selectedEmoji = b.dataset.emoji; renderEmojiPicker(); });
+  const list = TEAM_EMOJIS.includes(selectedEmoji) || !selectedEmoji ? TEAM_EMOJIS : [selectedEmoji, ...TEAM_EMOJIS.slice(0, -1)];
+  $('emojiPicker').innerHTML = list.map(e => `<button type="button" data-emoji="${e}" aria-pressed="${!selfieData && e === selectedEmoji}" aria-label="Emoji ${e}">${e}</button>`).join('')
+    + `<button type="button" class="pick-more" id="moreEmoji" aria-label="Alle Emojis">+</button>`
+    + `<button type="button" class="pick-selfie" id="takeSelfie" aria-pressed="${!!selfieData}" aria-label="${selfieData ? 'Selfie neu aufnehmen' : 'Selfie aufnehmen'}">${selfieData ? `<img src="${selfieData}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'}</button>`;
+  $('emojiPicker').querySelectorAll('[data-emoji]').forEach(b => b.onclick = () => { selectedEmoji = b.dataset.emoji; selfieData = null; renderEmojiPicker(); });
+  $('moreEmoji').onclick = openEmojiSheet;
+  $('takeSelfie').onclick = () => $('selfieInput').click();
 }
+/* Selfie: quadratisch zuschneiden und auf 192 Pixel verkleinern (rund 15 KB) */
+async function selfieFromFile(file) {
+  let src;
+  try { src = await createImageBitmap(file); }
+  catch { src = await new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = fail; im.src = URL.createObjectURL(file); }); }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
+  c.width = c.height = 192;
+  c.getContext('2d').drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 192, 192);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+async function onSelfie(e) {
+  const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  try { selfieData = await selfieFromFile(file); renderEmojiPicker(); }
+  catch { setMsg('joinError', 'Das Foto konnte nicht verwendet werden. Versuche es nochmals.'); }
+}
+/* Alle Emojis: Liste wird erst beim Öffnen geladen */
+let emojiData = null;
+function loadScriptOnce(src) {
+  return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Emojis konnten nicht geladen werden.')); document.head.appendChild(s); });
+}
+async function openEmojiSheet() {
+  $('emojiModal').classList.remove('hidden'); $('emojiSearch').value = '';
+  if (!emojiData) {
+    $('emojiGrid').innerHTML = '<p class="muted">Lade …</p>';
+    try { await loadScriptOnce('/vendor/emoji-de.js'); emojiData = window.MOQUIZ_EMOJI.map(([g, s]) => [g, s.split('\n').map(l => l.split('\t'))]); }
+    catch (err) { $('emojiGrid').innerHTML = `<p class="error">${safe(errText(err))}</p>`; return; }
+  }
+  renderEmojiSheet('');
+}
+const emojiNorm = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '');
+function renderEmojiSheet(query) {
+  const q = emojiNorm(query.trim());
+  const btn = ([e, l]) => `<button type="button" data-pick="${e}" title="${safe(l.split(' ').slice(0, 4).join(' '))}">${e}</button>`;
+  if (q) {
+    const hits = emojiData.flatMap(([, items]) => items).filter(([, l]) => emojiNorm(l).includes(q)).slice(0, 240);
+    $('emojiTabs').classList.add('hidden');
+    $('emojiGrid').innerHTML = hits.length ? `<div class="emoji-set">${hits.map(btn).join('')}</div>` : '<p class="muted">Nichts gefunden</p>';
+  } else {
+    $('emojiTabs').classList.remove('hidden');
+    $('emojiTabs').innerHTML = emojiData.map(([g, items], i) => `<button type="button" data-tab="${i}" aria-label="${safe(g)}" title="${safe(g)}">${items[0][0]}</button>`).join('');
+    $('emojiGrid').innerHTML = emojiData.map(([g, items], i) => `<h4 id="emojiGroup${i}">${safe(g)}</h4><div class="emoji-set">${items.map(btn).join('')}</div>`).join('');
+    $('emojiTabs').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => $('emojiGroup' + b.dataset.tab).scrollIntoView({ block: 'start' }));
+  }
+}
+function pickEmoji(e) { selectedEmoji = e; selfieData = null; $('emojiModal').classList.add('hidden'); renderEmojiPicker(); }
 async function joinRoom(e) {
   e?.preventDefault?.();
   const code = normaliseCode($('joinCode').value), name = $('teamName').value.trim().replace(/\s+/g, ' ');
   setMsg('joinError');
   if (code.length !== 4) { setMsg('joinError', 'Bitte den vierstelligen Raumcode eingeben.'); $('joinCode').focus(); return; }
   if (!name) { setMsg('joinError', 'Bitte einen Teamnamen eingeben.'); $('teamName').focus(); return; }
-  const fullName = selectedEmoji ? selectedEmoji + ' ' + name : name;
+  const fullName = selectedEmoji && !selfieData ? selectedEmoji + ' ' + name : name;
   $('joinRoom').disabled = true;
   try {
     const data = await rpc('join_room', { p_code: code, p_name: fullName });
     const r = data[0];
     resetRoomState();
     current = { mode: 'player', roomId: r.room_id, code, hostSecret: null, teamId: r.team_id, teamToken: r.team_token }; saveSession();
+    if (selfieData) { try { await rpc('player_set_avatar', teamArgs({ p_data: selfieData })); avatarCache.set(r.team_id, selfieData); } catch { toast('Das Selfie konnte nicht gespeichert werden'); } }
     if (location.pathname !== '/') history.replaceState(null, '', '/');
     vibrate(30); show('player'); render(); await startLive();
   } catch (err) { setMsg('joinError', errText(err)); }
@@ -1650,7 +1677,6 @@ async function submitCurrentAnswer(auto = false, text = null) {
     submittedRound = activeRoundKey; vibrate(30); toast(auto ? 'Zeit abgelaufen, Antwort abgegeben' : 'Antwort abgegeben');
   } catch (e) {
     showError(e); if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false;
-    document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = x.classList.contains('is-gone'); x.classList.remove('is-dim'); });
   } finally { autoSubmitBusy = false; }
   await refreshState();
 }
@@ -1672,12 +1698,6 @@ async function disarmJoker() {
   try { await rpc('player_disarm_joker', teamArgs()); toast('Joker zurückgenommen'); } catch (e) { showError(e); }
   await refreshState();
 }
-async function useFifty() {
-  if (!(await askConfirm('50:50-Joker jetzt einsetzen? Ihr habt ihn einmal pro Spiel.', { ok: 'Einsetzen' }))) return;
-  const b = $('fiftyBtn'); if (b) b.disabled = true;
-  try { await rpc('player_use_fifty', teamArgs()); vibrate(30); } catch (e) { showError(e); if (b) b.disabled = false; }
-  await refreshState();
-}
 const teamLink = () => location.protocol + '//' + joinHost() + '/?team#' + encodeToken({ r: current.roomId, c: current.code, t: current.teamId, k: current.teamToken });
 function openTeamPhone() { $('teamPhoneQr').innerHTML = qrSvg(teamLink(), 'QR-Code für ein weiteres Handy'); $('teamPhoneModal').classList.remove('hidden'); }
 async function leavePlayerConfirm() {
@@ -1688,19 +1708,14 @@ async function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
   const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
-  const mc = parseMC(q.prompt);
-  if (mc) {
-    const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
-    let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
-    Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
-  } else if (q.audio_url) base.format = 'audio';
+  if (q.audio_url) base.format = 'audio';
   else if (q.image_url) base.format = 'image';
   return base;
 }
@@ -1751,7 +1766,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
+const FORMATS = [['text', 'Freitext'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -1759,7 +1774,7 @@ const fileButton = (label, accept, attr) => `<label class="btn ghost smallbtn fi
 const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
+  const fmt = { color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
   const tags = [fmt, q.question_type !== 'all' ? typeLabel(q.question_type) : ''].filter(Boolean).join(', ');
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -1779,7 +1794,6 @@ function questionEditorHtml(q, ci, qi) {
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
   const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
-    : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
   return `<details class="question-editor" data-open="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
@@ -1827,8 +1841,6 @@ function renderCategoryEditors() {
     };
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
   });
-  root.querySelectorAll('[data-opt]').forEach(el => el.oninput = e => { const [ci, qi, oi] = e.target.dataset.opt.split(':').map(Number); builderState.categories[ci].questions[qi].options[oi] = e.target.value; markDirty(); });
-  root.querySelectorAll('[data-correct]').forEach(el => el.onchange = e => { const [ci, qi, oi] = e.target.dataset.correct.split(':').map(Number); builderState.categories[ci].questions[qi].correctLetter = MC_LETTERS[oi]; markDirty(); });
   root.querySelectorAll('[data-format]').forEach(el => el.onclick = e => {
     const [ci, qi, f] = e.currentTarget.dataset.format.split(':'); const q = builderState.categories[+ci].questions[+qi];
     if (q.format === f) return; q.format = f; builderOpen.add(ci + ':' + qi); markDirty(); renderCategoryEditors();
@@ -2022,13 +2034,6 @@ function cleanBoard() {
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
-      if (q.format === 'mc') {
-        const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);
-        if (filled.length < 2) errors.push(where + ': Multiple Choice braucht mindestens zwei Optionen.');
-        const ci2 = filled.findIndex(x => MC_LETTERS[x.oi] === q.correctLetter);
-        if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
-        if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
-      }
       return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: 45 };
     }),
   }));
@@ -2099,6 +2104,10 @@ function exposeGlobals() {
 function bindStatic() {
   $('accountButton').onclick = () => { if (authUser) signOutAccount(); else openAuthModal(); };
   $('dlgOk').onclick = () => closeDlg(true);
+  $('selfieInput').onchange = onSelfie;
+  $('closeEmoji').onclick = () => $('emojiModal').classList.add('hidden');
+  $('emojiSearch').oninput = e => emojiData && renderEmojiSheet(e.target.value);
+  $('emojiGrid').onclick = e => { const b = e.target.closest('[data-pick]'); if (b) pickEmoji(b.dataset.pick); };
   $('dlgCancel').onclick = () => closeDlg(false);
   $('dlgModal').onclick = e => { if (e.target === $('dlgModal')) closeDlg(false); };
   $('closeAuth').onclick = closeAuthModal;
@@ -2165,7 +2174,7 @@ function onHostKey(e) {
   if (k === ' ' && tag !== 'BUTTON' && q && (q.question_type !== 'buzzer' || winner) && rem > 0 && !roomState.question_revealed) act = togglePause;
   else if (k === 'l' && q) act = toggleSolution;
   else if (k === 'a' && q?.question_type === 'all' && !roomState.question_revealed && rem !== 0) act = revealAnswers;
-  else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt));
+  else if (k === 'v' && q) act = () => applySuggestions(!!colorTaskOf(q));
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = finishQuestion;

@@ -15,39 +15,37 @@ const { BASE, sleep, runner, expect } = require('./lib');
   host.on('dialog', d => d.accept());
   await host.goto(BASE + '/'); await sleep(500);
 
-  await step('Multiple-Choice-Quiz erstellen und speichern', async () => {
+  await step('Quiz erstellen und speichern', async () => {
     await host.click('#homeBuilder'); await sleep(500);
     await host.click('#newQuiz'); await sleep(300);
-    await host.fill('#quizTitle', 'Test MC');
+    await host.fill('#quizTitle', 'Test Städte');
     await host.fill('[data-cat-title="0"]', 'Städte');
     await host.fill('[data-q="0:0:prompt"]', 'Hauptstadt der Schweiz?');
-    await host.click('[data-format="0:0:mc"]'); await sleep(200);
-    await host.fill('[data-opt="0:0:0"]', 'Zürich'); await host.fill('[data-opt="0:0:2"]', 'Bern'); await host.fill('[data-opt="0:0:3"]', 'Genf');
-    await host.check('[data-correct="0:0:2"]');
+    expect(!(await host.isVisible('[data-format="0:0:mc"]')), 'Format Multiple Choice noch da');
+    await host.fill('[data-q="0:0:correct_answer"]', 'Bern');
     expect(await host.isVisible('#dirtyNote'), 'Hinweis «Nicht gespeichert» fehlt');
     await host.click('#saveQuiz'); await sleep(700);
     const q = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions[0];
-    expect(q.prompt === 'Hauptstadt der Schweiz?\n\nA) Zürich\nB) Bern\nC) Genf', 'Frage ' + JSON.stringify(q.prompt));
-    expect(q.correct_answer === 'B) Bern', 'Lösung ' + q.correct_answer);
+    expect(q.prompt === 'Hauptstadt der Schweiz?', 'Frage ' + JSON.stringify(q.prompt));
+    expect(q.correct_answer === 'Bern', 'Lösung ' + q.correct_answer);
   });
-  await step('Gespeichertes Multiple Choice wird wieder erkannt', async () => {
-    await host.click('.library-item:has-text("Test MC") >> text=Bearbeiten'); await sleep(500);
+  await step('Gespeichertes Quiz wird wieder geladen', async () => {
+    await host.click('.library-item:has-text("Test Städte") >> text=Bearbeiten'); await sleep(500);
     await host.click('.question-editor summary'); await sleep(200);
-    expect(await host.inputValue('[data-opt="0:0:1"]') === 'Bern', 'Option B falsch');
-    expect(await host.isChecked('[data-correct="0:0:1"]'), 'richtige Option nicht B');
+    expect(await host.inputValue('[data-q="0:0:correct_answer"]') === 'Bern', 'Lösung nicht geladen');
     await host.fill('[data-q="0:0:prompt"]', 'Hauptstadt der Schweiz (Bundesstadt)?');
     const before = (await host.evaluate(() => window.__dialogs || [])).length;
     await host.click('#editorCancel'); await sleep(300);
     const dl = await host.evaluate(() => window.__dialogs || []);
     expect(dl.length === before + 1 && dl.at(-1).includes('verwerfen'), 'keine Warnung bei ungespeicherten Änderungen');
   });
-  await step('Prüfung: Multiple Choice braucht zwei Optionen', async () => {
+  await step('Prüfung: Bildfrage braucht ein Bild', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Kaputt'); await host.fill('[data-q="0:0:prompt"]', 'Frage');
-    await host.click('[data-format="0:0:mc"]'); await sleep(100);
-    await host.fill('[data-opt="0:0:0"]', 'Nur eine');
+    await host.click('[data-format="0:0:image"]'); await sleep(100);
+    await host.fill('[data-q="0:0:correct_answer"]', 'Antwort');
     await host.click('#saveQuiz'); await sleep(300);
-    expect((await host.textContent('#builderError')).includes('mindestens zwei'), 'keine Fehlermeldung');
+    expect((await host.textContent('#builderError')).includes('Bitte ein Bild'), 'keine Fehlermeldung');
     await host.click('#editorCancel'); await sleep(200);
     await host.click('#builderBack'); await sleep(300);
   });

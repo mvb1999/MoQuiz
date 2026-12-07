@@ -1,4 +1,4 @@
-// Neue Funktionen: Einsatz-Joker, 50:50, Hörfragen, weiteres Handy, Rückblick,
+// Neue Funktionen: Einsatz-Joker, Hörfragen, weiteres Handy, Rückblick,
 // Tastenkürzel, Kurzlink.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
@@ -66,16 +66,13 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(t.joker_state === 'used' && t.joker_question_id === 'c0q2', 'Joker nicht eingesetzt');
     expect((await p1.textContent('.player-badges')).includes('Joker: 100 Punkte'), 'Spieler sieht Joker-Einsatz nicht');
   });
-  await step('50:50 blendet zwei falsche Antworten aus', async () => {
-    await p1.click('#fiftyBtn'); await sleep(900);
-    const gone = await p1.$$eval('#playerBody .mc-opt.is-gone', els => els.map(e => e.dataset.mc));
-    expect(gone.length === 2 && !gone.includes('B'), 'ausgeblendet: ' + gone);
-    expect(team('Quizzards').fifty_used, '50:50 nicht gespeichert');
-    await shot(p1, 'n03-fifty', true);
-    await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="A"]'); await sleep(800);
+  await step('Joker verdoppelt bei richtiger Antwort', async () => {
+    expect(!(await p1.isVisible('#fiftyBtn')), '50:50-Joker noch sichtbar');
+    await p1.fill('#playerAnswer', 'Rhein'); await p1.click('#submitAnswer');
+    await p2.fill('#playerAnswer', 'Aare'); await p2.click('#submitAnswer'); await sleep(800);
     await reveal(host); await sleep(600);
     expect((await host.textContent('#hostQuestion')).includes('Joker 100'), 'Host sieht Joker bei der Antwort nicht');
-    await host.click('text=Automatisch bewerten'); await sleep(900);
+    await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
     expect(team('Quizzards').score === 200, 'Joker-Gewinn falsch: ' + team('Quizzards').score);
     expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
     await host.click('text=Zurück zum Board'); await sleep(800);

@@ -46,7 +46,6 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Host wählt das Quiz', async () => {
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
-    await host.selectOption('.board-legend select', '0'); await sleep(300);
     expect(await host.isVisible('.board'), 'kein Board'); await shot(host, '07-host-board', true); await shot(screen, '07-screen-board');
   });
   await step('Freitext-Frage mit Vorschlägen', async () => {
@@ -60,13 +59,12 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect((await screen.textContent('#screenBody')).includes('Biel'), 'Lösung nicht auf dem Beamer');
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
-  await step('Freitext mit Gross- und Kleinschreibung wird erkannt', async () => {
+  await step('Multiple Choice wird automatisch bewertet', async () => {
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(900);
-    expect(!(await p1.isVisible('#playerBody [data-mc]')), 'Multiple Choice noch sichtbar');
-    await p1.fill('#playerAnswer', 'rhein'); await p1.click('#submitAnswer');
-    await p2.fill('#playerAnswer', 'Aare'); await p2.click('#submitAnswer'); await sleep(900);
+    expect(await screen.locator('.mc-opt').count() === 4 && await host.locator('.mc-opt').count() === 4, 'Optionen fehlen auf Beamer oder Host');
+    await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="A"]'); await sleep(900);
     await reveal(host); await sleep(600);
-    await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
+    await host.click('text=Automatisch bewerten'); await sleep(900);
     expect(team('Quizzards').score === 300, 'Punkte ' + team('Quizzards').score);
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
@@ -94,12 +92,8 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect((await p2.textContent('#playerBody')).includes('geht an'), 'anderes Team sieht Hinweis nicht');
     await host.click('text=Zurück zum Board'); await sleep(600);
   });
-  await step('Überraschungsfeld mit doppelten Punkten', async () => {
-    await host.selectOption('.board-legend select', '1'); await sleep(300);
-    const label = await host.$eval('.qcell .dbl', el => el.closest('button').getAttribute('aria-label'));
-    await host.click(`button.qcell[aria-label="${label}"]`); await sleep(1400);
-    expect((await p1.textContent('#playerBody')).includes('Doppelte Punkte'), 'Spieler sieht doppelte Punkte nicht');
-    await host.click('text=Zurück zum Board'); await sleep(600);
+  await step('Keine Felder mit doppelten Punkten mehr', async () => {
+    expect(await host.locator('.qcell .dbl').count() === 0 && !(await host.isVisible('.board-legend')), '×2-Felder noch da');
   });
   await step('Rangliste auf Beamer und Handy', async () => {
     await host.click('text=Rangliste zeigen'); await sleep(600);

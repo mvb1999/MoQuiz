@@ -38,7 +38,6 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
       await p.goto(BASE + '/' + code); await p.fill('#teamName', name); await p.click('#joinRoom'); await sleep(600);
     }
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
-    await host.selectOption('.board-legend select', '0'); await sleep(300);
     expect((await host.textContent('button.qcell[aria-label="Film & Serien 300 Punkte"]')).includes('Farbe'), 'Board zeigt «Farbe» nicht');
   });
   await step('Farbfrage startet: Handys sehen nur das graue Logo', async () => {

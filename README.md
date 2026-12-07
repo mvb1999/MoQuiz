@@ -30,29 +30,35 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Spielelemente
 
 - **Wer antwortet:** Alle antworten, Ein Team oder Buzzer. Das wird im Editor pro Kategorie festgelegt und beim Speichern bei jeder Frage der Kategorie hinterlegt. Das Board zeigt die Art im Kategorienkopf.
-- **Nachbuzzern:** Antwortet bei «Ein Team» das ausgewählte Team falsch (oder gar nicht), erscheint «Für andere Teams freigeben». Dann buzzern die übrigen Teams, jedes einmal. Richtig gibt die Hälfte der Punkte, falsch kostet die Hälfte. Mit «Falsch und neu buzzern» kommt das nächste Team dran. Ein Einsatz-Joker wird dabei nicht verbraucht.
+- **Nachbuzzern:** Antwortet bei «Ein Team» das ausgewählte Team falsch (oder gar nicht), erscheint «Für andere Teams freigeben». Dann buzzern die übrigen Teams, jedes einmal. Richtig gibt die Hälfte der Punkte, falsch kostet die Hälfte. Mit «Falsch und neu buzzern» kommt das nächste Team dran. 
+- **Multiple Choice:** wird als lesbarer Text in der Frage gespeichert, ohne eigene Datenbankspalte:
+  ```
+  Welcher Fluss fliesst durch Basel?
+
+  A) Aare
+  B) Rhein
+  ```
+  Die Lösung wird als `B) Rhein` gespeichert. Der Editor erstellt dieses Format automatisch. Die Teams tippen auf ihre Option, «Automatisch bewerten» vergibt die Punkte.
 - **Mehrere richtige Antworten:** in der Lösung mit `/` trennen, z.B. `Biel / Bienne`.
 - **Schätzfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
-- **Überraschungsfelder:** Pro Spiel werden zufällig Felder mit doppelten Punkten verteilt (Anzahl unter dem Board einstellbar). Nur der Host sieht die Markierung.
 - **Finalrunde:** Die Teams sehen zuerst nur die Kategorie und setzen einen Teil ihrer Punkte. Der Einsatz wird vor die Antwort geschrieben (`Einsatz 300 | Antwort`).
 - **Farbfrage:** Ein Logo, bei dem eine Farbe grau ist. Die Teams färben es auf dem Handy mit drei waagrechten Reglern (Farbton, Sättigung, Helligkeit) ein, angelehnt an dialed.gg. Gewertet wird der Farbabstand nach CIEDE2000, angezeigt als Prozent (100 minus Farbabstand). Bei «Alle antworten» erhält das Team mit dem höchsten Prozentwert die Punkte, bei «Ein Team» und Buzzer gilt die Farbe ab 90 % als richtig. Haben alle abgegeben (oder ist die Zeit samt sechs Sekunden Nachfrist um), vergibt MOQUIZ die Punkte selbst und zeigt die Lösung sofort (ausser bei Buzzer-Fragen). Der Beamer zeigt nach dem Aufdecken alle eingefärbten Logos, mit der Lösung dann Original, Prozent und Rangfolge. Die Handys erhalten nur die graue Version und eine Maske, nie das Original oder den Farbcode.
-- **Einsatz-Joker** (einmal pro Spiel und Team): Zwischen zwei Fragen setzt ein Team einen Teil seiner Punkte auf die nächste Frage, ohne sie zu kennen. Richtig: Einsatz gewonnen, falsch: Einsatz verloren. Der Einsatz ersetzt die normalen Punkte der Frage (auch bei doppelten Punkten). Bei Buzzer-Fragen gilt er nur, wenn das Team zuerst buzzert, bei «Ein Team» nur für das ausgewählte Team. Sonst bleibt er für eine spätere Frage gesetzt. In der Finalrunde wird kein Joker verbraucht. Zurücknehmen geht nur zwischen den Fragen.
 - **Hörfragen:** Im Editor lässt sich pro Frage eine Audiodatei hochladen (MP3, M4A, WAV, OGG, max. 15 MB). Sie läuft auf dem Beamer (ohne offenen Beamer in der Host-Steuerung) und startet automatisch. Der Host steuert sie mit «Abspielen», «Pause» und «Von vorne». Ein Buzzer stoppt die Musik. Die Handys erfahren nur, dass es eine Hörfrage ist.
 - **Teambild:** Beim Beitreten wählt ein Team ein Emoji. Über «+» stehen alle Emojis zur Auswahl (mit Suche, die Liste in `vendor/emoji-de.js` lädt erst beim Öffnen). Alternativ nimmt die Kamera ein Selfie auf. Das Handy schneidet es quadratisch zu (192 × 192 Pixel, rund 15 KB) und speichert es in `private.team_avatars`. Teambilder werden nach zwei Tagen gelöscht.
 - **Raum schliessen:** löscht den Raum samt Teams, Antworten und Teambildern (`host_close_room`). Teams und Beamer erhalten sofort die Meldung «Der Raum wurde geschlossen.» und landen auf der Startseite.
 - **Ton:** Lautsprecher unten rechts. Ein- und Ausschalten gilt für Host, Beamer und Handy-Steuerung gleichzeitig. Ein vom Host geöffneter Beamer spielt die Töne über das Host-Fenster, solange er selbst noch keine Freigabe des Browsers hat.
-- **Siegerehrung:** Podest mit Konfetti auf Beamer und Handys. Danach zeigt «Rückblick zeigen» den Punkteverlauf und Auszeichnungen (meiste richtige Antworten, schnellster Buzzer, grösster Sprung, mutigster Joker).
+- **Siegerehrung:** Podest mit Konfetti auf Beamer und Handys. Danach zeigt «Rückblick zeigen» den Punkteverlauf und Auszeichnungen (meiste richtige Antworten, schnellster Buzzer, grösster Sprung).
 
 ## Gestaltung
 
 - Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
-- Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Joker, doppelte Punkte, Finalrunde) bleibt als Hinweis sichtbar.
+- Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Finalrunde, Nachbuzzern) bleibt als Hinweis sichtbar.
 - Kopfzeile: abgemeldet nur «Anmelden», angemeldet «Meine Quizzes» und «Abmelden».
 - Rückfragen (z.B. «Spiel beenden?») erscheinen in einem eigenen Fenster im MOQUIZ-Stil statt im Browser-Pop-up.
 
 ## Quiz verwalten
 
-- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
 - **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
 
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
@@ -82,13 +88,13 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Geteilter Zustand ohne Datenbank
 
-Lösung zeigen, Rangliste, Überraschungsfelder, Finalrunde und Siegerehrung verteilt der Host über einen Supabase-Broadcast-Kanal (`moquiz-ui-<roomId>`). Dafür sind keine Tabellen oder Funktionen nötig. Alle Daten zu Räumen, Teams, Antworten und Punkten laufen weiterhin über die bestehenden RPC-Funktionen.
+Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über einen Supabase-Broadcast-Kanal (`moquiz-ui-<roomId>`). Dafür sind keine Tabellen oder Funktionen nötig. Alle Daten zu Räumen, Teams, Antworten und Punkten laufen weiterhin über die bestehenden RPC-Funktionen.
 
 ## Tests
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Schätzfrage, Farbfrage, Buzzer, Joker, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

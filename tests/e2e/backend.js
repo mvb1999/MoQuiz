@@ -83,7 +83,7 @@ function createWorld() {
   }));
   const set = (id, patch) => Object.assign(qs.categories.flatMap(c => c.questions).find(q => q.id === id), patch);
   set('c0q1', { prompt: 'Welche Stadt liegt am Bielersee?', correct_answer: 'Biel / Bienne' });
-  set('c0q2', { prompt: 'Welcher Fluss fliesst durch Basel?', correct_answer: 'Rhein' });
+  set('c0q2', { prompt: 'Welcher Fluss fliesst durch Basel?\n\nA) Aare\nB) Rhein\nC) Rhone\nD) Limmat', correct_answer: 'B) Rhein' });
   set('c0q3', { prompt: 'Wie hoch ist das Matterhorn in Metern?', correct_answer: '4478' });
   set('c1q1', { prompt: 'Wer singt «Hallelujah» im Original?', question_type: 'buzzer', correct_answer: 'Leonard Cohen' });
   set('c2q1', { prompt: 'In welcher Stadt spielt «Breaking Bad»?', question_type: 'team', correct_answer: 'Albuquerque' });

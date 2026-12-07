@@ -1,4 +1,4 @@
-// Neue Funktionen: Einsatz-Joker, Hörfragen, weiteres Handy, Rückblick,
+// Neue Funktionen: Hörfragen, weiteres Handy, Rückblick,
 // Tastenkürzel, Kurzlink.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
@@ -31,14 +31,13 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
       await p.goto(BASE + '/' + code); await p.fill('#teamName', name); await p.click('#joinRoom'); await sleep(600);
     }
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
-    await host.selectOption('.board-legend select', '0'); await sleep(300);
     expect(Object.values(W.teams).length === 2, 'Teams fehlen');
   });
   await step('Kurzlink ohne www und mit Code', async () => {
     expect(await host.evaluate(c => joinUrl(c), code) === BASE + '/' + code, 'falscher Link');
   });
-  await step('Joker braucht zuerst Punkte', async () => {
-    expect((await p2.textContent('#playerBody')).includes('Joker ab dem ersten Punkt'), 'Hinweis fehlt');
+  await step('Kein Einsatz-Joker mehr', async () => {
+    expect(!(await p2.textContent('#playerBody')).includes('Joker') && !(await p2.isVisible('#jokerOpen')), 'Joker noch auf dem Handy');
   });
   await step('Erste Frage bringt Team 1 auf 100 Punkte', async () => {
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(900);
@@ -49,47 +48,20 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('text=Zurück zum Board'); await sleep(800);
     expect(team('Quizzards').score === 100, 'Punkte ' + team('Quizzards').score);
   });
-  await step('Team 1 setzt den Joker, bevor es die Frage sieht', async () => {
-    await p1.click('#jokerOpen'); await sleep(200); await shot(p1, 'n01-joker-open', true);
-    await p1.click('#playerBody [data-jw="50"]'); await p1.click('#jokerArm'); await sleep(800);
-    expect(team('Quizzards').joker_state === 'armed' && team('Quizzards').joker_amount === 50, 'Joker nicht gesetzt');
-    expect((await host.textContent('#hostTeams')).includes('Joker gesetzt: 50'), 'Host sieht Joker nicht');
-    expect(await screen.isVisible('.scr-jokers'), 'Beamer zeigt Joker nicht');
-    await shot(p1, 'n02-joker-armed', true); await shot(screen, 'n02-screen-joker');
-  });
-  await step('Einsatz ändern, Joker gilt bei der nächsten Frage', async () => {
-    await p1.click('#jokerEdit'); await sleep(200);
-    await p1.click('#playerBody [data-jw="100"]'); await p1.click('#jokerArm'); await sleep(800);
-    expect(team('Quizzards').joker_amount === 100, 'Einsatz nicht geändert');
+  await step('Multiple Choice: Option antippen, die Antwort ist gespeichert', async () => {
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(1000);
-    const t = team('Quizzards');
-    expect(t.joker_state === 'used' && t.joker_question_id === 'c0q2', 'Joker nicht eingesetzt');
-    expect((await p1.textContent('.player-badges')).includes('Joker: 100 Punkte'), 'Spieler sieht Joker-Einsatz nicht');
-  });
-  await step('Joker verdoppelt bei richtiger Antwort', async () => {
-    expect(!(await p1.isVisible('#fiftyBtn')), '50:50-Joker noch sichtbar');
-    await p1.fill('#playerAnswer', 'Rhein'); await p1.click('#submitAnswer');
-    await p2.fill('#playerAnswer', 'Aare'); await p2.click('#submitAnswer'); await sleep(800);
+    expect((await p1.textContent('.player-prompt')).trim() === 'Welcher Fluss fliesst durch Basel?', 'Frage ohne Optionen erwartet');
+    await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="C"]'); await sleep(800);
+    const s1 = Object.values(W.subs).find(x => x.team_id === team('Quizzards').id && x.answer_text?.startsWith('B'));
+    expect(s1?.answer_text === 'B) Rhein', 'Antwort ' + s1?.answer_text);
     await reveal(host); await sleep(600);
-    expect((await host.textContent('#hostQuestion')).includes('Joker 100'), 'Host sieht Joker bei der Antwort nicht');
-    await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
-    expect(team('Quizzards').score === 200, 'Joker-Gewinn falsch: ' + team('Quizzards').score);
-    expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
+    await host.click('text=Automatisch bewerten'); await sleep(900);
+    expect(team('Quizzards').score === 300 && team('Fondue').score === 0, 'Punkte ' + team('Quizzards').score + ' / ' + team('Fondue').score);
+    await host.keyboard.press('l'); await sleep(600);
+    expect(await screen.locator('.mc-opt.is-correct').count() === 1, 'Beamer markiert die richtige Option nicht');
+    expect(await p1.locator('.mc-opt.is-correct').count() === 1, 'Handy markiert die richtige Option nicht');
+    await shot(p1, 'n03-mc', true); await shot(screen, 'n03-mc-beamer');
     await host.click('text=Zurück zum Board'); await sleep(800);
-    expect((await p1.textContent('#playerBody')).includes('Joker eingesetzt'), 'Joker nicht als eingesetzt markiert');
-  });
-  await step('Joker kostet bei falscher Antwort den Einsatz', async () => {
-    await host.click('.teamrow:has-text("Fondue") >> text=+100'); await sleep(700);
-    await p2.click('#jokerOpen'); await p2.click('#playerBody [data-jw="100"]'); await p2.click('#jokerArm'); await sleep(700);
-    await host.click('button.qcell[aria-label="Geografie 400 Punkte"]'); await sleep(900);
-    await p1.fill('#playerAnswer', 'Biel'); await p1.click('#submitAnswer');
-    await p2.fill('#playerAnswer', 'Zürich'); await p2.click('#submitAnswer'); await sleep(700);
-    await reveal(host); await sleep(600);
-    await host.click('.submission:has-text("Fondue") >> text=/Falsch/'); await sleep(700);
-    expect(team('Fondue').score === 0, 'Einsatz nicht abgezogen: ' + team('Fondue').score);
-    await host.click('text=/Vorschläge übernehmen/'); await sleep(700);
-    expect(team('Quizzards').score === 600, 'normale Punkte falsch: ' + team('Quizzards').score);
-    await host.click('text=Zurück zum Board'); await sleep(700);
   });
   await step('Hörfrage läuft auf dem Beamer und lässt sich steuern', async () => {
     expect((await host.textContent('button.qcell[aria-label="Musik 200 Punkte"]')).includes('Audio'), 'Board zeigt Audio nicht');
@@ -134,7 +106,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('text=Rückblick zeigen'); await sleep(900);
     expect(await screen.isVisible('.recap-chart'), 'kein Punkteverlauf auf dem Beamer');
     expect((await host.textContent('#hostPodium')).includes('Meiste richtige Antworten'), 'keine Auszeichnungen');
-    expect((await host.textContent('#hostPodium')).includes('Mutigster Joker'), 'Joker-Auszeichnung fehlt');
+    expect(!(await host.textContent('#hostPodium')).includes('Joker'), 'Joker-Auszeichnung noch da');
     expect(await p1.isVisible('.player-recap'), 'Spieler sieht Rückblick nicht');
     await shot(screen, 'n05-screen-recap'); await shot(p1, 'n05-player-recap', true);
     await host.click('text=Zurück zur Siegerehrung'); await sleep(500);

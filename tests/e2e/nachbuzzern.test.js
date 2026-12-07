@@ -33,7 +33,6 @@ const { BASE, sleep, runner, expect } = require('./lib');
       await p.goto(BASE + '/' + code); await p.fill('#teamName', name); await p.click('#joinRoom'); await sleep(500);
     }
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
-    await host.selectOption('.board-legend select', '0'); await sleep(300);
   });
   await step('Ausgewähltes Team antwortet falsch, danach erscheint «Für andere Teams freigeben»', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 100 Punkte"]'); await sleep(400);

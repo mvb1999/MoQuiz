@@ -8,7 +8,7 @@
    - screen: Beamer-Ansicht ohne Lösungen und Steuerknöpfe (?beamer)
    - player: Teams auf dem Handy
 
-   Zusätzlicher Zustand ohne Datenbank (Lösung zeigen, Rangliste, Überraschungsfelder,
+   Zusätzlicher Zustand ohne Datenbank (Lösung zeigen, Rangliste,
    Finalrunde, Siegerehrung) wird vom Host über einen Supabase-Broadcast-Kanal verteilt. */
 
 /* =========================================================
@@ -28,6 +28,7 @@ const $ = id => document.getElementById(id);
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c]));
 const normaliseCode = v => String(v ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 const typeLabel = t => ({ buzzer: 'Buzzer', all: 'Alle antworten', team: 'Ein Team' }[t] || t);
+const MC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const TYPES = [['all', 'Alle antworten'], ['team', 'Ein Team'], ['buzzer', 'Buzzer']];
 /* Wer antwortet, wird pro Kategorie festgelegt. Gespeichert wird es weiterhin bei jeder Frage;
    bei älteren Quizzes mit gemischten Arten gilt die häufigste Art der Kategorie. */
@@ -190,7 +191,19 @@ function qrSvg(text, label = 'QR-Code zum Beitreten') {
 /* =========================================================
    Antworten: Vergleich mit Lösung, Schätzfragen, Einsatz
    ========================================================= */
-const promptText = q => q?.prompt || '';
+/* Multiple Choice wird als lesbarer Text in der Frage gespeichert:
+   Fragetext, Leerzeile, danach Zeilen "A) ...", "B) ..." usw. */
+function parseMC(prompt) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').split('\n');
+  let i = lines.length - 1; while (i >= 0 && !lines[i].trim()) i--;
+  const opts = [];
+  while (i >= 0) { const m = lines[i].match(/^\s*([A-F])\)\s+(.+?)\s*$/); if (!m) break; opts.unshift({ letter: m[1], text: m[2] }); i--; }
+  if (opts.length < 2 || !opts.every((o, k) => o.letter === MC_LETTERS[k])) return null;
+  return { text: lines.slice(0, i + 1).join('\n').trim(), options: opts };
+}
+function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
+function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
+function promptText(q) { const mc = parseMC(q?.prompt); return mc ? mc.text : (q?.prompt || ''); }
 
 function normAnswer(s) {
   return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
@@ -244,6 +257,14 @@ function suggestionsFor(q, correct, rows) {
       const win = single ? x.p >= COLOR_PASS : x.p === best && x.p > 0;
       out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtPct(x.p) + ')' } : { kind: 'wrong', label: fmtPct(x.p) };
     }
+    return out;
+  }
+  const mc = parseMC(q.prompt);
+  if (mc) {
+    let cl = mcLetter(correct);
+    if (!cl) { const hit = mc.options.find(o => normAnswer(o.text) === normAnswer(correct)); cl = hit?.letter || null; }
+    if (!cl) return out;
+    for (const r of answered) out[r.team.id] = mcLetter(answerOnly(r.sub.answer_text)) === cl ? { kind: 'match', label: 'Richtige Option' } : { kind: 'wrong', label: 'Falsche Option' };
     return out;
   }
   if (isNumericSolution(correct)) {
@@ -381,16 +402,14 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, double: null, final: null, quizTitle: '' });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '' });
 let ui = defaultUi();
-let hostDoubles = { quizId: null, count: null, ids: [] };
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
 let myWager = null, wagerDraft = null, lastGrade = null;
-let roundTotal = 0, lastRem = null, prevWinner = undefined, prevTeamIds = null, lastScreenAlive = 0, splashFor = null;
+let roundTotal = 0, lastRem = null, prevWinner = undefined, prevTeamIds = null, lastScreenAlive = 0;
 let selectedEmoji = TEAM_EMOJIS[Math.random() * TEAM_EMOJIS.length | 0];
 let pgChannel = null, uiChannel = null, liveGen = 0, liveOk = true, reconnectTimer = null;
-let jokerOpen = false, jokerDraft = null;                              // Spieler: Einsatz-Joker
 let audioEl = null, audioSrc = null, audioBlocked = false, remoteAudioPlaying = false; // Audiofragen
 
 const hostLike = () => current.mode === 'host' || current.mode === 'screen';
@@ -405,7 +424,6 @@ function remainingSeconds() {
   return Math.max(0, Math.ceil((new Date(roomState.question_ends_at).getTime() - Date.now()) / 1000));
 }
 const hasContent = q => !!((q?.prompt || '').trim() || q?.image_url || q?.audio_url);
-const isDoubleActive = () => !!roomState?.active_question_id && ui.double === roomState.active_question_id;
 const isFinalActive = () => !!roomState?.active_question_id && ui.final?.qid === roomState.active_question_id;
 const joinHost = () => (location.host || 'moquiz').replace(/^www\./, '');
 const joinUrl = (code = current.code) => location.protocol + '//' + joinHost() + '/' + code;
@@ -413,20 +431,17 @@ const joinUrl = (code = current.code) => location.protocol + '//' + joinHost() +
    Teams um die halben Punkte. Die Frage läuft dann wie eine Buzzer-Frage. */
 const isRebound = () => !!roomState?.rebound && activeQuestion?.question_type === 'team';
 const qType = q => (q && q.question_type === 'team' && roomState?.rebound) ? 'buzzer' : q?.question_type;
-const reboundPoints = () => Math.round((Number(activeQuestion?.points) || 0) * (isDoubleActive() ? 2 : 1) / 2);
+const reboundPoints = () => Math.round((Number(activeQuestion?.points) || 0) / 2);
 function canAnswerNow() {
   if (!activeQuestion || !roomState) return false;
   const t = qType(activeQuestion);
   return t === 'all' || (t === 'team' && roomState.active_team_id === current.teamId) || (t === 'buzzer' && roomState.buzzer_winner_team_id === current.teamId);
 }
-/* Einsatz-Joker: gilt, wenn er für genau diese Frage eingesetzt wurde */
-const jokerOn = (t, qid = roomState?.active_question_id) => !!t && !!qid && t.joker_state === 'used' && t.joker_question_id === qid;
 function pointsFor(teamId, sub) {
   const q = activeQuestion; if (!q) return 0;
   if (isFinalActive()) { const w = parseWager(sub?.answer_text).wager; return w ?? hostWagers[teamId] ?? 0; }
   if (isRebound() && teamId !== roomState.active_team_id) return reboundPoints();
-  const t = getTeam(teamId); if (jokerOn(t)) return Number(t.joker_amount) || 0;
-  return (Number(q.points) || 0) * (isDoubleActive() ? 2 : 1);
+  return Number(q.points) || 0;
 }
 
 /* =========================================================
@@ -583,8 +598,7 @@ function decodeToken(t) {
   try { const s = t.replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(decodeURIComponent(escape(atob(s + '='.repeat((4 - s.length % 4) % 4))))); } catch { return null; }
 }
 const hostToken = () => encodeToken({ r: current.roomId, c: current.code, s: current.hostSecret });
-/* Für die Übergabe der Steuerung zusätzlich die Überraschungsfelder mitgeben */
-const controlToken = () => encodeToken({ r: current.roomId, c: current.code, s: current.hostSecret, q: boardQuizId, d: hostDoubles.ids, n: hostDoubles.count });
+const controlToken = () => encodeToken({ r: current.roomId, c: current.code, s: current.hostSecret });
 
 /* =========================================================
    Live-Verbindung
@@ -777,7 +791,7 @@ async function refreshState() {
       } else { boardQuizId = null; boardCategories = []; boardQuestions = []; usedQuestionIds = new Set(); }
       activeQuestion = roomState.active_question_id ? boardQuestions.find(q => q.id === roomState.active_question_id) || null : null;
       activeCategory = activeQuestion ? boardCategories.find(c => c.id === activeQuestion.category_id) : null;
-      if (current.mode === 'host') { ensureDoubles(); syncQuizTitle(); }
+      if (current.mode === 'host') syncQuizTitle();
     } else {
       if (roomState.active_question_id) {
         const q = await rpc('player_get_active_question', teamArgs());
@@ -858,33 +872,6 @@ function detectEffects(prevRoom) {
 }
 
 /* =========================================================
-   Überraschungsfelder (doppelte Punkte)
-   ========================================================= */
-const doublesKey = () => 'moquizDoubles:' + current.roomId + ':' + boardQuizId;
-function ensureDoubles() {
-  if (!boardQuizId || !boardQuestions.length) return;
-  if (hostDoubles.quizId === boardQuizId && hostDoubles.roomId === current.roomId) return;
-  const saved = storageJson(doublesKey(), null);
-  if (saved && Array.isArray(saved.ids)) { hostDoubles = { ...saved, quizId: boardQuizId, roomId: current.roomId }; return; }
-  const playable = boardQuestions.filter(hasContent);
-  assignDoubles(playable.length >= 16 ? 2 : playable.length >= 6 ? 1 : 0);
-}
-function assignDoubles(count) {
-  const playable = boardQuestions.filter(q => hasContent(q) && !usedQuestionIds.has(q.id));
-  const minPts = Math.min(...playable.map(q => q.points));
-  let pool = playable.filter(q => q.points > minPts); if (pool.length < count) pool = playable;
-  const ids = [];
-  const byCat = {};
-  for (const q of [...pool].sort(() => Math.random() - .5)) {
-    if (ids.length >= count) break;
-    if (byCat[q.category_id] && pool.length > count * 2) continue;
-    byCat[q.category_id] = true; ids.push(q.id);
-  }
-  hostDoubles = { quizId: boardQuizId, roomId: current.roomId, count, ids };
-  storageSet(doublesKey(), JSON.stringify(hostDoubles));
-}
-
-/* =========================================================
    Rendering: gemeinsame Bausteine
    ========================================================= */
 function render() {
@@ -913,23 +900,24 @@ function updateTimers() {
     const bar = el.firstElementChild; if (bar && !idle && total) bar.style.width = Math.max(0, Math.min(100, rem / total * 100)) + '%';
   });
 }
-function jokerChips() {
-  return sortedTeams().filter(t => jokerOn(t)).map(t => `<span class="chip ink">🃏 ${safe(teamLabel(t))} setzt ${t.joker_amount}</span>`).join(' ');
+function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false } = {}) {
+  return `<div class="mc-grid">${mc.options.map((o, i) => {
+    const cls = ['mc-opt', 'mc-' + i, correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : ''].join(' ');
+    const inner = `<span class="mc-letter">${o.letter}</span><span>${safe(o.text)}</span>`;
+    return buttons ? `<button type="button" class="${cls}" data-mc="${o.letter}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
+  }).join('')}</div>`;
 }
 function questionBadges(q, { forHost = false } = {}) {
   const chips = [];
   const me = current.mode === 'player' ? getTeam(current.teamId) : null;
-  if (me) {   /* Handy: nur Besonderes (Joker, doppelte Punkte, Finalrunde) */
+  if (me) {   /* Handy: nur Besonderes (Finalrunde, Nachbuzzern) */
     if (isFinalActive()) return '<span class="chip ink">Finalrunde</span>';
     if (isRebound()) return me.id === roomState.active_team_id ? '' : `<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`;
-    if (jokerOn(me)) return `<span class="chip ink">🃏 Joker: ${me.joker_amount} Punkte</span>`;
-    return isDoubleActive() ? '<span class="chip pink">Doppelte Punkte</span>' : '';
+    return '';
   }
   if (activeCategory?.title) chips.push(`<span class="chip">${safe(activeCategory.title)}</span>`);
   if (isFinalActive()) chips.push(`<span class="chip ink">Finalrunde</span>`);
-  else if (me && jokerOn(me)) chips.push(`<span class="chip ink">🃏 Joker: ${me.joker_amount} Punkte</span>`);
-  else chips.push(`<span class="chip yellow">${isDoubleActive() ? (q.points * 2) + ' Punkte (×2)' : q.points + ' Punkte'}</span>`);
-  if (isDoubleActive() && !(me && jokerOn(me))) chips.push(`<span class="chip pink">Doppelte Punkte</span>`);
+  else chips.push(`<span class="chip yellow">${q.points} Punkte</span>`);
   if (q.audio_url || q.has_audio) chips.push(`<span class="chip">🎵 Hörfrage</span>`);
   if (current.mode === 'player') return chips.join(' ');
   if (isRebound()) chips.push(`<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`);
@@ -982,14 +970,7 @@ function renderHost() {
 function renderTeamList() {
   const teams = sortedTeams();
   $('teamCount').textContent = plural(teams.length, 'Team', 'Teams');
-  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow"><div class="rank">${rankOf(t.id)}.</div><div style="min-width:0">${teamBadge(t)}<div class="teamrow-bottom"><span class="score">${t.score} Punkte</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div>${teamJokerLine(t)}</div></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
-}
-function teamJokerLine(t) {
-  const bits = [];
-  if (t.joker_state === 'armed') bits.push(`<span class="jk armed">🃏 Joker gesetzt: ${t.joker_amount}</span>`);
-  else if (jokerOn(t)) bits.push(`<span class="jk armed">🃏 ${t.joker_amount} auf dieser Frage</span>`);
-  else if (t.joker_state === 'used') bits.push(`<span class="jk">Joker eingesetzt</span>`);
-  return bits.length ? `<div class="jk-line">${bits.join('')}</div>` : '';
+  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow"><div class="rank">${rankOf(t.id)}.</div><div style="min-width:0">${teamBadge(t)}<div class="teamrow-bottom"><span class="score">${t.score} Punkte</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div></div></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
 function joinPanelHtml() {
   return `<div class="card join-panel">
@@ -1019,9 +1000,8 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}${ctype !== 'all' ? `<span class="category-type">${typeLabel(ctype)}</span>` : ''}</div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const dbl = hostDoubles.ids.includes(q.id) && !used;
-      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
-      return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${dbl ? '<span class="dbl" title="Überraschungsfeld: doppelte Punkte">×2</span>' : ''}${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
+      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', colorTaskOf(q) ? 'Farbe' : '', q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
 }
@@ -1035,14 +1015,11 @@ function renderHostBoard() {
         <button class="btn pink smallbtn" onclick="showPodium()">Spiel beenden</button>
       </div>
     </div>${strip}${boardGridHtml({ interactive: true })}
-    <div class="board-legend">
-      <label class="legend-label">Überraschungsfelder ×2
-      <select class="select-sm" onchange="setDoubleCount(this.value)">${[0, 1, 2, 3].map(n => `<option value="${n}" ${hostDoubles.count === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    </div>`);
+`);
 }
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
-  const rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
+  const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
   const correct = hostQuestionDetails?.correct_answer || '';
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
@@ -1056,7 +1033,7 @@ function renderHostQuestion() {
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerOnly(sub.answer_text) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}${jokerOn(team) ? `<span class="sug joker">🃏 Joker ${team.joker_amount}</span>` : ''}</div>
+    const ans = submitted && visible ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span>${safe(answerOnly(sub.answer_text) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
       <div class="grade">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})">Richtig ${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)">0 Punkte</button>
@@ -1075,7 +1052,7 @@ function renderHostQuestion() {
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = ct && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = (mc || ct) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed;
@@ -1084,11 +1061,12 @@ function renderHostQuestion() {
   tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? 'Lösung verbergen' : 'Lösung allen zeigen'}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
 
-  setHtml('hostQuestion', `<div class="question-stage ${isDoubleActive() ? 'is-double' : ''} ${isFinalActive() ? 'is-final' : ''}">
-    <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })} ${jokerChips()}</div></div>
+  setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''}">
+    <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div></div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
     ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
+    ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${timerBlock()}
     ${status ? `<div class="status-line">${status}</div>` : ''}
     ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : ''}
@@ -1149,8 +1127,6 @@ function buildRecap(stats) {
   if (bz) awards.push({ icon: '⚡', title: 'Schnellster Buzzer', teams: [bz.team_id], detail: (bz.ms / 1000).toFixed(1).replace('.', ',') + ' Sekunden nach dem Start' });
   const big = res.filter(r => r.points_awarded > 0).sort((a, b) => b.points_awarded - a.points_awarded)[0];
   if (big) { const q = qs.find(x => x.id === big.question_id); awards.push({ icon: '🚀', title: 'Grösster Sprung', teams: [big.team_id], detail: '+' + big.points_awarded + ' Punkte' + (q ? ' in ' + q.category : '') }); }
-  const jk = teams.filter(t => t.joker_state === 'used' && t.joker_amount).sort((a, b) => b.joker_amount - a.joker_amount)[0];
-  if (jk) { const r = get(jk.id, jk.joker_question_id), p = r?.points_awarded || 0; awards.push({ icon: '🃏', title: 'Mutigster Joker', teams: [jk.id], detail: jk.joker_amount + ' Punkte gesetzt' + (p > 0 ? ' und gewonnen' : p < 0 ? ' und verloren' : '') }); }
   return { series, correct, awards, n: qs.length };
 }
 function recapChart(r, big) {
@@ -1202,7 +1178,6 @@ function renderScreen() {
   else if (ui.final?.stage === 'wager') html = screenFinalWager();
   else html = screenBoard();
   setHtml('screenBody', html);
-  if (isDoubleActive() && splashFor !== activeRoundKey) { splashFor = activeRoundKey; splash('Doppelte<br>Punkte!'); playFx('double'); }
 }
 function screenLobby() {
   const teams = teamsState;
@@ -1219,18 +1194,17 @@ function screenLobby() {
 }
 function screenBoard() {
   const rank = ui.ranking ? screenRanking() : '';
-  const armed = sortedTeams().filter(t => t.joker_state === 'armed');
-  const jk = armed.length ? `<div class="scr-jokers"><span>🃏 Joker gesetzt:</span>${armed.map(t => `<span class="tchip">${teamBadge(t)}&nbsp;<b>${t.joker_amount}</b></span>`).join('')}</div>` : '';
-  return `<div class="scr-head"><div><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="1731" height="570"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>${joinMiniHtml()}</div>${jk}${boardGridHtml({ interactive: false })}${rank}`;
+  return `<div class="scr-head"><div><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="1731" height="570"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>${joinMiniHtml()}</div>${boardGridHtml({ interactive: false })}${rank}`;
 }
 function screenRanking() {
   const teams = sortedTeams(); const max = Math.max(1, ...teams.map(t => t.score));
   return `<div class="scr-rank"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
 function screenQuestion() {
-  const q = activeQuestion, rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
+  const q = activeQuestion, mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const solShown = ui.solution?.qid === q.id;
+  const correctL = solShown && mc ? mcLetter(ui.solution.text) : null;
   let status = '';
   if (isRebound()) status = winner ? '' : roomState.buzzer_open ? `Nachbuzzern! Wer weiss es?` : 'Buzzer gesperrt';
   else if (q.question_type === 'all') { const n = rows.filter(r => r.sub?.submitted_at).length; status = `${n} / ${teamsState.length} Antworten`; }
@@ -1245,12 +1219,13 @@ function screenQuestion() {
     const w = isFinalActive() ? parseWager(sub.answer_text).wager : null;
     return `<div class="scr-ans ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerOnly(sub.answer_text) || '(leer)')}</div>${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
   }).join('') : '';
-  return `<div class="scr-q ${isDoubleActive() ? 'is-double' : ''} ${isFinalActive() ? 'is-final' : ''}">
-    <div class="chips">${questionBadges(q)} ${jokerChips()}</div>
+  return `<div class="scr-q ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
+    ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
     <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
@@ -1276,8 +1251,8 @@ function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner)
   const main = sol?.image
     ? `<figure class="scr-color-main"><img class="scr-color-orig" src="${safe(sol.image)}" alt="Original"><figcaption>Original ${hexChip(target)}</figcaption></figure>`
     : `<figure class="scr-color-main">${tintHtml(ct, null, 'scr-tint')}</figure>`;
-  return `<div class="scr-q scr-q-color ${isDoubleActive() ? 'is-double' : ''} ${isFinalActive() ? 'is-final' : ''}">
-    <div class="chips">${questionBadges(q)} ${jokerChips()}</div>
+  return `<div class="scr-q scr-q-color ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
     <div class="scr-prompt">${safe(promptText(q))}</div>
     <div class="scr-color ${tileHtml ? 'has-tiles' : ''}">${main}${tileHtml ? `<div class="scr-color-tiles">${tileHtml}</div>` : ''}</div>
     <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
@@ -1309,7 +1284,7 @@ function renderPlayer() {
   let html, cls = '';
   if (!roomState) html = `<div class="waiting">Verbinde …</div>`;
   else if (ui.podium) html = playerPodium();
-  else if (roomState.active_question_id && activeQuestion) { html = playerQuestion(); cls = isDoubleActive() ? 'is-double' : isFinalActive() ? 'is-final' : ''; }
+  else if (roomState.active_question_id && activeQuestion) { html = playerQuestion(); cls = isFinalActive() ? 'is-final' : ''; }
   else if (ui.final?.stage === 'wager') { html = playerWager(); cls = 'is-final'; }
   else if (!roomState.quiz_set_id) html = playerLobby();
   else html = playerBoardWait();
@@ -1326,33 +1301,7 @@ function playerLobby() {
     ${others.length ? `<div class="chips" style="justify-content:center;margin-top:16px">${others.map(t => `<span class="chip">${safe(t.name)}</span>`).join('')}</div>` : ''}</div>`;
 }
 function playerBoardWait() {
-  return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${jokerCard()}${ui.ranking ? miniBoard() : ''}`;
-}
-function jokerCard() {
-  const me = getTeam(current.teamId); if (!me) return '';
-  const st = me.joker_state || 'available', score = Math.max(0, me.score || 0);
-  if (st === 'used') return `<div class="joker-card is-used"><span>🃏 Einsatz-Joker eingesetzt${me.joker_amount ? ' (' + me.joker_amount + ' Punkte)' : ''}</span></div>`;
-  if (st === 'available' && score <= 0) return `<div class="joker-card is-used"><span>🃏 Joker ab dem ersten Punkt</span></div>`;
-  if (st === 'armed' && !jokerOpen) return `<div class="joker-card is-armed">
-      <div class="jk-head"><b>🃏 Joker gesetzt</b></div>
-      <div class="wager-value">${me.joker_amount} Punkte</div>
-      <p class="small">Nächste Frage: richtig +${me.joker_amount}, falsch −${me.joker_amount}</p>
-      <div class="toolbar jk-actions"><button class="btn smallbtn" id="jokerEdit" type="button">Einsatz ändern</button><button class="btn ghost smallbtn" id="jokerDisarm" type="button">Zurücknehmen</button></div>
-    </div>`;
-  if (!jokerOpen) return `<div class="joker-card">
-      <div class="jk-head"><b>🃏 Einsatz-Joker</b></div>
-      <p class="small">Punkte auf die nächste Frage setzen: richtig gewinnt, falsch verliert den Einsatz.</p>
-      <button class="btn primary full" id="jokerOpen" type="button">Joker einsetzen</button>
-    </div>`;
-  const v = Math.min(score, Math.max(1, jokerDraft ?? (st === 'armed' ? me.joker_amount : Math.round(score / 2))));
-  return `<div class="joker-card is-open">
-      <div class="jk-head"><b>🃏 Wie viele Punkte setzt ihr?</b></div>
-      <div class="wager-value"><span id="jokerOut">${v}</span> Punkte</div>
-      <input type="range" id="jokerRange" min="1" max="${score}" step="1" value="${v}" aria-label="Einsatz für den Joker">
-      <div class="wager-quick"><button class="btn ghost smallbtn" type="button" data-jw="${Math.max(1, Math.round(score / 4))}">Ein Viertel</button><button class="btn ghost smallbtn" type="button" data-jw="${Math.max(1, Math.round(score / 2))}">Hälfte</button><button class="btn ghost smallbtn" type="button" data-jw="${score}">Alles</button></div>
-      <button class="btn primary big full" id="jokerArm" type="button" style="margin-top:12px">Auf die nächste Frage setzen</button>
-      <button class="linkbtn" id="jokerCancel" type="button">Abbrechen</button>
-    </div>`;
+  return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${ui.ranking ? miniBoard() : ''}`;
 }
 function playerPodium() {
   const r = rankOf(current.teamId);
@@ -1375,7 +1324,7 @@ function playerWager() {
     ${myWager != null ? `<div class="submitted">Einsatz gesetzt: ${myWager} Punkte</div>` : ''}`;
 }
 function playerQuestion() {
-  const q = activeQuestion, winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
+  const q = activeQuestion, mc = parseMC(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
   const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q);
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
@@ -1385,25 +1334,25 @@ function playerQuestion() {
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
   const me = getTeam(current.teamId);
-  const armedNote = me?.joker_state === 'armed' ? `<div class="chips" style="justify-content:center;margin-bottom:8px"><span class="chip ink">🃏 Euer Joker (${me.joker_amount}) ${q.question_type === 'buzzer' ? 'gilt, wenn ihr zuerst buzzert' : 'bleibt für eine spätere Frage gesetzt'}</span></div>` : '';
   if (isRebound() && roomState.active_team_id === current.teamId) {
     const mine = mySubmission ? `<div class="submitted"><strong>Eure Antwort</strong><div class="ans">${ct ? hexChip(mineText) : safe(answerOnly(mySubmission.answer_text) || '(leer)')}</div></div>` : '';
     return body + mine + result + `<div class="status-big muted">Jetzt dürfen die anderen Teams nachbuzzern.</div>` + (winner ? `<div class="waiting">${safe(teamLabel(winner))} antwortet.</div>` : '') + solution;
   }
   if (qType(q) === 'buzzer' && !winner) {
-    body += isRebound() ? '' : armedNote;
     if (q.has_buzzed) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div><button class="buzzer" disabled>BUZZ</button>`;
     else body += `<div class="status-big ${roomState.buzzer_open ? 'ok' : 'muted'}">${roomState.buzzer_open ? 'Buzzer offen!' : 'Buzzer gesperrt'}</div><button id="buzzButton" class="buzzer" ${roomState.buzzer_open ? '' : 'disabled'}>BUZZ</button>`;
     return body + solution;
   }
-  if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${armedNote}${solution}`;
-  if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${armedNote}${solution}`;
+  if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
+  if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${solution}`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
+    body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
     body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : `<div class="submitted"><strong>Antwort abgegeben</strong><div class="ans">${safe(mine || '(leer)')}</div></div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
+  else if (mc) body += mcGrid(mc, { buttons: true });
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
 }
@@ -1465,22 +1414,17 @@ function bindPlayerBody() {
     ans.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCurrentAnswer(false); } };
   }
   const submit = $('submitAnswer'); if (submit) submit.onclick = () => submitCurrentAnswer(false);
+  document.querySelectorAll('#playerBody [data-mc]').forEach(b => b.onclick = () => {
+    const mc = parseMC(activeQuestion?.prompt); const o = mc?.options.find(x => x.letter === b.dataset.mc); if (!o) return;
+    document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-dim', x !== b); });
+    submitCurrentAnswer(false, `${o.letter}) ${o.text}`);
+  });
   const range = $('wagerRange');
   if (range) {
     range.oninput = e => { wagerDraft = +e.target.value; $('wagerOut').textContent = wagerDraft; };
     document.querySelectorAll('#playerBody [data-w]').forEach(b => b.onclick = () => { wagerDraft = +b.dataset.w; range.value = wagerDraft; $('wagerOut').textContent = wagerDraft; });
     $('wagerSubmit').onclick = () => setWager(+range.value);
   }
-  const jr = $('jokerRange');
-  if (jr) {
-    jr.oninput = e => { jokerDraft = +e.target.value; $('jokerOut').textContent = jokerDraft; };
-    document.querySelectorAll('#playerBody [data-jw]').forEach(b => b.onclick = () => { jokerDraft = +b.dataset.jw; jr.value = jokerDraft; $('jokerOut').textContent = jokerDraft; });
-    $('jokerArm').onclick = () => armJoker(+jr.value);
-    $('jokerCancel').onclick = () => { jokerOpen = false; jokerDraft = null; render(); };
-  }
-  if ($('jokerOpen')) $('jokerOpen').onclick = () => { jokerOpen = true; jokerDraft = null; render(); };
-  if ($('jokerEdit')) $('jokerEdit').onclick = () => { jokerOpen = true; jokerDraft = null; render(); };
-  if ($('jokerDisarm')) $('jokerDisarm').onclick = disarmJoker;
 }
 
 /* =========================================================
@@ -1506,15 +1450,15 @@ async function createRoom() {
 }
 async function selectQuiz(id) {
   if (!(await hostCall('host_select_quiz', { p_quiz_set_id: id }))) return;
-  boardQuizId = null; hostDoubles = { quizId: null, ids: [] };
+  boardQuizId = null;
   const t = quizSets.find(q => q.id === id)?.title || '';
-  setUi({ quizTitle: t, showJoin: false, podium: false, recap: null, final: null, solution: null, double: null });
+  setUi({ quizTitle: t, showJoin: false, podium: false, recap: null, final: null, solution: null });
   await refreshState();
 }
 async function changeQuiz() {
   if (!(await askConfirm('Anderes Quiz wählen? Die Punkte bleiben bestehen.', { ok: 'Quiz wechseln' }))) return;
   if (!(await hostCall('host_select_quiz', { p_quiz_set_id: null }))) return;
-  setUi({ quizTitle: '', final: null, double: null, solution: null });
+  setUi({ quizTitle: '', final: null, solution: null });
   await refreshState();
 }
 async function chooseQuestion(id) {
@@ -1530,21 +1474,19 @@ function openTeamPicker() {
 function closeTeamPicker() { $('teamModal').classList.add('hidden'); pendingTeamQuestion = null; }
 async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; closeTeamPicker(); if (qid) await startQuestion(qid, teamId); }
 async function startQuestion(qid, teamId) {
-  const dbl = hostDoubles.ids.includes(qid) && !(ui.final?.qid === qid);
-  setUi({ double: dbl ? qid : null, solution: null, ranking: false, showJoin: false });
-  if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) { setUi({ double: null }); return; }
-  if (dbl && current.mode === 'host' && soundOwner()) { splash('Doppelte<br>Punkte!'); playFx('double'); }
+  setUi({ solution: null, ranking: false, showJoin: false });
+  if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) return;
   await refreshState();
 }
 async function finishQuestion() {
   const qid = roomState?.active_question_id;
   if (!(await hostCall('host_finish_question'))) return;
-  setUi({ solution: null, double: null, final: ui.final?.qid === qid ? null : ui.final });
+  setUi({ solution: null, final: ui.final?.qid === qid ? null : ui.final });
   await refreshState();
 }
 async function finishToPodium() {
   if (!(await hostCall('host_finish_question'))) return;
-  setUi({ solution: null, double: null, final: null, podium: true });
+  setUi({ solution: null, final: null, podium: true });
   await refreshState();
 }
 /* Farbfrage: Haben alle ihre Farbe abgegeben (oder ist die Zeit samt Nachfrist um),
@@ -1590,7 +1532,7 @@ async function applySuggestions(includeWrong) {
   for (const { team, sub } of rows) {
     const s = sugg[team.id]; if (!s || gradeOf(team.id, sub) !== undefined) continue;
     if (['match', 'nearest', 'close'].includes(s.kind)) { if (await gradeOne(team.id, pointsFor(team.id, sub))) good++; }
-    else if (includeWrong && s.kind === 'wrong') await gradeOne(team.id, isFinalActive() || jokerOn(team) ? -pointsFor(team.id, sub) : 0);
+    else if (includeWrong && s.kind === 'wrong') await gradeOne(team.id, isFinalActive() ? -pointsFor(team.id, sub) : 0);
   }
   if (good) playFx('correct');
   toast(good ? plural(good, 'Team', 'Teams') + ' richtig bewertet' : 'Bewertet');
@@ -1621,7 +1563,6 @@ async function showRecap() {
   catch (e) { showError(e); }
 }
 const hideRecap = () => setUi({ recap: null });
-function setDoubleCount(n) { assignDoubles(Number(n) || 0); render(); toast(Number(n) ? 'Überraschungsfelder neu verteilt' : 'Keine Überraschungsfelder'); }
 
 /* Finalrunde */
 function openFinalPicker() {
@@ -1635,7 +1576,7 @@ function startFinal(qid) {
   $('finalModal').classList.add('hidden');
   const q = boardQuestions.find(x => x.id === qid);
   hostWagers = {}; storageSet('moquizWagers:' + current.roomId, '{}');
-  setUi({ final: { qid, stage: 'wager', category: boardCategories.find(c => c.id === q.category_id)?.title || 'Finale', ready: [] }, ranking: false, showJoin: false, double: null });
+  setUi({ final: { qid, stage: 'wager', category: boardCategories.find(c => c.id === q.category_id)?.title || 'Finale', ready: [] }, ranking: false, showJoin: false });
   playFx('double');
 }
 async function startFinalQuestion() {
@@ -1778,16 +1719,6 @@ function setWager(amount) {
   sendBroadcast('wager', { teamId: current.teamId, amount: myWager, qid: ui.final.qid });
   vibrate(30); render();
 }
-async function armJoker(amount) {
-  const b = $('jokerArm'); if (b) b.disabled = true;
-  try { await rpc('player_arm_joker', teamArgs({ p_amount: Math.round(amount) })); jokerOpen = false; jokerDraft = null; vibrate(30); toast('Joker gesetzt: ' + Math.round(amount) + ' Punkte'); }
-  catch (e) { showError(e); if (b) b.disabled = false; }
-  await refreshState();
-}
-async function disarmJoker() {
-  try { await rpc('player_disarm_joker', teamArgs()); toast('Joker zurückgenommen'); } catch (e) { showError(e); }
-  await refreshState();
-}
 const teamLink = () => location.protocol + '//' + joinHost() + '/?team#' + encodeToken({ r: current.roomId, c: current.code, t: current.teamId, k: current.teamToken });
 function openTeamPhone() { $('teamPhoneQr').innerHTML = qrSvg(teamLink(), 'QR-Code für ein weiteres Handy'); $('teamPhoneModal').classList.remove('hidden'); }
 async function leavePlayerConfirm() {
@@ -1798,14 +1729,19 @@ async function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', color_task: null, colorPick: null, colorTol: 18 }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, question_type: 'all', questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), question_type: 'all', questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
   const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
-  if (q.audio_url) base.format = 'audio';
+  const mc = parseMC(q.prompt);
+  if (mc) {
+    const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
+    let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
+    Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
+  } else if (q.audio_url) base.format = 'audio';
   else if (q.image_url) base.format = 'image';
   return base;
 }
@@ -1856,7 +1792,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -1864,7 +1800,7 @@ const fileButton = (label, accept, attr) => `<label class="btn ghost smallbtn fi
 const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
 function questionSummary(q) {
-  const fmt = { color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -1884,6 +1820,7 @@ function questionEditorHtml(q, ci, qi) {
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
   const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
+    : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
   return `<details class="question-editor" data-open="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
@@ -1932,6 +1869,8 @@ function renderCategoryEditors() {
     };
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
   });
+  root.querySelectorAll('[data-opt]').forEach(el => el.oninput = e => { const [ci, qi, oi] = e.target.dataset.opt.split(':').map(Number); builderState.categories[ci].questions[qi].options[oi] = e.target.value; markDirty(); });
+  root.querySelectorAll('[data-correct]').forEach(el => el.onchange = e => { const [ci, qi, oi] = e.target.dataset.correct.split(':').map(Number); builderState.categories[ci].questions[qi].correctLetter = MC_LETTERS[oi]; markDirty(); });
   root.querySelectorAll('[data-cat-type]').forEach(el => el.onclick = e => {
     const [ci, t] = e.currentTarget.dataset.catType.split(':'); const c = builderState.categories[+ci];
     if ((c.question_type || 'all') === t) return; c.question_type = t; markDirty(); renderCategoryEditors();
@@ -2129,6 +2068,13 @@ function cleanBoard() {
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
+      if (q.format === 'mc') {
+        const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);
+        if (filled.length < 2) errors.push(where + ': Multiple Choice braucht mindestens zwei Optionen.');
+        const ci2 = filled.findIndex(x => MC_LETTERS[x.oi] === q.correctLetter);
+        if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
+        if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
+      }
       return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: c.question_type || 'all', duration_seconds: 45 };
     }),
   }));
@@ -2192,7 +2138,7 @@ setInterval(tick, 250);
 function exposeGlobals() {
   Object.assign(window, {
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
-    gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium, setDoubleCount,
+    gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
     editQuiz, duplicateQuiz, deleteQuiz, removeCategory, addQuestion, removeQuestion, removeQuestionAudio,
     showRecap, hideRecap, hostAudio, screenAudioPlay,
@@ -2269,7 +2215,7 @@ function onHostKey(e) {
   if (k === ' ' && tag !== 'BUTTON' && q && (qType(q) !== 'buzzer' || winner) && rem > 0 && !roomState.question_revealed) act = togglePause;
   else if (k === 'l' && q) act = toggleSolution;
   else if (k === 'a' && q?.question_type === 'all' && !roomState.question_revealed && rem !== 0) act = revealAnswers;
-  else if (k === 'v' && q) act = () => applySuggestions(!!colorTaskOf(q));
+  else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt) || !!colorTaskOf(q));
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = finishQuestion;
@@ -2322,7 +2268,6 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   /* Steuerung von einem anderen Gerät übernehmen */
   if (wantsControl && token?.r) {
     current = { mode: 'host', roomId: token.r, code: token.c, hostSecret: token.s, teamId: null, teamToken: null }; saveSession();
-    if (token.q && Array.isArray(token.d)) storageSet('moquizDoubles:' + token.r + ':' + token.q, JSON.stringify({ count: token.n ?? token.d.length, ids: token.d }));
     history.replaceState(null, '', '/');
   }
 

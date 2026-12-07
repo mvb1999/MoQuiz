@@ -1,7 +1,7 @@
 // Nachbuzzern: Antwortet bei «Ein Team» das ausgewählte Team falsch, buzzern die übrigen um die halben Punkte.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
-const { BASE, sleep, runner, expect } = require('./lib');
+const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
 (async () => {
   const server = await startServer();
@@ -75,8 +75,21 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await step('Zurück zum Board beendet das Nachbuzzern', async () => {
     await host.click('text=Zurück zum Board'); await sleep(700);
     expect(!Object.values(W.rooms)[0].rebound, 'Nachbuzzern läuft weiter');
+  });
+  await step('Nur bei «Ein Team»: kein Nachbuzzern bei «Alle antworten» und Buzzer', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 200 Punkte"]'); await sleep(900);
+    await p1.fill('#playerAnswer', 'falsch'); await p1.click('#submitAnswer'); await sleep(700);
+    await reveal(host); await sleep(500);
+    await host.click('.submission:has-text("Quizzards") >> text=/Falsch/'); await sleep(600);
     expect(!(await host.isVisible('text=/Für andere Teams freigeben/')), 'Knopf bei «Alle antworten»');
+    await host.click('text=Zurück zum Board'); await sleep(600);
+    await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(900);
+    await p1.click('#buzzButton'); await sleep(800);
+    await p1.fill('#playerAnswer', 'falsch'); await p1.click('#submitAnswer'); await sleep(800);
+    expect(!(await host.isVisible('text=/Für andere Teams freigeben/')), 'Knopf bei Buzzer-Fragen');
+    expect(!(await p2.textContent('#playerBody')).includes('Nachbuzzern'), 'Handy zeigt Nachbuzzern bei Buzzer-Frage');
+    const r = await host.evaluate(() => rpc('host_open_rebound', hostArgs()).then(() => 'ok', e => e.message));
+    expect(r.includes('nur bei Fragen an ein Team'), 'Server erlaubt Nachbuzzern bei Buzzer-Frage: ' + r);
     await host.click('text=Zurück zum Board'); await sleep(500);
   });
 

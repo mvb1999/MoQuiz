@@ -322,12 +322,18 @@ g3 = call('anon', "select * from public.join_room(%s, 'Gamma')", (code,))[0]; TG
 qidR = call('authenticated', "select quiz_set_id from public.create_quiz_set('Nachbuzzern')", uid=U1)[0][0]
 call('authenticated', "select public.save_quiz_set(%s, '', 'Nachbuzzern', %s::jsonb)", (qidR, json.dumps([{"title": "Mix", "questions": [
   {"prompt": "Alle", "correct_answer": "x", "points": 100, "question_type": "all"},
-  {"prompt": "Team", "correct_answer": "Rhein", "points": 300, "question_type": "team"}]}])), uid=U1)
+  {"prompt": "Team", "correct_answer": "Rhein", "points": 300, "question_type": "team"},
+  {"prompt": "Buzzer", "correct_answer": "x", "points": 200, "question_type": "buzzer"}]}])), uid=U1)
 call('anon', "select public.host_select_quiz(%s, %s, %s)", (code, sec, qidR))
-q_all, q_team = [q['id'] for q in call('anon', "select public.host_get_board(%s, %s)", (code, sec))[0][0]['categories'][0]['questions']]
+q_all, q_team, q_buzz = [q['id'] for q in call('anon', "select public.host_get_board(%s, %s)", (code, sec))[0][0]['categories'][0]['questions']]
 call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='keine Frage')
 call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_all))
 call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='nur bei Fragen an ein Team')
+call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_buzz))
+call('anon', "select public.buzz(%s, %s)", (code, TOK1))
+call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='nur bei Fragen an ein Team')
+check(call('anon', "select rebound from public.rooms where id = %s", (rid,))[0][0] is False, 'kein Nachbuzzern bei Buzzer-Fragen')
 call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
 with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
     c.execute("update public.teams set score = 500 where room_id = %s", (rid,))

@@ -17,6 +17,8 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 | `tests/` | Automatische Tests (Oberfläche und Datenbank), siehe unten |
 | `.github/workflows/tests.yml` | Führt die Tests bei jedem Push auf GitHub aus |
 | `vendor/qrcode.js` | QR-Code-Generator (qrcode-generator 1.4.4, MIT) |
+| `brand/` | Logo `moquiz-logo.svg` (Variante «Bold Sticker», aus den Marker-Skizzen nachgezeichnet), Favicon als SVG und Apple-Touch-Icon |
+| `favicon.ico` | Favicon für Browser, die kein SVG-Icon laden (16, 32 und 48 px) |
 | `fonts/` | Alte Haas Grotesk (Hausschrift) und Inter Tight als Ersatzschrift (OFL) |
 
 ## Ablauf

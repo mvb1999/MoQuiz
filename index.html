@@ -19,7 +19,7 @@
   <header class="topbar">
     <button class="brand" id="brandHome" type="button" aria-label="MOQUIZ Startseite">MOQUIZ</button>
     <div class="toolbar">
-      <button class="btn ghost smallbtn" id="openBuilder" type="button">Meine Quiz</button>
+      <button class="btn ghost smallbtn hidden" id="openBuilder" type="button">Meine Quizzes</button>
       <button class="btn secondary smallbtn account-button" id="accountButton" type="button">Anmelden</button>
     </div>
   </header>
@@ -31,30 +31,23 @@
       <form class="card join-card" id="joinForm" autocomplete="off" novalidate>
         <h2>Mitspielen</h2>
         <label for="joinCode">Raumcode</label>
-        <input id="joinCode" class="code-input" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="joinHint">
+        <input id="joinCode" class="code-input" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next">
         <label for="teamName">Teamname</label>
         <input id="teamName" class="name-input" maxlength="24" placeholder="z.B. Die Quizzards" enterkeyhint="go">
         <label id="emojiLabel">Team-Emoji</label>
         <div class="emoji-picker" id="emojiPicker" role="group" aria-labelledby="emojiLabel"></div>
         <button class="btn primary big full" id="joinRoom" type="submit">Mitspielen</button>
         <div class="error" id="joinError" role="alert"></div>
-        <p class="join-hint" id="joinHint">Den Code siehst du auf dem Bildschirm des Hosts. Mit dem QR-Code geht es noch schneller.</p>
       </form>
 
       <div class="home-side">
         <div class="card host-card">
           <h2>Quiz hosten</h2>
-          <p>Erstelle einen Raum, zeige den QR-Code auf dem Beamer und leite das Spiel. Dafür brauchst du ein Konto, zum Mitspielen nicht.</p>
           <div class="toolbar">
             <button class="btn primary" id="createRoom" type="button">Raum erstellen</button>
-            <button class="btn ghost" id="homeBuilder" type="button">Quiz erstellen oder bearbeiten</button>
+            <button class="btn ghost" id="homeBuilder" type="button">Quiz erstellen</button>
           </div>
           <div class="error" id="hostHomeError" role="alert"></div>
-        </div>
-        <div class="how" aria-label="So funktioniert es">
-          <div class="how-step"><b>1</b><span>Der Host erstellt einen Raum und zeigt das Board auf dem Beamer.</span></div>
-          <div class="how-step"><b>2</b><span>Teams scannen den QR-Code oder geben den Raumcode ein.</span></div>
-          <div class="how-step"><b>3</b><span>Geantwortet und gebuzzert wird auf dem Handy.</span></div>
         </div>
       </div>
     </div>
@@ -64,11 +57,10 @@
   <section id="builder" class="hidden">
     <div id="builderLibrary">
       <div class="builder-head">
-        <div><h2>Meine Quiz</h2><p class="muted">Gespeicherte Quiz kannst du jederzeit wieder laden, bearbeiten und erneut spielen.</p></div>
-        <div class="toolbar"><button class="btn ghost" id="builderBack" type="button">Zurück</button><button class="btn ghost" id="importQuiz" type="button">Datei importieren</button><button class="btn primary" id="newQuiz" type="button">Neues Quiz</button></div>
-        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <h2>Meine Quizzes</h2>
+        <div class="toolbar"><button class="btn ghost" id="builderBack" type="button">Zurück</button><button class="btn primary" id="newQuiz" type="button">Neues Quiz</button></div>
       </div>
-      <div class="card"><div id="quizLibrary" class="library-list"><p class="muted">Lade Quiz …</p></div><div class="error" id="libraryError"></div></div>
+      <div class="card"><div id="quizLibrary" class="library-list"><p class="muted">Lade …</p></div><div class="error" id="libraryError"></div></div>
     </div>
 
     <div id="builderEditor" class="hidden">
@@ -81,7 +73,6 @@
       <div class="card" style="margin-bottom:14px">
         <label for="quizTitle" style="margin-top:0">Quiz-Titel</label><input id="quizTitle" placeholder="Freitagabend Quiz">
         <div class="toolbar" style="margin-top:12px"><button class="btn secondary smallbtn" id="template5x5" type="button">5×5-Vorlage</button><button class="btn secondary smallbtn" id="openTableImport" type="button">Aus Tabelle einfügen</button></div>
-        <p class="small muted" style="margin:8px 0 0">Die Vorlage erstellt fünf Kategorien mit je fünf Fragen von 100 bis 500 Punkten. Aus Excel oder Google Sheets übernimmst du viele Fragen auf einmal.</p>
       </div>
       <div id="categoryEditors" class="builder-grid"></div>
       <div class="builder-bottom"><button class="btn secondary" id="addCategory" type="button">+ Kategorie</button><button class="btn primary" id="saveQuizBottom" type="button">Quiz speichern</button></div>
@@ -120,7 +111,7 @@
             <button class="btn ghost full" id="phoneControl" type="button">Steuerung aufs Handy</button>
             <button class="btn ghost full" id="toggleJoinInfo" type="button">QR-Code auf Beamer zeigen</button>
             <button class="btn ghost full" id="soundToggle" type="button">Ton: an</button>
-            <button class="btn secondary full" id="hostBuilderShortcut" type="button">Meine Quiz verwalten</button>
+            <button class="btn secondary full" id="hostBuilderShortcut" type="button">Meine Quizzes</button>
             <button class="linkbtn keys-link" id="openKeys" type="button">Tastenkürzel</button>
             <button class="linkbtn" id="leaveHost" type="button">Raum schliessen</button>
           </div>
@@ -157,7 +148,6 @@
       <h3 id="authTitle" style="margin:0">Anmelden</h3>
       <button class="modal-close" id="closeAuth" type="button" aria-label="Schliessen">×</button>
     </div>
-    <p class="small" style="margin:0 0 6px">Ein Konto brauchst du nur, um Quiz zu erstellen und zu hosten.</p>
     <label for="authUsername">Benutzername</label>
     <input id="authUsername" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="authPassword">Passwort</label>
@@ -171,13 +161,12 @@
 </div>
 
 <div id="teamModal" class="modal hidden" role="dialog" aria-modal="true">
-  <div class="modal-card"><h3>Welches Team bekommt die Frage?</h3><p class="muted">Nur dieses Team sieht das Antwortfeld.</p><div id="teamPicker" class="team-picker"></div><button class="btn ghost full" id="cancelTeamPicker" type="button">Abbrechen</button></div>
+  <div class="modal-card"><h3>Welches Team bekommt die Frage?</h3><div id="teamPicker" class="team-picker"></div><button class="btn ghost full" id="cancelTeamPicker" type="button">Abbrechen</button></div>
 </div>
 
 <div id="finalModal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="modal-card blue">
     <h3>Finalrunde starten</h3>
-    <p class="small">Die Teams sehen zuerst nur die Kategorie und setzen einen Teil ihrer Punkte. Wer richtig antwortet, gewinnt den Einsatz, sonst wird er abgezogen.</p>
     <div id="finalPicker" class="team-picker"></div>
     <button class="btn ghost full" id="cancelFinal" type="button">Abbrechen</button>
   </div>
@@ -186,9 +175,8 @@
 <div id="phoneModal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="modal-card">
     <div class="section-title" style="margin-bottom:6px"><h3 style="margin:0">Steuerung aufs Handy</h3><button class="modal-close" id="closePhone" type="button" aria-label="Schliessen">×</button></div>
-    <p class="small">Scanne den Code mit deinem Handy. Danach steuerst du das Spiel vom Handy aus, und dieser Bildschirm kann die Beamer-Ansicht zeigen.</p>
     <div class="qr-box" id="phoneQr"></div>
-    <p class="small"><strong>Wichtig:</strong> Diesen Code nicht auf dem Beamer zeigen, er gibt volle Kontrolle über den Raum.</p>
+    <p class="small"><strong>Nicht auf dem Beamer zeigen.</strong></p>
     <div class="toolbar"><button class="btn primary" id="switchToScreen" type="button">Hier Beamer-Ansicht zeigen</button><button class="btn ghost" id="copyControlLink" type="button">Link kopieren</button></div>
   </div>
 </div>
@@ -196,9 +184,8 @@
 <div id="teamPhoneModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teamPhoneTitle">
   <div class="modal-card">
     <div class="section-title" style="margin-bottom:6px"><h3 id="teamPhoneTitle" style="margin:0">Weiteres Handy verbinden</h3><button class="modal-close" id="closeTeamPhone" type="button" aria-label="Schliessen">×</button></div>
-    <p class="small">Scannt den Code mit einem zweiten Handy. Es spielt dann im gleichen Team mit: Antworten, Buzzer und Joker gelten für euch alle.</p>
     <div class="qr-box" id="teamPhoneQr"></div>
-    <p class="small">Zeigt den Code nur eurem Team. Wer ihn scannt, kann für euch antworten.</p>
+    <p class="small"><strong>Nur eurem Team zeigen.</strong></p>
     <button class="btn ghost" id="copyTeamLink" type="button">Link kopieren</button>
   </div>
 </div>
@@ -206,8 +193,7 @@
 <div id="tableModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tableTitle">
   <div class="modal-card wide">
     <div class="section-title" style="margin-bottom:6px"><h3 id="tableTitle" style="margin:0">Fragen aus Tabelle einfügen</h3><button class="modal-close" id="closeTable" type="button" aria-label="Schliessen">×</button></div>
-    <p class="small">Markiere in Excel, Numbers oder Google Sheets die Zeilen, kopiere sie und füge sie hier ein. Spalten in dieser Reihenfolge oder mit Überschrift: Kategorie, Frage, Antwort, Punkte, Typ, Zeit, Optionen. Pflicht sind nur Kategorie und Frage.</p>
-    <p class="small">Für Multiple Choice die Optionen mit | trennen (z.B. Aare | Rhein | Rhone) und als Antwort den Buchstaben oder den Text angeben.</p>
+    <p class="small">Spalten: Kategorie, Frage, Antwort, Punkte, Typ, Zeit, Optionen (mit | getrennt)</p>
     <textarea id="tableInput" rows="8" spellcheck="false" placeholder="Geografie&#9;Wie heisst die Hauptstadt der Schweiz?&#9;Bern&#9;100" aria-label="Tabelle einfügen"></textarea>
     <div id="tablePreview" class="table-preview small" role="status"></div>
     <div class="segmented" role="group" aria-label="Hinzufügen oder ersetzen" style="margin-top:12px"><button type="button" data-tmode="add" aria-pressed="true">Zum Quiz hinzufügen</button><button type="button" data-tmode="replace" aria-pressed="false">Alle Fragen ersetzen</button></div>
@@ -219,8 +205,15 @@
 <div id="keysModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
   <div class="modal-card">
     <div class="section-title" style="margin-bottom:6px"><h3 id="keysTitle" style="margin:0">Tastenkürzel</h3><button class="modal-close" id="closeKeys" type="button" aria-label="Schliessen">×</button></div>
-    <p class="small">Funktionieren in der Host-Steuerung, solange kein Eingabefeld aktiv ist.</p>
     <div id="keysList" class="keys-list"></div>
+  </div>
+</div>
+
+<div id="dlgModal" class="modal dlg-modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="dlgText">
+  <div class="modal-card dlg-card">
+    <p id="dlgText" class="dlg-text"></p>
+    <input id="dlgInput" class="hidden" readonly aria-label="Link">
+    <div class="dlg-actions"><button class="btn ghost" id="dlgCancel" type="button">Abbrechen</button><button class="btn primary" id="dlgOk" type="button">OK</button></div>
   </div>
 </div>
 

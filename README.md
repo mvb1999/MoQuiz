@@ -46,9 +46,15 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 - **Hörfragen:** Im Editor lässt sich pro Frage eine Audiodatei hochladen (MP3, M4A, WAV, OGG, max. 15 MB). Sie läuft auf dem Beamer (ohne offenen Beamer in der Host-Steuerung) und startet automatisch. Der Host steuert sie mit «Abspielen», «Pause» und «Von vorne». Ein Buzzer stoppt die Musik. Die Handys erfahren nur, dass es eine Hörfrage ist.
 - **Siegerehrung:** Podest mit Konfetti auf Beamer und Handys. Danach zeigt «Rückblick zeigen» den Punkteverlauf und Auszeichnungen (meiste richtige Antworten, schnellster Buzzer, grösster Sprung, mutigster Joker).
 
+## Gestaltung
+
+- Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
+- Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Joker, doppelte Punkte, Finalrunde) bleibt als Hinweis sichtbar.
+- Kopfzeile: abgemeldet nur «Anmelden», angemeldet «Meine Quizzes» und «Abmelden».
+- Rückfragen (z.B. «Spiel beenden?») erscheinen in einem eigenen Fenster im MOQUIZ-Stil statt im Browser-Pop-up.
+
 ## Quiz verwalten
 
-- **Exportieren und importieren:** In «Meine Quiz» lässt sich jedes Quiz als `.json`-Datei sichern («Exportieren», «Alle Quiz als Datei sichern») und über «Datei importieren» wieder einlesen, auch in einem anderen Konto.
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
 - **Aus Tabelle einfügen:** Im Editor Zeilen aus Excel, Numbers oder Google Sheets kopieren und einfügen. Spalten: Kategorie, Frage, Antwort, Punkte, Typ, Zeit, Optionen (mit oder ohne Überschrift; Pflicht sind Kategorie und Frage). Multiple-Choice-Optionen mit `|` trennen oder in eigene Spalten schreiben, als Antwort den Buchstaben oder den Text angeben. «Vorlage herunterladen» liefert eine CSV-Datei für Excel.
 
@@ -83,7 +89,7 @@ Lösung zeigen, Rangliste, Überraschungsfelder, Finalrunde und Siegerehrung ver
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Joker, 50:50, Hörfrage, Finalrunde, Rückblick, Editor, Import, Tastenkürzel, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Joker, 50:50, Hörfrage, Finalrunde, Rückblick, Editor, Tabellen-Import, Tastenkürzel, Bestätigungsfenster, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

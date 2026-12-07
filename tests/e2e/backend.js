@@ -232,13 +232,23 @@ function createWorld() {
   };
 
   // Attach a whole browser context (so popups opened via window.open work too).
-  W.attachContext = async (context, { user = false, name = 'ctx' } = {}) => {
+  W.attachContext = async (context, { user = false, name = 'ctx', autoConfirm = true } = {}) => {
     const watch = (page) => {
       W.pages.push(page);
       page.on('pageerror', e => console.log(`[${name}] PAGEERROR`, e.message));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) console.log(`[${name}] console.error`, m.text()); });
     };
     context.on('page', watch);
+    // MOQUIZ-Bestätigungsfenster automatisch mit OK bestätigen; Texte landen in window.__dialogs
+    if (autoConfirm) await context.addInitScript(() => {
+      new MutationObserver(() => {
+        const m = document.getElementById('dlgModal'); if (!m) return;
+        if (m.classList.contains('hidden')) { delete m.dataset.auto; return; }
+        if (m.dataset.auto) return;
+        m.dataset.auto = '1'; (window.__dialogs ||= []).push(document.getElementById('dlgText').textContent);
+        setTimeout(() => document.getElementById('dlgOk').click(), 30);
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    });
     await context.exposeBinding('__mockRpc', async (src, n, a) => {
       const f = rpc[n]; if (!f) { console.log('MISSING RPC', n); return err('missing rpc ' + n); }
       try { return JSON.parse(JSON.stringify(f(a))); } catch (e) { console.log('RPC ERROR', n, e); return err(String(e)); }

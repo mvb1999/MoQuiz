@@ -1,5 +1,5 @@
 // Neue Funktionen: Einsatz-Joker, 50:50, Hörfragen, weiteres Handy, Rückblick,
-// Tastenkürzel, Export und Import, Fragen aus Tabelle, Kurzlink.
+// Tastenkürzel, Fragen aus Tabelle, Kurzlink.
 const fs = require('fs');
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
@@ -39,7 +39,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.evaluate(c => joinUrl(c), code) === BASE + '/' + code, 'falscher Link');
   });
   await step('Joker braucht zuerst Punkte', async () => {
-    expect((await p2.textContent('#playerBody')).includes('sobald ihr Punkte habt'), 'Hinweis fehlt');
+    expect((await p2.textContent('#playerBody')).includes('Joker ab dem ersten Punkt'), 'Hinweis fehlt');
   });
   await step('Erste Frage bringt Team 1 auf 100 Punkte', async () => {
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(900);
@@ -99,7 +99,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect((await host.textContent('button.qcell[aria-label="Musik 200 Punkte"]')).includes('Audio'), 'Board zeigt Audio nicht');
     await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1800);
     expect(await screen.evaluate(() => audioPlaying()), 'Audio läuft nicht auf dem Beamer');
-    expect((await p1.textContent('.player-badges')).includes('Hörfrage'), 'Spieler sieht Hörfrage nicht');
+    expect(!(await p1.isVisible('[data-timer]')), 'Handy zeigt einen Timer');
     expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host sieht Wiedergabe nicht');
     await shot(host, 'n04-host-audio', true);
     await host.click('.audio-bar >> text=Pause'); await sleep(600);
@@ -144,20 +144,9 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Zurück zur Siegerehrung'); await sleep(500);
     expect(await screen.isVisible('.podium'), 'nicht zurück zur Siegerehrung');
   });
-  let exported;
-  await step('Quiz als Datei exportieren', async () => {
+  await step('Quizübersicht ohne Export und Import', async () => {
     await host.click('#hostBuilderShortcut'); await sleep(700);
-    const [dl] = await Promise.all([host.waitForEvent('download'), host.click('.library-item:has-text("Freitagabend") >> text=Exportieren')]);
-    exported = await dl.path(); const doc = JSON.parse(fs.readFileSync(exported, 'utf8'));
-    expect(doc.format === 'moquiz' && doc.quizzes.length === 1, 'falsches Format');
-    expect(doc.quizzes[0].categories[1].questions[1].audio_url.includes('ton.wav'), 'Audio fehlt im Export');
-    expect(dl.suggestedFilename() === 'moquiz-freitagabend-quiz.json', 'Dateiname ' + dl.suggestedFilename());
-  });
-  await step('Datei wieder importieren', async () => {
-    await host.setInputFiles('#importFile', exported); await sleep(900);
-    const imp = Object.values(W.quizSets).find(q => q.title === 'Freitagabend Quiz (Import)');
-    expect(imp && imp.categories.length === 5 && imp.categories[0].questions.length === 5, 'Import unvollständig');
-    expect((await host.textContent('#quizLibrary')).includes('(Import)'), 'Bibliothek zeigt Import nicht');
+    expect(!(await host.isVisible('text=Exportieren')) && !(await host.isVisible('text=Datei importieren')), 'Export oder Import noch sichtbar');
   });
   await step('Fragen aus einer Tabelle einfügen', async () => {
     await host.click('#newQuiz'); await sleep(300);

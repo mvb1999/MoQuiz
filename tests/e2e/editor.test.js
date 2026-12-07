@@ -36,9 +36,10 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.inputValue('[data-opt="0:0:1"]') === 'Bern', 'Option B falsch');
     expect(await host.isChecked('[data-correct="0:0:1"]'), 'richtige Option nicht B');
     await host.fill('[data-q="0:0:prompt"]', 'Hauptstadt der Schweiz (Bundesstadt)?');
-    let warned = false; host.once('dialog', () => { warned = true; });
+    const before = (await host.evaluate(() => window.__dialogs || [])).length;
     await host.click('#editorCancel'); await sleep(300);
-    expect(warned, 'keine Warnung bei ungespeicherten Änderungen');
+    const dl = await host.evaluate(() => window.__dialogs || []);
+    expect(dl.length === before + 1 && dl.at(-1).includes('verwerfen'), 'keine Warnung bei ungespeicherten Änderungen');
   });
   await step('Prüfung: Multiple Choice braucht zwei Optionen', async () => {
     await host.click('#newQuiz'); await sleep(300);

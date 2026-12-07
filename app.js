@@ -203,7 +203,123 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+/* =========================================================
+   Aufzählfrage: In 45 Sekunden so viele Antworten wie möglich nennen
+   Die letzte Zeile der Frage lautet «Aufzählen: so viele wie möglich». Die Lösung ist
+   entweder eine fertige Liste (z.B. «@ortschaften-ch») oder eine eigene Liste mit einer
+   Antwort pro Zeile; Varianten derselben Antwort stehen mit / getrennt auf einer Zeile.
+   Gewertet wird pro Team die Zahl der erkannten Antworten, Schreibfehler werden toleriert.
+   ========================================================= */
+const LIST_HINT = 'Aufzählen: so viele wie möglich';
+const LIST_BUILTIN = { '@ortschaften-ch': { label: 'Ortschaften der Schweiz', src: '/vendor/ortschaften-ch.js', global: 'MOQUIZ_ORTE' } };
+function parseList(prompt) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').trimEnd().split('\n');
+  return lines.length > 1 && lines.at(-1).trim() === LIST_HINT ? { text: lines.slice(0, -1).join('\n').trim() } : null;
+}
+const composeList = text => String(text || '').trim() + '\n\n' + LIST_HINT;
+/* Vereinheitlichen: Gross/Klein, Akzente, ä/ae, ß/ss, St./Sankt/Saint, Satzzeichen */
+const listKey = s => String(s ?? '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u').replace(/\b(sankt|saint|sainte|ste)\b/g, 'st').replace(/[^a-z0-9]/g, '');
+/* Erlaubte Tippfehler: bis 4 Zeichen keiner, bis 8 Zeichen einer, sonst zwei */
+const listTolerance = len => len <= 4 ? 0 : len <= 8 ? 1 : 2;
+function editDistance(a, b, max) {   /* Damerau-Levenshtein (Vertauschung zählt als ein Fehler) */
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let pp = null, prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let rowMin = i;
+    for (let k = 1; k <= b.length; k++) {
+      let v = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1));
+      if (pp && i > 1 && k > 1 && a[i - 1] === b[k - 2] && a[i - 2] === b[k - 1]) v = Math.min(v, pp[k - 2] + 1);
+      cur.push(v); if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    pp = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+function buildListIndex(text) {
+  const items = [], exact = new Map(), byLen = new Map(), byName = new Map();
+  for (const line of String(text || '').split('\n')) {
+    const parts = line.split('/').map(s => s.trim()).filter(Boolean); if (!parts.length) continue;
+    // Gleichnamige Einträge (z.B. Biel VS und Biel/Bienne) zählen als eine Antwort
+    let i = byName.get(listKey(parts[0]));
+    if (i === undefined) { i = items.length; items.push(parts[0]); byName.set(listKey(parts[0]), i); }
+    for (const k of new Set(parts.map(listKey).filter(Boolean))) {
+      if (!exact.has(k)) exact.set(k, i);
+      if (!byLen.has(k.length)) byLen.set(k.length, []); byLen.get(k.length).push([k, i]);
+    }
+  }
+  return { items, exact, byLen };
+}
+function matchListEntry(idx, raw) {
+  const k = listKey(raw); if (!k) return null;
+  if (idx.exact.has(k)) return { i: idx.exact.get(k), d: 0 };
+  const max = listTolerance(k.length); if (!max) return null;
+  let best = null;
+  for (let len = k.length - max; len <= k.length + max; len++) for (const [key, i] of idx.byLen.get(len) || []) {
+    const lim = Math.min(max, listTolerance(key.length)); if (!lim) continue;
+    const d = editDistance(k, key, lim);
+    if (d <= lim && (!best || d < best.d)) best = { i, d };
+  }
+  return best;
+}
+const listEntries = text => String(text ?? '').split('\n').map(s => s.trim()).filter(Boolean);
+/* Auswertung eines Teams: ok = erkannt, fix = mit Tippfehler erkannt, dup = doppelt, no = unbekannt */
+function evalListAnswer(idx, text, over = {}) {
+  const seen = new Set(), items = [];
+  listEntries(text).forEach((t, n) => {
+    const m = matchListEntry(idx, t), o = over[n];
+    let it = !m ? { t, s: 'no' } : { t, s: m.d ? 'fix' : 'ok', m: idx.items[m.i], i: m.i };
+    if (o === 'no' && it.s !== 'no') it = { t, s: 'no', o: 1 };
+    else if (o === 'ok' && it.s === 'no') it = { t, s: 'ok', m: t, i: 'x' + listKey(t), o: 1 };
+    if (it.s !== 'no' && seen.has(it.i)) it = { t, s: 'dup', m: it.m };
+    if (it.s === 'ok' || it.s === 'fix') seen.add(it.i);
+    delete it.i; items.push(it);
+  });
+  return { n: seen.size, items };
+}
+const listIndexCache = new Map();
+async function listIndexFor(correct) {
+  const key = String(correct || '').trim(); if (listIndexCache.has(key)) return listIndexCache.get(key);
+  let text = key;
+  const b = LIST_BUILTIN[key];
+  if (b) { if (!window[b.global]) await loadScriptOnce(b.src); text = window[b.global] || ''; }
+  const idx = buildListIndex(text); listIndexCache.set(key, idx); return idx;
+}
+const listSourceLabel = correct => LIST_BUILTIN[String(correct || '').trim()]?.label || null;
+/* Host: Ergebnisse berechnen und an Beamer und Handys verteilen (ui.list) */
+let listBusy = false;
+async function updateListResults() {
+  if (current.mode !== 'host' || listBusy) return;
+  const q = activeQuestion; if (!q || !parseList(q.prompt) || !hostQuestionDetails) return;
+  listBusy = true;
+  try {
+    const idx = await listIndexFor(hostQuestionDetails.correct_answer);
+    if (activeQuestion?.id !== q.id) return;
+    const over = ui.list?.qid === q.id ? ui.list.over || {} : {}, res = {};
+    for (const s of hostSubmissions) if (s.submitted_at) res[s.team_id] = evalListAnswer(idx, answerOnly(s.answer_text), over[s.team_id]);
+    const next = { qid: q.id, res, over };
+    if (JSON.stringify(next) !== JSON.stringify(ui.list)) setUi({ list: next });
+  } catch (e) { toast(errText(e)); }
+  finally { listBusy = false; }
+}
+/* Host korrigiert einen Eintrag: erkannt ↔ nicht erkannt */
+function toggleListItem(teamId, n) {
+  const q = activeQuestion; if (!q || ui.list?.qid !== q.id) return;
+  const it = ui.list.res[teamId]?.items[n]; if (!it || it.s === 'dup') return;
+  const over = structuredClone(ui.list.over || {}); over[teamId] = over[teamId] || {};
+  if (it.o) delete over[teamId][n]; else over[teamId][n] = it.s === 'no' ? 'ok' : 'no';
+  setUi({ list: { ...ui.list, over } }); updateListResults();
+}
+function listChips(r, { teamId = null } = {}) {
+  if (!r) return '';
+  return `<div class="lchips">${r.items.map((it, n) => {
+    const title = it.s === 'fix' ? `erkannt als ${it.m}` : it.s === 'dup' ? 'doppelt' : it.s === 'no' ? 'nicht erkannt' : '';
+    const label = it.s === 'fix' ? `${safe(it.m)}<small>${safe(it.t)}</small>` : safe(it.t);
+    return teamId && it.s !== 'dup' ? `<button type="button" class="lchip ${it.s}" title="${title}, antippen zum Ändern" onclick="toggleListItem('${teamId}',${n})">${label}</button>` : `<span class="lchip ${it.s}" title="${title}">${label}</span>`;
+  }).join('')}</div>`;
+}
 /* Schätzfrage: Die letzte Zeile der Frage nennt das Format der Angabe, z.B. "Angabe in kg"
    oder "Angabe als Zahl". Die Lösung ist eine Zahl; gewertet wird, wer am nächsten liegt. */
 function parseEstimate(prompt) {
@@ -303,6 +419,15 @@ function suggestionsFor(q, correct, rows) {
     for (const x of scored) {
       const win = single ? x.p >= COLOR_PASS : x.p === best && x.p > 0;
       out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug' : 'Am nächsten') + ' (' + fmtPct(x.p) + ')' } : { kind: 'wrong', label: fmtPct(x.p) };
+    }
+    return out;
+  }
+  if (parseList(q.prompt)) {
+    const L = ui.list?.qid === q.id ? ui.list.res : null; if (!L) return out;
+    const ns = answered.map(r => [r, L[r.team.id]?.n ?? 0]), max = Math.max(0, ...ns.map(x => x[1]));
+    for (const [r, n] of ns) {
+      const lbl = `${n} erkannt`;
+      out[r.team.id] = qType(q) !== 'all' ? { kind: 'info', label: lbl } : n === max && n > 0 ? { kind: 'nearest', label: 'Am meisten, ' + lbl } : { kind: 'wrong', label: lbl };
     }
     return out;
   }
@@ -937,7 +1062,7 @@ async function refreshState() {
       ]);
       hostQuestionDetails = d?.[0] || null; hostSubmissions = s || [];
     } else { hostQuestionDetails = null; hostSubmissions = []; }
-    if (current.mode === 'host') setTimeout(maybeAutoColor, 0);
+    if (current.mode === 'host') { setTimeout(maybeAutoColor, 0); if (activeQuestion && parseList(activeQuestion.prompt)) updateListResults().then(maybeAutoColor); }
 
     if (current.mode === 'player') {
       if (roomState.active_question_id) { const d = await rpc('get_my_submission', teamArgs()); mySubmission = d?.[0] || null; }
@@ -976,7 +1101,7 @@ function syncQuizTitle() {
   if (t && t !== ui.quizTitle) { ui = { ...ui, quizTitle: t, rev: ui.rev + 1 }; storageSet(uiKey(), JSON.stringify(ui)); broadcastUi(); }
 }
 function onRoundChange(was, rk) {
-  draftAnswer = ''; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
+  draftAnswer = ''; listDraft = []; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
   if (current.mode === 'player') { lastGrade = null; $('feedback').classList.add('hidden'); }
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
   if (!rk || isNew) stopAudio();
@@ -1129,7 +1254,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1164,11 +1289,13 @@ function renderHostQuestion() {
   else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet mit dem Abspielen';
 
   /* Antworten als kompakte Kacheln: Team, Antwort, Vorschlag, Wertung */
+  const lq = parseList(q.prompt);
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
     const shown = submitted && visible;
-    const ans = shown ? `<div class="submission-answer">${ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
+    const ans = shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
       <div class="grade">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig ${signed(pts)}">Richtig ${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="0 Punkte">0</button>
@@ -1189,13 +1316,13 @@ function renderHostQuestion() {
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0 && submittedCount) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
-  const mcAuto = (mc || ct || tp || (parseEstimate(q.prompt) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
+  const mcAuto = (mc || ct || tp || ((parseEstimate(q.prompt) || parseList(q.prompt)) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
   if (timerActive) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
-  tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? 'Lösung verbergen' : 'Lösung allen zeigen'}</button>`);
+  tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
 
   setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''}">
@@ -1207,7 +1334,7 @@ function renderHostQuestion() {
     ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
     ${subsHtml ? `<div class="submission-list">${subsHtml}</div>` : ''}
     <div class="question-controls">
-      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${safe(answerWithUnit(q, correct) || 'Keine Lösung hinterlegt.')}</span>`}</div>
+      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : safe(answerWithUnit(q, correct) || 'Keine Lösung hinterlegt.')}</span>`}</div>
       <div class="toolbar">${tools.join('')}</div>
     </div>
   </div>`);
@@ -1338,7 +1465,7 @@ function screenRanking() {
   return `<div class="scr-rank"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
 function screenQuestion() {
-  const q = activeQuestion, mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
+  const q = activeQuestion, mc = parseMC(q.prompt), lq = parseList(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const solShown = ui.solution?.qid === q.id;
   const correctL = solShown && mc ? mcLetter(ui.solution.text) : null;
@@ -1355,7 +1482,12 @@ function screenQuestion() {
   let shown = rows.filter(r => r.sub?.submitted_at);
   const dist = r => { const n = parseNumber(answerOnly(r.sub.answer_text)); return n == null ? Infinity : Math.abs(n - target); };
   if (target != null) shown = [...shown].sort((a, b) => dist(a) - dist(b));
-  const answers = showAnswers ? shown.map(({ team, sub }) => {
+  const L = lq && ui.list?.qid === q.id ? ui.list.res : null;
+  if (L) shown = [...shown].sort((a, b) => (L[b.team.id]?.n ?? -1) - (L[a.team.id]?.n ?? -1));
+  const answers = showAnswers && lq ? shown.map(({ team, sub }) => {
+    const g = gradeOf(team.id, sub), r = L?.[team.id], cls = g > 0 ? 'good' : g !== undefined ? 'bad' : '';
+    return `<div class="scr-ans scr-list ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✕'}</span>` : ''}${teamBadge(team)}<div class="a">${r ? r.n : '…'}<small> ${r && r.n === 1 ? 'Antwort' : 'Antworten'}</small></div>${r && solShown ? listChips(r) : ''}</div>`;
+  }).join('') : showAnswers ? shown.map(({ team, sub }) => {
     const g = gradeOf(team.id, sub);
     const cls = g > 0 ? 'good' : g < 0 || (g === 0 && localGrades[activeRoundKey]?.[team.id] === 0) ? 'bad' : '';
     const w = isFinalActive() ? parseWager(sub.answer_text).wager : null;
@@ -1366,6 +1498,7 @@ function screenQuestion() {
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
+    ${lq ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
@@ -1373,7 +1506,7 @@ function screenQuestion() {
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
     ${answers ? `<div class="scr-answers">${answers}</div>` : ''}
-    ${solShown ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
+    ${solShown && !lq ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
     </div>
   </div>`;
 }
@@ -1464,7 +1597,8 @@ function renderPlayer() {
   else if (!roomState.quiz_set_id) html = playerLobby();
   else html = playerBoardWait();
   const body = $('playerBody'); body.className = 'player-card ' + cls;
-  if (setHtml('playerBody', html)) bindPlayerBody();
+  const focusId = document.activeElement?.id;
+  if (setHtml('playerBody', html)) { bindPlayerBody(); if (focusId === 'listInput') $('listInput')?.focus(); }
 }
 function miniBoard() {
   return `<div class="mini-board">${sortedTeams().map(t => `<div class="wager-row ${t.id === current.teamId ? 'me' : ''}"><span><b>${rankOf(t.id)}.</b> ${teamBadge(t)}</span><span class="score">${t.score}</span></div>`).join('')}</div>`;
@@ -1499,7 +1633,7 @@ function playerWager() {
     ${myWager != null ? `<div class="submitted">Einsatz gesetzt: ${myWager} Punkte</div>` : ''}`;
 }
 function playerQuestion() {
-  const q = activeQuestion, mc = parseMC(q.prompt), est = parseEstimate(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
+  const q = activeQuestion, mc = parseMC(q.prompt), est = parseEstimate(q.prompt), lq = parseList(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
   const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q), tp = isTempo(q), tOpen = tp && tempoOpen(q);
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
@@ -1511,8 +1645,8 @@ function playerQuestion() {
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
       ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
       : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
-    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
-  const solution = solShown && !ct ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
+    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
+  const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
   const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
   const result = est ? '' : grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
   const me = getTeam(current.teamId);
@@ -1528,6 +1662,10 @@ function playerQuestion() {
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
   if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${solution}`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
+  if (mySubmission && lq) {
+    const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null, n = listEntries(answerOnly(mySubmission.answer_text)).length;
+    return body + `<div class="submitted"><strong>${r && solShown ? `${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt` : `${plural(n, 'Eintrag', 'Einträge')} abgegeben`}</strong>${r && solShown ? listChips(r) : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>` + result;
+  }
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
@@ -1536,6 +1674,7 @@ function playerQuestion() {
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (mc) body += mcGrid(mc, { buttons: true });
+  else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen">+</button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn ghost full" style="margin-top:12px">Fertig, abgeben</button></div>`;
   else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + result + solution;
@@ -1672,6 +1811,7 @@ function bindPlayerBody() {
     ans.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitCurrentAnswer(false); } };
   }
   const submit = $('submitAnswer'); if (submit) submit.onclick = () => submitCurrentAnswer(false);
+  if ($('listInput')) bindListInput();
   if (ans && parseEstimate(activeQuestion?.prompt)) {   /* Schätzfrage: nur Zahlen abgeben */
     const send = () => { if (parseNumber(draftAnswer) == null) { toast('Bitte eine Zahl eingeben'); ans.focus(); return; } submitCurrentAnswer(false); };
     submit.onclick = send; ans.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
@@ -1786,12 +1926,14 @@ async function maybeAutoColor() {
   const color = colorTaskOf(q) && qType(q) !== 'buzzer' && isHexColor(correct);
   const estimate = parseEstimate(q.prompt) && qType(q) === 'all' && isNumericSolution(correct);
   const tempo = isTempo(q) && qType(q) !== 'buzzer' && !!tempoTarget(correct) && tempoOpen(q);
-  if (!color && !estimate && !tempo) return;
+  const list = parseList(q.prompt) && qType(q) === 'all' && ui.list?.qid === q.id;
+  if (!color && !estimate && !tempo && !list) return;
   const rows = rowsForQuestion(q); if (!rows.length) return;
   const all = rows.every(r => r.sub?.submitted_at);
   const late = zeroSince && Date.now() - zeroSince > 6000;
   if (!all && !roomState.question_revealed && !late) return;
   autoColorKey = activeRoundKey;
+  if (list && rows.some(r => r.sub?.submitted_at && !ui.list.res[r.team.id])) { autoColorKey = null; return; }   // Auswertung noch nicht fertig
   if (q.question_type === 'all' && !roomState.question_revealed) await hostCall('host_reveal_answers');
   if (rows.some(r => r.sub?.submitted_at)) await applySuggestions(true); else await refreshState();
   if (activeQuestion?.id === q.id && ui.solution?.qid !== q.id) toggleSolution();
@@ -1843,6 +1985,7 @@ async function manualAward(teamId, delta) {
 function toggleSolution() {
   const q = activeQuestion; if (!q) return;
   if (ui.solution?.qid === q.id) setUi({ solution: null });
+  else if (parseList(q.prompt)) setUi({ solution: { qid: q.id, text: '', list: true } });
   else setUi({ solution: { qid: q.id, text: answerWithUnit(q, hostQuestionDetails?.correct_answer || '') || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
@@ -1988,6 +2131,32 @@ async function buzzNow() {
   try { await rpc('buzz', teamArgs()); } catch (e) { showError(e); }
   await refreshState();
 }
+/* Handy: Aufzählfrage, jede Eingabe mit Enter zur Liste hinzufügen */
+let listDraft = [];
+const listStoreKey = () => 'moquizList:' + activeRoundKey;
+function syncListDraft() {
+  const pending = $('listInput')?.value.trim() || '';
+  draftAnswer = [...listDraft, ...(pending ? [pending] : [])].join('\n').slice(0, 1000);
+  storageSet(listStoreKey(), JSON.stringify(listDraft));
+}
+function renderListChips() {
+  const box = $('listChips'); if (!box) return;
+  box.innerHTML = listDraft.map((t, n) => `<span class="lchip">${safe(t)}<button type="button" data-ldel="${n}" aria-label="${safe(t)} entfernen">×</button></span>`).reverse().join('');
+  $('listCount').textContent = listDraft.length ? plural(listDraft.length, 'Eintrag', 'Einträge') : '';
+  box.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { listDraft.splice(+b.dataset.ldel, 1); syncListDraft(); renderListChips(); $('listInput')?.focus(); });
+}
+function bindListInput() {
+  if (!listDraft.length) { try { listDraft = JSON.parse(storageGet(listStoreKey()) || '[]'); } catch { listDraft = []; } }
+  const inp = $('listInput');
+  $('listForm').onsubmit = e => {
+    e.preventDefault(); const t = inp.value.trim(); if (!t) return;
+    if (listDraft.some(x => listKey(x) === listKey(t))) { inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); toast('Schon eingetragen'); inp.select(); return; }
+    if ([...listDraft, t].join('\n').length > 1000) { toast('Die Liste ist voll'); return; }
+    listDraft.push(t); inp.value = ''; syncListDraft(); renderListChips(); inp.focus();
+  };
+  inp.oninput = syncListDraft;
+  renderListChips(); syncListDraft();
+}
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;
   autoSubmitBusy = true;
@@ -2020,7 +2189,7 @@ async function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', unit: '', color_task: null, colorPick: null, colorTol: 18 }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', unit: '', listSource: 'ch', listText: '', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, question_type: 'all', questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), question_type: 'all', questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
@@ -2034,6 +2203,9 @@ function fromStoredQuestion(q) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
     let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
     Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
+  } else if (parseList(q.prompt)) {
+    const custom = !LIST_BUILTIN[String(q.correct_answer || '').trim()];
+    Object.assign(base, { format: 'list', prompt: parseList(q.prompt).text, listSource: custom ? 'custom' : 'ch', listText: custom ? q.correct_answer : '', correct_answer: '' });
   } else if (parseEstimate(q.prompt)) {
     const est = parseEstimate(q.prompt); Object.assign(base, { format: 'estimate', prompt: est.text, unit: est.unit });
   } else if (q.audio_url) base.format = 'audio';
@@ -2087,7 +2259,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -2109,7 +2281,7 @@ function moveQuestion(ci, from, to) {
   movedKey = ci + ':' + to; markDirty(); renderCategoryEditors();
 }
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -2131,6 +2303,10 @@ function questionEditorHtml(q, ci, qi) {
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
+    : q.format === 'list' ? `<label>Gültige Antworten</label>
+      <div class="segmented" role="group" aria-label="Gültige Antworten">${[['ch', 'Ortschaften der Schweiz'], ['custom', 'Eigene Liste']].map(([v, l]) => `<button type="button" data-list-src="${key}:${v}" aria-pressed="${q.listSource === v}">${l}</button>`).join('')}</div>
+      ${q.listSource === 'custom' ? `<textarea data-q="${key}:listText" rows="6" placeholder="Eine Antwort pro Zeile, Varianten mit / trennen, z.B.&#10;Genf / Genève&#10;Basel / Bâle">${safe(q.listText || '')}</textarea><p class="est-note" data-list-note="${key}">${plural(listEntries(q.listText).length, 'Antwort', 'Antworten')}</p>` : `<p class="est-note">Rund 3900 Ortschaften der Post, auch Dörfer wie Wengen. Deutsche und französische Namen wie Genf oder Bâle zählen auch.</p>`}
+      <p class="est-note">Die Teams tippen in 45 Sekunden so viele Antworten wie möglich. Tippfehler werden toleriert, Doppelte zählen einmal. Bei «Alle antworten» gewinnt, wer am meisten nennt.</p>`
     : q.format === 'estimate' ? `<div class="est-fields"><div><label for="ea-${key}">Lösung (Zahl)</label><input id="ea-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" inputmode="decimal" placeholder="z.B. 6000"></div><div><label for="eu-${key}">Angabe in</label><input id="eu-${key}" data-q="${key}:unit" value="${safe(q.unit || '')}" placeholder="z.B. kg, mm, Liter"></div></div><p class="est-note" data-est-note="${key}">Die Teams sehen: «${safe(estimateHint({ unit: (q.unit || '').trim() }))}»</p>`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
   const n = builderState.categories[ci].questions.length;
@@ -2178,6 +2354,7 @@ function renderCategoryEditors() {
       const [ci, qi, f] = e.target.dataset.q.split(':'); let v = e.target.value;
       if (f === 'points') v = Number(v) || 0;
       const q = builderState.categories[+ci].questions[+qi]; q[f] = v; markDirty();
+      if (f === 'listText') { const n = root.querySelector(`[data-list-note="${ci}:${qi}"]`); if (n) n.textContent = plural(listEntries(v).length, 'Antwort', 'Antworten'); }
       if (f === 'unit') { const n = root.querySelector(`[data-est-note="${ci}:${qi}"]`); if (n) n.textContent = `Die Teams sehen: «${estimateHint({ unit: String(v).trim() })}»`; }
       const sum = e.target.closest('details')?.querySelector('summary'); if (sum) { const mv = sum.querySelector('.q-move'); sum.innerHTML = questionSummary(q); if (mv) sum.prepend(mv); }
     };
@@ -2185,6 +2362,10 @@ function renderCategoryEditors() {
   });
   root.querySelectorAll('[data-opt]').forEach(el => el.oninput = e => { const [ci, qi, oi] = e.target.dataset.opt.split(':').map(Number); builderState.categories[ci].questions[qi].options[oi] = e.target.value; markDirty(); });
   root.querySelectorAll('[data-correct]').forEach(el => el.onchange = e => { const [ci, qi, oi] = e.target.dataset.correct.split(':').map(Number); builderState.categories[ci].questions[qi].correctLetter = MC_LETTERS[oi]; markDirty(); });
+  root.querySelectorAll('[data-list-src]').forEach(b => b.onclick = () => {
+    const [ci, qi, v] = b.dataset.listSrc.split(':'); const q = builderState.categories[+ci].questions[+qi];
+    if (q.listSource === v) return; q.listSource = v; markDirty(); renderCategoryEditors();
+  });
   root.querySelectorAll('[data-move]').forEach(b => b.onclick = e => {
     e.preventDefault(); e.stopPropagation();
     const [ci, qi, d] = b.dataset.move.split(':').map(Number); moveQuestion(ci, qi, qi + d);
@@ -2416,6 +2597,16 @@ function cleanBoard() {
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
+      if (q.format === 'list') {
+        if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
+        prompt = composeList(prompt);
+        if (q.listSource === 'custom') {
+          const lines = listEntries(q.listText);
+          if (lines.length < 2) errors.push(where + ': Die eigene Liste braucht mindestens zwei Antworten.');
+          correct = lines.join('\n');
+          if (correct.length > 20000) errors.push(where + ': Die Liste ist zu lang (höchstens 20 000 Zeichen).');
+        } else correct = '@ortschaften-ch';
+      }
       if (q.format === 'estimate') {
         if (!isNumericSolution(correct)) errors.push(where + ': Die Lösung einer Schätzfrage muss eine Zahl sein.');
         if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
@@ -2492,7 +2683,7 @@ function exposeGlobals() {
   Object.assign(window, {
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
-    openRebound, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
+    openRebound, toggleListItem, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
     editQuiz, duplicateQuiz, deleteQuiz, removeCategory, addQuestion, removeQuestion, removeQuestionAudio,
     showRecap, hideRecap, hostAudio, screenAudioPlay, advanceTempo,
   });

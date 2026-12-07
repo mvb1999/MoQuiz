@@ -363,4 +363,12 @@ call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_erro
 call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
 check(call('anon', "select rebound from public.rooms where id = %s", (rid,))[0][0] is False, 'Nachbuzzern endet mit der Frage')
 
+# ---------- Version 8: lange Listen für Aufzählfragen ----------
+liste = '\n'.join(f'Ort {i} / Lieu {i}' for i in range(900))
+call('authenticated', "select public.save_quiz_set(%s, '', 'Liste', %s::jsonb)", (qidR, json.dumps([{"title": "Aufzählen", "questions": [
+  {"prompt": "Nenne Orte.\n\nAufzählen: so viele wie möglich", "correct_answer": liste, "points": 100, "question_type": "all"}]}])), uid=U1)
+with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
+    got = c.execute("select q.correct_answer from private.quiz_questions q join private.quiz_categories k on k.id = q.category_id where k.quiz_set_id = %s", (qidR,)).fetchone()[0]
+check(got == liste and len(liste) > 10000, f'lange Liste vollständig gespeichert ({len(got)} Zeichen)')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

@@ -721,3 +721,30 @@ button.mc-opt:disabled{cursor:default;color:var(--ink)}
 @keyframes moved{from{background:var(--yellow-soft)}to{background:transparent}}
 @media(prefers-reduced-motion:reduce){.question-editor.is-moved>summary{animation:none}}
 @media(max-width:560px){.est-fields{grid-template-columns:1fr}}
+
+/* ---------- Aufzählfrage ---------- */
+.list-add{display:flex;gap:8px}
+.list-add input{flex:1;min-width:0;font-size:20px;font-weight:600;padding:12px 14px}
+.list-add .btn{flex:none;width:56px;font-size:26px;padding:0}
+.list-count{margin:10px 2px 6px;font-size:14px;font-weight:700;color:var(--muted);min-height:1em}
+.lchips{display:flex;flex-wrap:wrap;gap:6px}
+.lchip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1.5px solid var(--ink);border-radius:999px;background:#fff;font-size:15px;font-weight:600;line-height:1.2}
+.lchip button{appearance:none;border:0;background:none;padding:0 0 0 2px;font-size:18px;line-height:1;color:var(--muted);cursor:pointer}
+.lchip small{font-weight:500;font-size:.78em;color:var(--muted);text-decoration:line-through}
+.lchip.ok{background:var(--green-soft);border-color:var(--green2)}
+.lchip.fix{background:var(--yellow-soft);border-color:#c9a400}
+.lchip.no{background:#f0ece4;border-color:#cfc7ba;color:var(--muted);text-decoration:line-through}
+.lchip.dup{background:transparent;border-style:dashed;border-color:#cfc7ba;color:var(--muted)}
+button.lchip{cursor:pointer;font-family:inherit;color:inherit}
+button.lchip.no{color:var(--muted)}
+button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
+.submission-answer .lchips{flex:1;min-width:0}
+.scr-list{flex-basis:clamp(260px,24vw,420px)!important}
+.scr-list .a{font-size:clamp(34px,3.4vw,64px);line-height:1}
+.scr-list .a small{font-size:.36em;font-weight:600;letter-spacing:0}
+.scr-list .lchips{margin-top:6px;gap:4px}
+.scr-list .lchip{font-size:clamp(11px,.85vw,15px);padding:3px 8px}
+.submitted .lchips{margin-top:10px;justify-content:center}
+.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media(prefers-reduced-motion:reduce){.shake{animation:none}}

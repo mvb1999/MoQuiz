@@ -95,6 +95,28 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await shot(host, 'ed-schaetzen', true);
     await host.click('#editorCancel'); await sleep(300);
   });
+  await step('Aufzählfrage: Ortschaften und eigene Liste', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Aufzählen');
+    await host.fill('[data-q="0:0:prompt"]', 'Nenne Ortschaften der Schweiz.');
+    await host.click('[data-format="0:0:list"]'); await sleep(200);
+    expect(await host.getAttribute('[data-list-src="0:0:ch"]', 'aria-pressed') === 'true', 'Ortschaften nicht vorgewählt');
+    await host.click('.question-editor[data-open="0:1"] summary .q-prev'); await sleep(200);
+    await host.fill('[data-q="0:1:prompt"]', 'Nenne Kantone.');
+    await host.click('[data-format="0:1:list"]'); await sleep(200);
+    await host.click('[data-list-src="0:1:custom"]'); await sleep(200);
+    await host.fill('[data-q="0:1:listText"]', 'Zürich\n\nGenf / Genève\nTessin / Ticino\n');
+    expect((await host.textContent('[data-list-note="0:1"]')).includes('3 Antworten'), 'Zähler der Liste');
+    await host.click('#saveQuiz'); await sleep(700);
+    const qs = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions;
+    expect(qs[0].prompt === 'Nenne Ortschaften der Schweiz.\n\nAufzählen: so viele wie möglich' && qs[0].correct_answer === '@ortschaften-ch', 'Ortschaften: ' + JSON.stringify(qs[0]));
+    expect(qs[1].correct_answer === 'Zürich\nGenf / Genève\nTessin / Ticino', 'eigene Liste: ' + JSON.stringify(qs[1].correct_answer));
+    await host.click('.library-item:has-text("Aufzählen") >> text=Bearbeiten'); await sleep(500);
+    await host.click('.question-editor[data-open="0:1"] summary .q-prev'); await sleep(200);
+    expect(await host.getAttribute('[data-list-src="0:1:custom"]', 'aria-pressed') === 'true' && (await host.inputValue('[data-q="0:1:listText"]')).includes('Tessin / Ticino'), 'eigene Liste nicht wieder geladen');
+    await shot(host, 'ed-aufzaehlen', true);
+    await host.click('#editorCancel'); await sleep(300);
+  });
   await step('Fragen verschieben: die Punkte bleiben am Platz', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Verschieben');

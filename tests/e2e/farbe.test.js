@@ -18,11 +18,11 @@ const { BASE, sleep, runner, expect } = require('./lib');
   const p2Ctx = await browser.newContext({ ...phone, hasTouch: true }); await W.attachContext(p2Ctx, { name: 'p2' });
   const p1 = await p1Ctx.newPage(), p2 = await p2Ctx.newPage();
 
-  // Tippt im senkrechten Regler auf die Stelle t (0 oben, 1 unten)
+  // Tippt im waagrechten Regler auf die Stelle t (0 links, 1 rechts)
   async function setTrack(page, k, t) {
     await page.locator('#colorGame').evaluate(el => el.scrollIntoView({ block: 'center' })); await sleep(100);
     const b = await page.locator(`[data-cg="${k}"]`).boundingBox();
-    await page.touchscreen.tap(b.x + b.width / 2, b.y + 15 + t * (b.height - 30));
+    await page.touchscreen.tap(b.x + 15 + t * (b.width - 30), b.y + b.height / 2);
     await sleep(80);
   }
   const layerColor = page => page.$eval('#colorGame .tint-layer', el => getComputedStyle(el).backgroundColor);
@@ -44,6 +44,10 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await step('Farbfrage startet: Handys sehen nur das graue Logo', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 300 Punkte"]'); await sleep(1100);
     expect(await p1.isVisible('#colorGame'), 'kein Farbregler');
+    const logo = await p1.locator('#colorGame .tint').boundingBox(), card = await p1.locator('#playerBody').boundingBox();
+    expect(logo.width > card.width * 0.8, `Logo zu schmal: ${Math.round(logo.width)} von ${Math.round(card.width)} px`);
+    const sub = await p1.locator('#colorSubmit').boundingBox();
+    expect(sub.y + sub.height <= 664 + 120, 'Abgabeknopf weit ausserhalb des Bildschirms');
     const srcs = await p1.$$eval('#playerBody img', els => els.map(e => e.getAttribute('src')));
     expect(srcs.length === 1 && srcs[0].endsWith('grau.png'), 'Handy lädt andere Bilder: ' + srcs);
     expect(await screen.isVisible('.scr-tint img[src$="grau.png"]'), 'Beamer zeigt graues Logo nicht');
@@ -52,17 +56,17 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Regler färben das Logo live ein', async () => {
     // Ziel #D7263D entspricht etwa Farbton 352°, Sättigung 82 %, Helligkeit 84 %
-    await setTrack(p1, 'h', 352.2 / 360); await setTrack(p1, 's', 1 - 0.823); await setTrack(p1, 'v', 1 - 0.843);
+    await setTrack(p1, 'h', 352.2 / 360); await setTrack(p1, 's', 0.823); await setTrack(p1, 'v', 0.843);
     const c = await layerColor(p1);
     const [r, g, b] = c.match(/\d+/g).map(Number);
     expect(Math.abs(r - 215) < 8 && Math.abs(g - 38) < 8 && Math.abs(b - 61) < 8, 'Farbe ' + c);
     expect(await p1.getAttribute('[data-cg="h"]', 'aria-valuenow') === '352', 'Farbton ' + await p1.getAttribute('[data-cg="h"]', 'aria-valuenow'));
-    await setTrack(p2, 'h', 0.62); await setTrack(p2, 's', 0.25); await setTrack(p2, 'v', 0.3);
+    await setTrack(p2, 'h', 0.62); await setTrack(p2, 's', 0.75); await setTrack(p2, 'v', 0.7);
     await shot(p1, 'f02-handy-eingefaerbt', true);
   });
   await step('Tastatur bedient die Regler', async () => {
     const before = await p2.getAttribute('[data-cg="v"]', 'aria-valuenow');
-    await p2.focus('[data-cg="v"]'); await p2.keyboard.press('ArrowUp');
+    await p2.focus('[data-cg="v"]'); await p2.keyboard.press('ArrowRight');
     expect(+(await p2.getAttribute('[data-cg="v"]', 'aria-valuenow')) === +before + 1, 'Pfeiltaste wirkt nicht');
   });
   await step('Teams geben ihre Farbe ab', async () => {
@@ -94,6 +98,16 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(/^(9\d|100)[.,]\d %$/.test(pct.trim()), 'Prozent auf dem Handy: ' + pct);
     expect(await p1.isVisible('.pcv-compare img[src$="logo.png"]'), 'Handy zeigt Original nicht');
     await shot(screen, 'f04-beamer-loesung'); await shot(host, 'f04-host', true); await sleep(1800); await shot(p1, 'f04-handy-loesung', true);
+    await host.click('text=Zurück zum Board'); await sleep(700);
+  });
+
+  await step('Breites Logo nutzt die ganze Breite ohne leeren Raum', async () => {
+    await host.click('button.qcell[aria-label="Film & Serien 400 Punkte"]'); await sleep(1100);
+    const logo = await p1.locator('#colorGame .tint').boundingBox(), stage = await p1.locator('#colorGame .cg-stage').boundingBox();
+    expect(logo.width > stage.width * 0.9, `Logo ${Math.round(logo.width)} von ${Math.round(stage.width)} px breit`);
+    expect(Math.abs(logo.width / logo.height - 5) < 0.2, 'Seitenverhältnis ' + (logo.width / logo.height).toFixed(2));
+    expect(stage.height < logo.height + 40, `Fläche ${Math.round(stage.height)} px hoch für ${Math.round(logo.height)} px Logo`);
+    await setTrack(p1, 'h', 0.72); await shot(p1, 'f06-handy-breit', true);
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
 

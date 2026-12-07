@@ -31,11 +31,15 @@ function png(w, h, pixel) {
 }
 // Erfundenes Test-Logo: roter Kreis (gesuchte Farbe #D7263D) und dunkler Balken
 const LOGO_RED = [215, 38, 61];
+const inWideBars = (x, y) => y >= 30 && y <= 70 && [40, 130, 220, 310, 400].some(x0 => x >= x0 && x <= x0 + 60);
 const inCircle = (x, y) => (x - 70) ** 2 + (y - 80) ** 2 <= 52 ** 2, inBar = (x, y) => x >= 140 && x <= 220 && y >= 55 && y <= 105;
 const testImages = {
   'logo.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [...LOGO_RED, 255] : inBar(x, y) ? [34, 34, 34, 255] : [0, 0, 0, 0]),
   'grau.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [168, 168, 168, 255] : inBar(x, y) ? [34, 34, 34, 255] : [0, 0, 0, 0]),
   'maske.png': () => png(240, 160, (x, y) => inCircle(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]),
+  // Breites Test-Logo (5:1): violette Fläche mit weissen Balken
+  'breit-grau.png': () => png(500, 100, (x, y) => inWideBars(x, y) ? [255, 255, 255, 255] : [168, 168, 168, 255]),
+  'breit-maske.png': () => png(500, 100, (x, y) => inWideBars(x, y) ? [0, 0, 0, 0] : [255, 255, 255, 255]),
 };
 
 function startServer(port = PORT) {
@@ -86,6 +90,7 @@ function createWorld() {
   set('c4q5', { prompt: 'In welchem Jahr wurde die Eidgenossenschaft gegründet?', correct_answer: '1291' });
   set('c1q2', { prompt: 'Wie heisst dieser Ton?', correct_answer: 'A', audio_url: `http://localhost:${PORT}/__test/ton.wav` });
   const T = `http://localhost:${PORT}/__test/`;
+  set('c2q4', { prompt: 'Und bei diesem Logo?', correct_answer: '#6E4FB5', image_url: T + 'breit-grau.png', color_task: { grey_url: T + 'breit-grau.png', mask_url: T + 'breit-maske.png', pick: [0.02, 0.5], tol: 18 } });
   set('c2q3', { prompt: 'Welche Farbe fehlt im Logo?', correct_answer: '#D7263D', image_url: T + 'logo.png', color_task: { grey_url: T + 'grau.png', mask_url: T + 'maske.png', pick: [0.29, 0.5], tol: 18 } });
   W.quizSets.quiz1 = qs;
   const allQ = () => Object.values(W.quizSets).flatMap(s => s.categories.flatMap(c => c.questions.map(q => ({ ...q, category_title: c.title }))));

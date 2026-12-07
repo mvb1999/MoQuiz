@@ -540,18 +540,21 @@ kbd{display:inline-block;min-width:30px;text-align:center;border:1.5px solid var
 .color-sol{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px}
 .color-sol img{max-height:80px;max-width:160px;border-radius:6px;background:#fff}
 
-/* Handy: Farbregler */
-.cg-help{margin:6px 0 0;text-align:center}
-.cg{display:grid;grid-template-columns:repeat(3,44px) minmax(0,1fr);height:clamp(300px,calc(100svh - 300px),520px);margin-top:10px;border:1.5px solid var(--ink);border-radius:18px;overflow:hidden;background:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
+/* Handy: Farbregler (Logo oben über die ganze Breite, drei waagrechte Regler darunter) */
+.cg{display:flex;flex-direction:column;margin-top:8px;border:1.5px solid var(--ink);border-radius:18px;overflow:hidden;background:#fff;user-select:none;-webkit-user-select:none}
+.cg-stage{padding:14px 10px}
+/* Das Logo nimmt die ganze Breite; die Höhe folgt dem Seitenverhältnis, begrenzt durch den Bildschirm */
+.cg-logo{height:auto}
+.cg-logo img{height:auto;max-height:clamp(170px,calc(100svh - 520px),380px)}
+.cg-tracks{display:grid;grid-template-rows:repeat(3,46px)}
 .cg-track{position:relative;touch-action:none;cursor:pointer;outline:none}
 .cg-track:focus-visible{box-shadow:inset 0 0 0 3px var(--ink)}
-.cg-h{background:linear-gradient(to bottom,#f00 0%,#ff0 16.67%,#0f0 33.33%,#0ff 50%,#00f 66.67%,#f0f 83.33%,#f00 100%)}
-.cg-thumb{position:absolute;left:50%;top:calc(var(--t,0) * (100% - 30px));width:30px;height:30px;margin-left:-15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.4);pointer-events:none}
-.cg-stage{position:relative;padding:16px 12px 86px;min-width:0;min-height:0}
-.cg-submit{position:absolute;right:12px;bottom:12px;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:1.5px solid var(--ink);background:#fff;color:var(--ink);box-shadow:var(--press);cursor:pointer}
-.cg-submit svg{width:28px;height:28px}
-.cg-submit:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
-.cg-submit:disabled{opacity:.5}
+.cg-h{background:linear-gradient(to right,#f00 0%,#ff0 16.67%,#0f0 33.33%,#0ff 50%,#00f 66.67%,#f0f 83.33%,#f00 100%)}
+.cg-thumb{position:absolute;top:50%;left:calc(var(--t,0) * (100% - 30px));width:30px;height:30px;margin-top:-15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.4);pointer-events:none}
+.cg-help{margin:8px 0 10px;text-align:center;color:var(--muted)}
+.timer-block.compact{display:flex;align-items:center;gap:12px;margin:2px auto 4px}
+.timer-block.compact .timer{font-size:26px;min-width:68px}
+.timer-block.compact .tbar{flex:1;height:12px}
 .pcv{display:flex;justify-content:center;margin:10px 0 14px}
 .pcv .tint{height:34vh}
 .pcv-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}

@@ -1343,7 +1343,7 @@ function playerQuestion() {
   if (q.question_type === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${armedNote}${solution}`;
   if (q.question_type === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${armedNote}${timerBlock()}${solution}`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
-  body += timerBlock();
+  body += timerBlock(colorGame ? 'compact' : '');
   if (mySubmission) {
     const mine = answerOnly(mySubmission.answer_text);
     body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, hidden }) : '';
@@ -1371,10 +1371,12 @@ const CG_THUMB = 30;
 const draftHex = () => colorDraft ? rgbToHex(hsvToRgb(colorDraft.h, colorDraft.s, colorDraft.v)) : null;
 function colorGameHtml(ct) {
   const track = (k, label, max) => `<div class="cg-track cg-${k}" data-cg="${k}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}"><span class="cg-thumb"></span></div>`;
-  return `<p class="small cg-help">Färbt das Logo mit den drei Reglern ein: Farbton, Sättigung, Helligkeit. Dann auf ✓ tippen.</p>
-    <div class="cg" id="colorGame">${track('h', 'Farbton', 360)}${track('s', 'Sättigung', 100)}${track('v', 'Helligkeit', 100)}
-      <div class="cg-stage">${tintHtml(ct, null, 'cg-logo')}<button class="cg-submit" id="colorSubmit" type="button" aria-label="Farbe abgeben"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
-    </div>`;
+  return `<div class="cg" id="colorGame">
+      <div class="cg-stage">${tintHtml(ct, null, 'cg-logo')}</div>
+      <div class="cg-tracks">${track('h', 'Farbton', 360)}${track('s', 'Sättigung', 100)}${track('v', 'Helligkeit', 100)}</div>
+    </div>
+    <p class="small cg-help">Regler von oben: Farbton, Sättigung, Helligkeit</p>
+    <button class="btn primary big full" id="colorSubmit" type="button">Farbe abgeben</button>`;
 }
 function bindColorGame() {
   const game = $('colorGame'), q = activeQuestion; if (!game || !q) return;
@@ -1384,21 +1386,21 @@ function bindColorGame() {
   }
   const st = colorDraft, layer = game.querySelector('.tint-layer');
   const tracks = { h: game.querySelector('[data-cg="h"]'), s: game.querySelector('[data-cg="s"]'), v: game.querySelector('[data-cg="v"]') };
-  const pos = { h: () => st.h / 360, s: () => 1 - st.s, v: () => 1 - st.v };
+  const pos = { h: () => st.h / 360, s: () => st.s, v: () => st.v };
   const paint = () => {
     if (layer) layer.style.background = draftHex();
-    tracks.s.style.background = `linear-gradient(to bottom, ${rgbToHex(hsvToRgb(st.h, 1, st.v))}, ${rgbToHex(hsvToRgb(st.h, 0, st.v))})`;
-    tracks.v.style.background = `linear-gradient(to bottom, ${rgbToHex(hsvToRgb(st.h, st.s, 1))}, #000)`;
+    tracks.s.style.background = `linear-gradient(to right, ${rgbToHex(hsvToRgb(st.h, 0, st.v))}, ${rgbToHex(hsvToRgb(st.h, 1, st.v))})`;
+    tracks.v.style.background = `linear-gradient(to right, #000, ${rgbToHex(hsvToRgb(st.h, st.s, 1))})`;
     for (const k of ['h', 's', 'v']) { tracks[k].style.setProperty('--t', pos[k]()); tracks[k].setAttribute('aria-valuenow', k === 'h' ? Math.round(st.h) : Math.round(st[k] * 100)); }
   };
-  const setT = (k, t) => { t = clamp01(t); if (k === 'h') st.h = Math.min(359.9, t * 360); else st[k] = 1 - t; st.touched = true; paint(); };
+  const setT = (k, t) => { t = clamp01(t); if (k === 'h') st.h = Math.min(359.9, t * 360); else st[k] = t; st.touched = true; paint(); };
   for (const [k, tr] of Object.entries(tracks)) {
-    const fromY = y => { const r = tr.getBoundingClientRect(); return (y - r.top - CG_THUMB / 2) / Math.max(1, r.height - CG_THUMB); };
-    tr.onpointerdown = e => { e.preventDefault(); tr.focus({ preventScroll: true }); try { tr.setPointerCapture(e.pointerId); } catch { } setT(k, fromY(e.clientY)); tr.onpointermove = ev => setT(k, fromY(ev.clientY)); };
+    const fromX = x => { const r = tr.getBoundingClientRect(); return (x - r.left - CG_THUMB / 2) / Math.max(1, r.width - CG_THUMB); };
+    tr.onpointerdown = e => { e.preventDefault(); tr.focus({ preventScroll: true }); try { tr.setPointerCapture(e.pointerId); } catch { } setT(k, fromX(e.clientX)); tr.onpointermove = ev => setT(k, fromX(ev.clientX)); };
     tr.onpointerup = tr.onpointercancel = tr.onlostpointercapture = () => { tr.onpointermove = null; };
     tr.onkeydown = e => {
       const step = e.shiftKey ? 0.1 : 0.01, t = pos[k]();
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') setT(k, t + step); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') setT(k, t - step); else return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') setT(k, t + step); else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') setT(k, t - step); else return;
       e.preventDefault();
     };
   }

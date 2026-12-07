@@ -601,7 +601,7 @@ let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
 let myWager = null, wagerDraft = null, lastGrade = null;
-let roundTotal = 0, lastRem = null, prevWinner = undefined, prevTeamIds = null, lastScreenAlive = 0;
+let roundTotal = 0, lastRem = null, prevWinner = undefined, prevFirst = undefined, prevTeamIds = null, lastScreenAlive = 0;
 let selectedEmoji = TEAM_EMOJIS[Math.random() * TEAM_EMOJIS.length | 0];
 let pgChannel = null, uiChannel = null, liveGen = 0, liveOk = true, reconnectTimer = null;
 let audioEl = null, audioSrc = null, audioBlocked = false, remoteAudioPlaying = false; // Audiofragen
@@ -1112,9 +1112,17 @@ function onRoundChange(was, rk) {
   }
 }
 function detectEffects(prevRoom) {
-  const winner = roomState?.buzzer_winner_team_id || null;
-  if (prevWinner !== undefined && winner && winner !== prevWinner) {
+  const winner = roomState?.buzzer_winner_team_id || null, first = roomState?.buzz_first_at || null;
+  /* Fairer Buzzer: Beim ersten Buzz ertönt der Ton sofort, die Musik stoppt, und Host und Beamer
+     lassen nach dem Zeitfenster entscheiden, wer die kürzeste Reaktionszeit hatte */
+  if (prevFirst !== undefined && first && first !== prevFirst && !winner) {
     playFx('buzz');
+    if (soundOwner() && audioPlaying()) audioEl.pause();
+    if (hostLike()) scheduleSettle(BUZZ_WINDOW_MS);
+  }
+  prevFirst = first;
+  if (prevWinner !== undefined && winner && winner !== prevWinner) {
+    if (!first) playFx('buzz');
     if (soundOwner() && audioPlaying()) audioEl.pause();                             // Buzzer stoppt die Musik
     if (current.mode === 'host' && isTempo(activeQuestion)) advanceTempo();          // und gibt bei der Tempofrage das Tippen frei
     if (current.mode === 'player' && winner === current.teamId) vibrate([80, 40, 80]);
@@ -1280,9 +1288,9 @@ function renderHostQuestion() {
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
   const submittedCount = rows.filter(r => r.sub?.submitted_at).length;
   let status = '';
-  if (isRebound()) status = winner ? '' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte' : 'Buzzer gesperrt';
+  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz! Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte' : 'Buzzer gesperrt';
   else if (q.question_type === 'all') status = `${submittedCount} von ${teamsState.length} haben geantwortet`;
-  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
+  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz! Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
   else if (q.question_type === 'team') status = `Frage an ${safe(teamLabel(getTeam(roomState.active_team_id)))}`;
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
@@ -1470,9 +1478,9 @@ function screenQuestion() {
   const solShown = ui.solution?.qid === q.id;
   const correctL = solShown && mc ? mcLetter(ui.solution.text) : null;
   let status = '';
-  if (isRebound()) status = winner ? '' : roomState.buzzer_open ? `Nachbuzzern! Wer weiss es?` : 'Buzzer gesperrt';
+  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz!' : roomState.buzzer_open ? `Nachbuzzern! Wer weiss es?` : 'Buzzer gesperrt';
   else if (q.question_type === 'all') { const n = rows.filter(r => r.sub?.submitted_at).length; status = `${n} / ${teamsState.length} Antworten`; }
-  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
+  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz!' : roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
   else if (q.question_type === 'team') status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
@@ -1656,6 +1664,7 @@ function playerQuestion() {
   }
   if (qType(q) === 'buzzer' && !winner) {
     if (q.has_buzzed) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div><button class="buzzer" disabled>BUZZ</button>`;
+    else if (myBuzzKey === activeRoundKey) body += `<div class="status-big ok">Gebuzzert!</div><div class="waiting">Wer am schnellsten war, steht gleich fest.</div><button class="buzzer is-pressed" disabled>BUZZ</button>`;
     else body += `<div class="status-big ${roomState.buzzer_open ? 'ok' : 'muted'}">${roomState.buzzer_open ? 'Buzzer offen!' : 'Buzzer gesperrt'}</div><button id="buzzButton" class="buzzer" ${roomState.buzzer_open ? '' : 'disabled'}>BUZZ</button>`;
     return body + solution;
   }
@@ -1804,7 +1813,7 @@ function tempoDraftAnswer() {
 function bindPlayerBody() {
   bindColorGame();
   bindTempoGame();
-  const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; }
+  const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; if (!buzz.disabled) noteBuzzShown(); }
   const ans = $('playerAnswer');
   if (ans) {
     ans.value = draftAnswer; ans.oninput = e => { draftAnswer = e.target.value; };
@@ -2125,10 +2134,25 @@ async function joinRoom(e) {
   } catch (err) { setMsg('joinError', errText(err)); }
   finally { $('joinRoom').disabled = false; }
 }
+/* Fairer Buzzer: Das Handy misst die Reaktionszeit ab dem Moment, in dem der Buzzer hier aufleuchtet.
+   So zählt nicht, wie schnell das Handy die Frage bekommt oder wie schnell das WLAN ist. */
+const BUZZ_WINDOW_MS = 600;     // wie private.buzz_window() in der Datenbank
+let buzzSeen = null, myBuzzKey = null, settleTimer = 0;
+function noteBuzzShown() {
+  const key = activeRoundKey; if (!key || buzzSeen?.key === key) return;
+  buzzSeen = { key, t: performance.now() };
+  requestAnimationFrame(() => { if (buzzSeen?.key === key) buzzSeen.t = performance.now(); });   // sobald er wirklich sichtbar ist
+}
 async function buzzNow() {
   const b = $('buzzButton'); if (!b || b.disabled) return;
+  const t = performance.now(), key = activeRoundKey;
+  const reaction = buzzSeen?.key === key ? Math.max(0, Math.round(t - buzzSeen.t)) : 5000;
   b.disabled = true; b.classList.add('is-pressed'); vibrate(60);
-  try { await rpc('buzz', teamArgs()); } catch (e) { showError(e); }
+  myBuzzKey = key;
+  try {
+    const res = await rpc('buzz', teamArgs({ p_reaction_ms: reaction }));
+    if (res && res.settle_in_ms != null) scheduleSettle(res.settle_in_ms);
+  } catch (e) { myBuzzKey = null; showError(e); }
   await refreshState();
 }
 /* Handy: Aufzählfrage, jede Eingabe mit Enter zur Liste hinzufügen */
@@ -2156,6 +2180,19 @@ function bindListInput() {
   };
   inp.oninput = syncListDraft;
   renderListChips(); syncListDraft();
+}
+/* Nach dem Zeitfenster entscheidet der Server; wer zuerst fragt (Handy, Host oder Beamer), löst es aus */
+function scheduleSettle(ms = 0, tries = 0) {
+  const key = activeRoundKey;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(async () => {
+    if (!current.code || activeRoundKey !== key) return;
+    try {
+      const r = await rpc('settle_buzzer', { p_code: current.code });
+      if (r && r.wait_ms > 0 && tries < 8) { scheduleSettle(r.wait_ms, tries + 1); return; }
+    } catch { if (tries < 8) { scheduleSettle(400, tries + 1); return; } }
+    refreshState();
+  }, Math.max(0, ms) + 40);
 }
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;

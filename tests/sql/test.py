@@ -363,6 +363,58 @@ call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_erro
 call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
 check(call('anon', "select rebound from public.rooms where id = %s", (rid,))[0][0] is False, 'Nachbuzzern endet mit der Frage')
 
+# ---------- Version 9: fairer Buzzer (Reaktionszeit, Entscheidung nach 0,6 Sekunden) ----------
+import time
+d4 = call('anon', "select * from public.join_room(%s, 'Delta')", (code,))[0]; TD4 = d4[2]
+e5 = call('anon', "select * from public.join_room(%s, 'Echo')", (code,))[0]; TE5 = e5[2]
+call('anon', "select private.buzz_window()", expect_error='permission denied')
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_buzz))
+rb = call('anon', "select buzzer_opened_at is not null, buzz_first_at is null from public.rooms where id = %s", (rid,))[0]
+check(rb == (True, True), 'Buzzer geöffnet: Öffnungszeit gesetzt, noch kein Buzz')
+time.sleep(1.0)   # Reaktionszeiten müssen zur Zeit seit dem Öffnen passen
+s1 = call('anon', "select public.buzz(%s, %s, 900)", (code, TOK1))[0][0]
+check(0 < s1['settle_in_ms'] <= 600, 'erster Buzz: Entscheidung in höchstens 0,6 s ' + str(s1))
+call('anon', "select public.buzz(%s, %s, 300)", (code, TOK2))
+call('anon', "select public.buzz(%s, %s, 200)", (code, TOK1), expect_error='schon gebuzzert')
+w0 = call('anon', "select public.settle_buzzer(%s)", (code,))[0][0]
+check(w0.get('wait_ms', 0) > 0 and call('anon', "select buzzer_winner_team_id is null from public.rooms where id = %s", (rid,))[0][0], 'vor Ablauf des Zeitfensters keine Entscheidung')
+time.sleep(0.7)
+call('anon', "select public.settle_buzzer(%s)", (code,))
+r8 = call('anon', "select buzzer_winner_team_id::text, buzzer_open, question_ends_at is not null from public.rooms where id = %s", (rid,))[0]
+check(r8 == (str(T2), False, True), 'kürzere Reaktionszeit gewinnt, obwohl später angekommen ' + str(r8))
+call('anon', "select public.buzz(%s, %s, 100)", (code, TG3), expect_error='gesperrt')
+check(call('anon', "select public.player_get_active_question(%s, %s)", (code, TOK2))[0][0]['has_buzzed'] is True, 'Gewinner hat gebuzzert')
+check(call('anon', "select public.player_get_active_question(%s, %s)", (code, TOK1))[0][0]['has_buzzed'] is False, 'unterlegenes Team darf in der nächsten Runde wieder')
+opened = call('anon', "select buzzer_opened_at from public.rooms where id = %s", (rid,))[0][0]
+call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
+rr8 = call('anon', "select buzzer_opened_at > %s, buzz_first_at is null from public.rooms where id = %s", (opened, rid))[0]
+check(rr8 == (True, True), 'neu buzzern: Messung beginnt neu')
+call('anon', "select public.buzz(%s, %s, 20)", (code, TOK1))
+time.sleep(0.7)
+call('anon', "select public.buzz(%s, %s, 50)", (code, TG3), expect_error='Zu spät')
+call('anon', "select public.settle_buzzer(%s)", (code,))
+check(call('anon', "select buzzer_winner_team_id::text from public.rooms where id = %s", (rid,))[0][0] == str(T1), 'nach dem Zeitfenster zählt kein Buzz mehr')
+call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
+time.sleep(2.0)
+call('anon', "select public.buzz(%s, %s, 480)", (code, TD4))
+time.sleep(0.3)
+call('anon', "select public.buzz(%s, %s, 100)", (code, TG3))
+time.sleep(0.5)
+call('anon', "select public.settle_buzzer(%s)", (code,))
+check(call('anon', "select buzzer_winner_team_id::text from public.rooms where id = %s", (rid,))[0][0] == str(d4[1]), 'unplausibel kurze Reaktionszeit wird begrenzt')
+check(call('anon', "select public.settle_buzzer(%s)", (code,))[0][0] == {'done': True}, 'nochmals entscheiden ändert nichts')
+call('anon', "select public.settle_buzzer('ZZZZ')", expect_error='nicht gefunden')
+call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
+time.sleep(1.0)
+call('anon', "select public.buzz(%s, %s, 50)", (code, TE5))
+old = call('anon', "select public.buzz(%s, %s)", (code, TG3))[0][0]
+check('settle_in_ms' in old and call('anon', "select buzzer_winner_team_id from public.rooms where id = %s", (rid,))[0][0] is None,
+      'ältere Seite gewinnt während einer laufenden Entscheidung nicht sofort ' + str(old))
+time.sleep(0.7)
+call('anon', "select public.settle_buzzer(%s)", (code,))
+check(call('anon', "select buzzer_winner_team_id::text from public.rooms where id = %s", (rid,))[0][0] == str(e5[1]), 'ältere Seite zählt mit der Zeit seit dem Öffnen')
+call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
+
 # ---------- Version 8: lange Listen für Aufzählfragen ----------
 liste = '\n'.join(f'Ort {i} / Lieu {i}' for i in range(900))
 call('authenticated', "select public.save_quiz_set(%s, '', 'Liste', %s::jsonb)", (qidR, json.dumps([{"title": "Aufzählen", "questions": [

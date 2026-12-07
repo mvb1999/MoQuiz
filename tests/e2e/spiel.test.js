@@ -79,7 +79,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Buzzer-Frage', async () => {
     await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(900);
-    await p2.click('#buzzButton'); await sleep(900);
+    await p2.click('#buzzButton'); await sleep(1500);
     expect((await p1.textContent('#playerBody')).includes('war zuerst'), 'Team 1 sieht Gewinner nicht');
     await p2.fill('#playerAnswer', 'Leonard Cohen'); await p2.click('#submitAnswer'); await sleep(800);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);

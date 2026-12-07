@@ -30,6 +30,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Spielelemente
 
 - **Wer antwortet:** Alle antworten, Ein Team oder Buzzer. Das wird im Editor pro Kategorie festgelegt und beim Speichern bei jeder Frage der Kategorie hinterlegt. Das Board zeigt die Art im Kategorienkopf («Für alle», «Für ein Team», «Buzzer»).
+- **Fairer Buzzer:** Jedes Handy misst die Reaktionszeit ab dem Moment, in dem der Buzzer auf diesem Handy aufleuchtet, und schickt sie mit dem Buzz. Nach dem ersten Buzz sammelt der Server 0,6 Sekunden lang weitere Buzzes, dann gewinnt die kürzeste Reaktionszeit. So spielt es keine Rolle, ob ein Handy die Frage später erhält oder ein schwächeres WLAN hat. Unplausible Werte werden begrenzt (mindestens 0,1 s, höchstens die gemessene Zeit seit dem Öffnen und nicht mehr als 1,5 s darunter). Bei Gleichstand zählt die Ankunft. Das Handy zeigt sofort «Gebuzzert!», Host und Beamer zeigen «Buzz!», bis das schnellste Team feststeht.
 - **Nachbuzzern:** Antwortet bei «Ein Team» das ausgewählte Team falsch (oder gar nicht), erscheint «Für andere Teams freigeben». Dann buzzern die übrigen Teams, jedes einmal. Richtig gibt die Hälfte der Punkte, falsch kostet die Hälfte. Mit «Falsch und neu buzzern» kommt das nächste Team dran. 
 - **Multiple Choice:** wird als lesbarer Text in der Frage gespeichert, ohne eigene Datenbankspalte:
   ```
@@ -99,7 +100,7 @@ Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über e
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen verschieben, Farbfrage, Tempofrage, Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen verschieben, Farbfrage, Tempofrage, Buzzer, fairer Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

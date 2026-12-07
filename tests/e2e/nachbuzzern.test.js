@@ -53,7 +53,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await shot(p2, 'nb01-handy-buzzer', true); await shot(screen, 'nb01-beamer');
   });
   await step('Falsch beim Nachbuzzern kostet die Hälfte, dann darf das nächste Team', async () => {
-    await p2.click('#buzzButton'); await sleep(900);
+    await p2.click('#buzzButton'); await sleep(1500);
     expect(await p2.isVisible('#playerAnswer'), 'Gewinner kann nicht antworten');
     expect((await body(p3)).includes('war zuerst'), 'drittes Team sieht den Gewinner nicht');
     await p2.fill('#playerAnswer', 'Santa Fe'); await p2.click('#submitAnswer'); await sleep(900);
@@ -63,7 +63,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(await p3.isEnabled('#buzzButton'), 'Team 3 kann nicht buzzern');
   });
   await step('Richtig beim Nachbuzzern gibt die Hälfte', async () => {
-    await p3.click('#buzzButton'); await sleep(900);
+    await p3.click('#buzzButton'); await sleep(1500);
     await p3.fill('#playerAnswer', 'Albuquerque'); await p3.click('#submitAnswer'); await sleep(900);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
     expect(team('Füchse').score === 50, 'Team 3: ' + team('Füchse').score);
@@ -84,7 +84,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(!(await host.isVisible('text=/Für andere Teams freigeben/')), 'Knopf bei «Alle antworten»');
     await host.click('text=Zurück zum Board'); await sleep(600);
     await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(900);
-    await p1.click('#buzzButton'); await sleep(800);
+    await p1.click('#buzzButton'); await sleep(1500);
     await p1.fill('#playerAnswer', 'falsch'); await p1.click('#submitAnswer'); await sleep(800);
     expect(!(await host.isVisible('text=/Für andere Teams freigeben/')), 'Knopf bei Buzzer-Fragen');
     expect(!(await p2.textContent('#playerBody')).includes('Nachbuzzern'), 'Handy zeigt Nachbuzzern bei Buzzer-Frage');

@@ -316,4 +316,45 @@ with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True)
 check(left == 0, f'Antworten, Teambilder und Zugänge sind mitgelöscht ({left} übrig)')
 call('anon', "select * from public.submit_answer(%s, %s, 'x')", (code3, T4[2]), expect_error='nicht mehr in diesem Raum')
 
+# ---------- Version 7: Nachbuzzern ----------
+call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
+g3 = call('anon', "select * from public.join_room(%s, 'Gamma')", (code,))[0]; TG3 = g3[2]
+qidR = call('authenticated', "select quiz_set_id from public.create_quiz_set('Nachbuzzern')", uid=U1)[0][0]
+call('authenticated', "select public.save_quiz_set(%s, '', 'Nachbuzzern', %s::jsonb)", (qidR, json.dumps([{"title": "Mix", "questions": [
+  {"prompt": "Alle", "correct_answer": "x", "points": 100, "question_type": "all"},
+  {"prompt": "Team", "correct_answer": "Rhein", "points": 300, "question_type": "team"}]}])), uid=U1)
+call('anon', "select public.host_select_quiz(%s, %s, %s)", (code, sec, qidR))
+q_all, q_team = [q['id'] for q in call('anon', "select public.host_get_board(%s, %s)", (code, sec))[0][0]['categories'][0]['questions']]
+call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='keine Frage')
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_all))
+call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='nur bei Fragen an ein Team')
+call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
+with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True) as c:
+    c.execute("update public.teams set score = 500 where room_id = %s", (rid,))
+call('anon', "select public.player_arm_joker(%s, %s, 100)", (code, TOK1))
+call('anon', "select public.host_start_question(%s, %s, %s, %s)", (code, sec, q_team, T2))
+call('anon', "select public.buzz(%s, %s)", (code, TOK1), expect_error='keine Buzzer-Frage')
+call('anon', "select public.submit_answer(%s, %s, 'falsch')", (code, TOK2))
+call('anon', "select public.host_grade_submission(%s, %s, %s, -300)", (code, sec, T2))
+call('anon', "select public.host_open_rebound(%s, %s)", (code, sec))
+rr = call('anon', "select phase, rebound, buzzer_open, buzzer_winner_team_id is null, question_ends_at is null, active_team_id = %s from public.rooms where id = %s", (T2, rid))[0]
+check(rr == ('buzzer', True, True, True, True, True), 'Nachbuzzern: Buzzer offen, ausgewähltes Team bleibt vermerkt ' + str(rr))
+call('anon', "select public.buzz(%s, %s)", (code, TOK2), expect_error='schon an der Reihe')
+call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TOK1), expect_error='zuerst gebuzzert')
+call('anon', "select public.buzz(%s, %s)", (code, TOK1))
+call('anon', "select public.submit_answer(%s, %s, 'auch falsch')", (code, TOK1))
+check(call('anon', "select joker_state from public.teams where id = %s", (T1,))[0][0] == 'armed', 'Joker wird beim Nachbuzzern nicht verbraucht')
+check(call('anon', "select question_ends_at <= now() from public.rooms where id = %s", (rid,))[0][0], 'Zeit endet nach der Antwort beim Nachbuzzern')
+call('anon', "select public.host_grade_submission(%s, %s, %s, -150)", (code, sec, T1))
+call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
+call('anon', "select public.buzz(%s, %s)", (code, TOK1), expect_error='schon gebuzzert')
+call('anon', "select public.buzz(%s, %s)", (code, TG3))
+call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TG3))
+call('anon', "select public.host_grade_submission(%s, %s, %s, 150)", (code, sec, g3[1]))
+sc = dict(call('anon', "select name, score from public.teams where room_id = %s", (rid,)))
+check(sc['Gamma'] == 650 and sc['🦊 Die Quizzards'] == 350 and sc['🐼 Team Fondue'] == 200, 'Punkte beim Nachbuzzern ' + str(sc))
+call('anon', "select public.host_open_rebound(%s, %s)", (code, sec), expect_error='schon nachbuzzern')
+call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
+check(call('anon', "select rebound from public.rooms where id = %s", (rid,))[0][0] is False, 'Nachbuzzern endet mit der Frage')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

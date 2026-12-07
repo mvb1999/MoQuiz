@@ -30,6 +30,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Spielelemente
 
 - **Wer antwortet:** Alle antworten, Ein Team oder Buzzer. Das wird im Editor pro Kategorie festgelegt und beim Speichern bei jeder Frage der Kategorie hinterlegt. Das Board zeigt die Art im Kategorienkopf.
+- **Nachbuzzern:** Antwortet bei «Ein Team» das ausgewählte Team falsch (oder gar nicht), erscheint «Für andere Teams freigeben». Dann buzzern die übrigen Teams, jedes einmal. Richtig gibt die Hälfte der Punkte, falsch kostet die Hälfte. Mit «Falsch und neu buzzern» kommt das nächste Team dran. Ein Einsatz-Joker wird dabei nicht verbraucht.
 - **Mehrere richtige Antworten:** in der Lösung mit `/` trennen, z.B. `Biel / Bienne`.
 - **Schätzfragen:** Ist die Lösung eine Zahl, schlägt MOQUIZ die Antwort vor, die am nächsten liegt.
 - **Überraschungsfelder:** Pro Spiel werden zufällig Felder mit doppelten Punkten verteilt (Anzahl unter dem Board einstellbar). Nur der Host sieht die Markierung.
@@ -87,7 +88,7 @@ Lösung zeigen, Rangliste, Überraschungsfelder, Finalrunde und Siegerehrung ver
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Schätzfrage, Farbfrage, Buzzer, Joker, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Schätzfrage, Farbfrage, Buzzer, Joker, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

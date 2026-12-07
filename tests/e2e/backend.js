@@ -117,7 +117,7 @@ function createWorld() {
     claim_legacy_quiz_set: () => ok(false),
     create_room: () => {
       const id = uid('room'); const code = ['K7QF', 'ZX42', 'MOQZ'][codeN++] || uid('').slice(0, 4).toUpperCase();
-      W.rooms[id] = { id, code, host_secret: uid('sec'), phase: 'lobby', quiz_set_id: null, active_question_id: null, active_team_id: null, question_ends_at: null, question_paused: false, paused_remaining_seconds: null, question_revealed: false, buzzer_open: false, buzzer_round: 0, buzzer_winner_team_id: null };
+      W.rooms[id] = { id, code, host_secret: uid('sec'), phase: 'lobby', quiz_set_id: null, active_question_id: null, active_team_id: null, question_ends_at: null, question_paused: false, paused_remaining_seconds: null, question_revealed: false, buzzer_open: false, buzzer_round: 0, buzzer_winner_team_id: null, rebound: false };
       W.used[id] = new Set();
       return ok([{ room_id: id, code, host_secret: W.rooms[id].host_secret }]);
     },
@@ -133,7 +133,7 @@ function createWorld() {
     host_get_used_questions: (a) => { const r = hostRoom(a); if (!r) return err('Kein Zugriff'); return ok([...W.used[r.id]].map(question_id => ({ question_id }))); },
     host_start_question: (a) => {
       const r = hostRoom(a); if (!r) return err('Kein Zugriff'); const q = allQ().find(x => x.id === a.p_question_id);
-      Object.assign(r, { active_question_id: q.id, active_team_id: a.p_team_id || null, question_revealed: false, question_paused: false, paused_remaining_seconds: null, buzzer_winner_team_id: null });
+      Object.assign(r, { active_question_id: q.id, active_team_id: a.p_team_id || null, rebound: false, question_revealed: false, question_paused: false, paused_remaining_seconds: null, buzzer_winner_team_id: null });
       if (q.question_type === 'buzzer') Object.assign(r, { phase: 'buzzer', buzzer_open: true, buzzer_round: 1, question_ends_at: null });
       else Object.assign(r, { phase: 'question', buzzer_open: false, buzzer_round: 0, question_ends_at: new Date(now() + q.duration_seconds * 1000).toISOString() });
       W.used[r.id].add(q.id); W.usedAt[r.id + ':' + q.id] = new Date().toISOString(); W.buzzed[r.id] = new Set(); W.startedAt[r.id] = now();
@@ -147,17 +147,25 @@ function createWorld() {
       }
       notify('rooms', r.id); return ok(null);
     },
-    host_finish_question: (a) => { const r = hostRoom(a); Object.assign(r, { active_question_id: null, active_team_id: null, phase: 'board', question_ends_at: null, buzzer_winner_team_id: null, buzzer_open: false }); notify('rooms', r.id); return ok(null); },
+    host_finish_question: (a) => { const r = hostRoom(a); Object.assign(r, { active_question_id: null, active_team_id: null, rebound: false, phase: 'board', question_ends_at: null, buzzer_winner_team_id: null, buzzer_open: false }); notify('rooms', r.id); return ok(null); },
+    host_open_rebound: (a) => {
+      const r = hostRoom(a); const q = allQ().find(x => x.id === r.active_question_id);
+      if (!q || q.question_type !== 'team' || !r.active_team_id) return err('Nachbuzzern geht nur bei Fragen an ein Team.');
+      if (r.rebound) return err('Die anderen Teams dürfen schon nachbuzzern.');
+      Object.assign(r, { phase: 'buzzer', rebound: true, buzzer_open: true, buzzer_winner_team_id: null, buzzer_round: r.buzzer_round + 1, question_ends_at: null, question_paused: false, question_revealed: false });
+      W.log.push(['rebound', r.code]); notify('rooms', r.id); return ok(null);
+    },
     host_close_buzzer: (a) => { const r = hostRoom(a); r.buzzer_open = false; notify('rooms', r.id); return ok(null); },
     host_reopen_buzzer: (a) => { const r = hostRoom(a); Object.assign(r, { buzzer_open: true, buzzer_winner_team_id: null, buzzer_round: r.buzzer_round + 1, question_ends_at: null }); notify('rooms', r.id); return ok(null); },
     buzz: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token);
+      if (r.rebound && t.id === r.active_team_id) return err('Ihr wart bei dieser Frage schon an der Reihe.');
       if (!r.buzzer_open || r.buzzer_winner_team_id) return err('Zu spät, jemand war schneller.');
       if (W.buzzed[r.id].has(t.id)) return err('Du hast schon gebuzzert.');
       W.buzzed[r.id].add(t.id); const q = allQ().find(x => x.id === r.active_question_id);
       (W.buzzMs[r.id] ||= []).push({ team_id: t.id, question_id: q.id, ms: now() - (W.startedAt[r.id] || now()) });
       Object.assign(r, { buzzer_winner_team_id: t.id, buzzer_open: false, question_ends_at: new Date(now() + q.duration_seconds * 1000).toISOString() });
-      if (t.joker_state === 'armed') { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
+      if (t.joker_state === 'armed' && !r.rebound) { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
       notify('rooms', r.id); return ok(null);
     },
     player_get_active_question: (a) => {
@@ -172,6 +180,7 @@ function createWorld() {
     submit_answer: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const k = subKey(r, t.id);
       if (W.subs[k]?.submitted_at) return err('Schon abgegeben');
+      if (r.rebound && r.buzzer_winner_team_id !== t.id) return err('Nur das Team, das zuerst gebuzzert hat, darf antworten.');
       W.subs[k] = { team_id: t.id, answer_text: a.p_answer, submitted_at: new Date().toISOString(), points_awarded: 0 };
       W.log.push(['submit', t.name, a.p_answer]);
       // Wie in der Datenbank: Haben alle geantwortet, die antworten dürfen, endet die Zeit sofort

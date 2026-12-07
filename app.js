@@ -1005,8 +1005,8 @@ function renderHostBoard() {
       </div>
     </div>${strip}${boardGridHtml({ interactive: true })}
     <div class="board-legend">
-      <label style="display:inline;margin:0;text-transform:none;letter-spacing:0;font-size:12px">Überraschungsfelder ×2
-      <select onchange="setDoubleCount(this.value)" style="width:auto;padding:3px 6px;margin-left:4px">${[0, 1, 2, 3].map(n => `<option value="${n}" ${hostDoubles.count === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="legend-label">Überraschungsfelder ×2
+      <select class="select-sm" onchange="setDoubleCount(this.value)">${[0, 1, 2, 3].map(n => `<option value="${n}" ${hostDoubles.count === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     </div>`);
 }
 function renderHostQuestion() {
@@ -1688,11 +1688,11 @@ async function leavePlayerConfirm() {
 /* =========================================================
    Editor
    ========================================================= */
-function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 30, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
+function newQuestion(points = 100) { return { prompt: '', correct_answer: '', image_url: null, _imageFile: null, _imagePreview: null, audio_url: null, _audioFile: null, _audioPreview: null, points, question_type: 'all', duration_seconds: 45, format: 'text', options: ['', '', '', ''], correctLetter: 'A', color_task: null, colorPick: null, colorTol: 18 }; }
 function newCategory(title = 'Kategorie') { return { title, questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
-  const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: q.duration_seconds || 30 };
+  const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
   const mc = parseMC(q.prompt);
@@ -1700,7 +1700,8 @@ function fromStoredQuestion(q) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
     let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
     Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
-  }
+  } else if (q.audio_url) base.format = 'audio';
+  else if (q.image_url) base.format = 'image';
   return base;
 }
 function markDirty(v = true) { builderDirty = v; $('dirtyNote').classList.toggle('hidden', !v); }
@@ -1722,143 +1723,23 @@ async function renderQuizLibrary() {
     ? quizSets.map(q => `<div class="library-item"><div><strong>${safe(q.title)}</strong></div><div class="library-actions"><button class="btn secondary smallbtn" onclick="editQuiz('${q.id}')">Bearbeiten</button><button class="btn ghost smallbtn" onclick="duplicateQuiz('${q.id}')">Kopieren</button><button class="btn ghost smallbtn" onclick="deleteQuiz('${q.id}')">Löschen</button></div></div>`).join('')
     : '<div class="empty-state"><p><strong>Noch keine Quiz gespeichert.</strong></p></div>';
 }
-function downloadFile(name, text, type = 'application/json') {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-/* Fragen aus Excel, Numbers oder Google Sheets einfügen */
-let tableMode = 'add';
-const TABLE_COLS = {
-  category: /^(kategorie|category|thema|rubrik)$/,
-  prompt: /^(frage|question|fragetext)$/,
-  answer: /^(antwort|lösung|loesung|richtige antwort|answer|solution)$/,
-  points: /^(punkte|points|wert|pkt\.?)$/,
-  type: /^(typ|fragetyp|type|modus)$/,
-  time: /^(zeit|zeit \(sek\.?\)|sekunden|sek\.?|time|seconds|dauer)$/,
-  options: /^(optionen|antwortoptionen|auswahl|options|choices)$/,
-};
-function parseTable(text) {
-  text = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const first = text.split('\n').find(l => l.trim()) || '';
-  const delim = first.includes('\t') ? '\t' : (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
-  const rows = []; let row = [], cell = '', inQ = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
-    else if (ch === '"' && !cell.trim()) { inQ = true; cell = ''; }
-    else if (ch === delim) { row.push(cell); cell = ''; }
-    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
-    else cell += ch;
-  }
-  row.push(cell); rows.push(row);
-  return { delim, rows: rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean)) };
-}
-function tableToCategories(text) {
-  const { delim, rows } = parseTable(text);
-  const cats = [], errors = []; let count = 0, mcCount = 0;
-  if (!rows.length) return { cats, errors, count, mcCount };
-  const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const head = rows[0].map(norm);
-  const isHeader = head.some(h => TABLE_COLS.category.test(h) || TABLE_COLS.prompt.test(h));
-  let map = {}; const optCols = [];
-  if (isHeader) head.forEach((h, i) => {
-    for (const [k, re] of Object.entries(TABLE_COLS)) if (map[k] == null && re.test(h)) map[k] = i;
-    if (/^(option|auswahl|choice) ?[a-f1-6]$/.test(h)) optCols.push(i);
-  });
-  else map = { category: 0, prompt: 1, answer: 2, points: 3, type: 4, time: 5, options: 6 };
-  const splitOpts = s => s.split(s.includes('|') ? '|' : delim !== ';' && s.includes(';') ? ';' : '|').map(x => x.trim());
-  (isHeader ? rows.slice(1) : rows).forEach((r, ri) => {
-    const line = ri + (isHeader ? 2 : 1), get = k => (map[k] != null ? r[map[k]] || '' : '').trim();
-    const prompt = get('prompt');
-    if (!prompt) { errors.push(`Zeile ${line}: Die Frage fehlt, die Zeile wird übersprungen.`); return; }
-    const catTitle = get('category') || 'Kategorie';
-    let cat = cats.find(c => c.title.toLowerCase() === catTitle.toLowerCase());
-    if (!cat) { cat = { title: catTitle, questions: [] }; cats.push(cat); }
-    const q = newQuestion((cat.questions.length + 1) * 100);
-    q.prompt = prompt;
-    const pts = parseInt(get('points').replace(/[^\d]/g, ''), 10); if (Number.isFinite(pts)) q.points = pts;
-    const t = norm(get('type')); q.question_type = /buzz/.test(t) ? 'buzzer' : /team/.test(t) ? 'team' : 'all';
-    const sec = parseInt(get('time'), 10); if (Number.isFinite(sec)) q.duration_seconds = Math.min(600, Math.max(5, sec));
-    let opts = [];
-    if (optCols.length) opts = optCols.map(i => (r[i] || '').trim());
-    else if (map.options != null) {
-      const rest = isHeader ? [get('options')] : r.slice(map.options).map(s => s.trim());
-      const filled = rest.filter(Boolean);
-      opts = filled.length === 1 ? splitOpts(filled[0]) : filled;
-    }
-    opts = opts.filter(Boolean);
-    const answer = get('answer');
-    if (opts.length >= 2) {
-      if (opts.length > 4) { errors.push(`Zeile ${line}: Höchstens vier Antwortoptionen, die übrigen fallen weg.`); opts = opts.slice(0, 4); }
-      let idx = opts.findIndex(o => normAnswer(o) === normAnswer(answer));
-      if (idx < 0 && mcLetter(answer)) idx = MC_LETTERS.indexOf(mcLetter(answer));
-      if (idx < 0 || idx >= opts.length) { errors.push(`Zeile ${line}: Die Antwort passt zu keiner Option. Gib den Buchstaben (z.B. B) oder den Text einer Option an.`); idx = 0; }
-      while (opts.length < 4) opts.push('');
-      Object.assign(q, { format: 'mc', options: opts, correctLetter: MC_LETTERS[idx] }); mcCount++;
-    } else q.correct_answer = answer;
-    cat.questions.push(q); count++;
-  });
-  return { cats, errors, count, mcCount };
-}
-function openTableImport() {
-  $('tableInput').value = ''; tableMode = 'add'; setMsg('tableError'); updateTablePreview();
-  $('tableModal').classList.remove('hidden'); setTimeout(() => $('tableInput').focus(), 30);
-}
-function updateTablePreview() {
-  document.querySelectorAll('[data-tmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tmode === tableMode)));
-  const { cats, errors, count, mcCount } = tableToCategories($('tableInput').value);
-  $('tablePreview').innerHTML = !count ? '<span class="muted">Noch keine Fragen erkannt.</span>'
-    : `<b>Erkannt: ${plural(cats.length, 'Kategorie', 'Kategorien')} mit ${plural(count, 'Frage', 'Fragen')}</b>${mcCount ? `, davon ${mcCount} Multiple Choice` : ''}.`
-      + (errors.length ? `<ul class="table-warn">${errors.slice(0, 4).map(e => `<li>${safe(e)}</li>`).join('')}${errors.length > 4 ? `<li>und ${errors.length - 4} weitere Hinweise</li>` : ''}</ul>` : '');
-}
-async function applyTableImport() {
-  const { cats, errors, count } = tableToCategories($('tableInput').value); setMsg('tableError');
-  if (!count) { setMsg('tableError', 'Keine Fragen erkannt. Jede Zeile braucht mindestens eine Kategorie und eine Frage.'); return; }
-  if (errors.length && !(await askConfirm(plural(errors.length, 'Zeile hat', 'Zeilen haben') + ' einen Hinweis. Trotzdem übernehmen?', { ok: 'Übernehmen' }))) return;
-  const filled = q => (q.prompt || '').trim() || q.image_url || q._imageFile || q.audio_url || q._audioFile;
-  const boardEmpty = builderState.categories.every(c => !c.questions.some(filled));
-  if (tableMode === 'replace' && !boardEmpty && !(await askConfirm('Alle bisherigen Fragen durch die Tabelle ersetzen?', { ok: 'Ersetzen', danger: true }))) return;
-  if (tableMode === 'replace' || boardEmpty) builderState.categories = cats;
-  else cats.forEach(c => {
-    const ex = builderState.categories.find(x => x.title.trim().toLowerCase() === c.title.toLowerCase());
-    if (ex) ex.questions = ex.questions.filter(filled).concat(c.questions); else builderState.categories.push(c);
-  });
-  $('tableModal').classList.add('hidden'); builderOpen = new Set(); markDirty(); renderCategoryEditors();
-  const tooMany = builderState.categories.length > 20 || builderState.categories.some(c => c.questions.length > 20);
-  setMsg('builderError', tooMany ? 'Achtung: Ein Quiz kann höchstens 20 Kategorien mit je 20 Fragen haben. Kürze es vor dem Speichern.' : '');
-  toast(plural(count, 'Frage', 'Fragen') + ' übernommen. Speichern nicht vergessen.', 3500);
-}
-function downloadTableTemplate() {
-  const rows = [
-    ['Kategorie', 'Frage', 'Antwort', 'Punkte', 'Typ', 'Zeit', 'Optionen'],
-    ['Geografie', 'Wie heisst die Hauptstadt der Schweiz?', 'Bern', '100', 'Alle', '30', ''],
-    ['Geografie', 'Welcher Fluss fliesst durch Basel?', 'B', '200', 'Alle', '20', 'Aare | Rhein | Rhone | Limmat'],
-    ['Geografie', 'Wie hoch ist das Matterhorn in Metern?', '4478', '300', 'Alle', '30', ''],
-    ['Musik', 'Wer singt «Hallelujah» im Original?', 'Leonard Cohen', '100', 'Buzzer', '15', ''],
-    ['Musik', 'Aus welchem Land stammt die Band ABBA?', 'Schweden', '200', 'Ein Team', '30', ''],
-  ];
-  const csv = '\uFEFF' + rows.map(r => r.map(c => /[;"\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c).join(';')).join('\r\n');
-  downloadFile('moquiz-vorlage.csv', csv, 'text/csv;charset=utf-8');
-}
-
 function startNewQuiz() {
   if (!requireAccount(startNewQuiz)) return;
-  builderState = { id: null, title: '', categories: templateBoard5x5() }; builderOpen = new Set(['0:0']); openBuilderEditor(); markDirty(false);
+  builderState = { id: null, title: '', categories: templateBoard5x5() }; builderOpen = new Set(['0:0']); builderCatOpen = new Set([0]); openBuilderEditor(); markDirty(false);
 }
 async function editQuiz(id) {
   if (!requireAccount(() => editQuiz(id))) return;
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
     builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(fromStoredQuestion) })) };
-    builderOpen = new Set(); openBuilderEditor(); markDirty(false);
+    builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); markDirty(false);
   } catch (e) { setMsg('libraryError', errText(e)); }
 }
 async function duplicateQuiz(id) {
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
     const created = await rpc('create_quiz_set', { p_title: raw.title + ' (Kopie)' });
-    const board = (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(q => ({ prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.color_task || null, points: q.points, question_type: q.question_type, duration_seconds: q.duration_seconds })) }));
+    const board = (raw.categories || []).map(c => ({ title: c.title, questions: (c.questions || []).map(q => ({ prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.color_task || null, points: q.points, question_type: q.question_type, duration_seconds: 45 })) }));
     await rpc('save_quiz_set', { p_quiz_set_id: created[0].quiz_set_id, p_owner_secret: '', p_title: raw.title + ' (Kopie)', p_board: board });
     toast('Kopie erstellt'); renderQuizLibrary();
   } catch (e) { setMsg('libraryError', errText(e)); }
@@ -1868,45 +1749,79 @@ function openBuilderEditor() {
   $('builderHeading').textContent = builderState.id ? 'Quiz bearbeiten' : 'Neues Quiz';
   $('quizTitle').value = builderState.title; setMsg('builderError'); renderCategoryEditors();
 }
+/* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
+let builderCatOpen = new Set([0]);
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio']];
+const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
+const fileButton = (label, accept, attr) => `<label class="btn ghost smallbtn file-btn">${label}<input type="file" class="file-input" accept="${accept}" ${attr}></label>`;
+const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
+const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
 function questionSummary(q) {
-  const img = q._imagePreview || q.image_url;
-  const aud = q._audioPreview || q.audio_url;
-  const bits = [q.points + ' Punkte', typeLabel(q.question_type)]; if (q.format === 'mc') bits.push('MC'); if (q.format === 'color') bits.push('Farbe'); else if (img) bits.push('Bild'); if (aud) bits.push('Audio');
-  const preview = q.prompt ? q.prompt.slice(0, 50) + (q.prompt.length > 50 ? '…' : '') : (q.format === 'color' && img ? 'Farbfrage' : img ? 'Bildfrage' : aud ? 'Hörfrage' : 'Noch leer');
-  return `<span>${bits.join(' · ')}</span><span class="muted small">${safe(preview)}</span>`;
+  const fmt = { mc: 'Multiple Choice', color: 'Farbe', image: 'Bild', audio: 'Audio' }[q.format] || '';
+  const tags = [fmt, q.question_type !== 'all' ? typeLabel(q.question_type) : ''].filter(Boolean).join(', ');
+  const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
+  return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
+}
+function imageBlock(q, key, ci, qi) {
+  const img = q._imagePreview || q.image_url || '';
+  return `<div class="media-row"><span class="media-label">Bild</span>${fileButton(img ? 'Anderes Bild' : 'Bild wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Bild entfernen') : ''}</div>
+    ${img && q.format !== 'color' ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}`;
+}
+function audioBlock(q, key, ci, qi) {
+  const aud = q._audioPreview || q.audio_url || '';
+  return `<div class="media-row"><span class="media-label">Audio</span>${fileButton(aud ? 'Anderes Audio' : 'Audio wählen', AUDIO_ACCEPT, `data-audio="${key}"`)}${aud ? trashBtn(`removeQuestionAudio(${ci},${qi})`, 'Audio entfernen') : ''}</div>
+    ${aud ? `<audio class="audio-preview" controls preload="none" src="${safe(aud)}"></audio>` : ''}`;
 }
 function questionEditorHtml(q, ci, qi) {
-  const key = ci + ':' + qi, img = q._imagePreview || q.image_url || '', aud = q._audioPreview || q.audio_url || '';
-  const answerPart = q.format === 'color' ? colorEditorHtml(q, key, ci, qi) : q.format === 'mc'
-    ? `<label>Antwortoptionen</label>
-       ${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
-    : `<label>Richtige Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">
-`;
+  const key = ci + ':' + qi, hasImg = !!(q._imagePreview || q.image_url), hasAud = !!(q._audioPreview || q.audio_url);
+  /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
+  const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || hasAud;
+  const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
+    : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
+    : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
   return `<details class="question-editor" data-open="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${questionSummary(q)}</summary><div class="question-editor-body">
-    <label>Frage</label><textarea data-q="${key}:prompt" placeholder="${q.format === 'color' ? 'z.B. Welche Farbe fehlt im Logo?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
-    <label>Antwortformat</label><div class="segmented" role="group"><button type="button" data-format="${key}:text" aria-pressed="${q.format !== 'mc' && q.format !== 'color'}">Freitext</button><button type="button" data-format="${key}:mc" aria-pressed="${q.format === 'mc'}">Multiple Choice</button><button type="button" data-format="${key}:color" aria-pressed="${q.format === 'color'}">Farbe</button></div>
-    ${answerPart}
-    ${q.format === 'color' ? '' : `<div class="image-editor"><div class="image-editor-row"><div><label>Bild (optional)</label><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-img="${key}"></div>${img ? `<button class="danger-link" type="button" onclick="removeQuestionImage(${ci},${qi})">Bild entfernen</button>` : ''}</div>${img ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}</div>`}
-    <div class="image-editor"><div class="image-editor-row"><div><label>Audio (optional)</label><input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg" data-audio="${key}"></div>${aud ? `<button class="danger-link" type="button" onclick="removeQuestionAudio(${ci},${qi})">Audio entfernen</button>` : ''}</div>${aud ? `<audio class="audio-preview" controls preload="none" src="${safe(aud)}"></audio>` : ''}</div>
-    <div class="mini-grid">
+    <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    ${showImg ? imageBlock(q, key, ci, qi) : ''}
+    ${showAud ? audioBlock(q, key, ci, qi) : ''}
+    ${answer}
+    <div class="q-foot">
       <div><label>Punkte</label><input type="number" min="0" step="50" data-q="${key}:points" value="${q.points}"></div>
-      <div><label>Fragetyp</label><select data-q="${key}:question_type"><option value="all" ${q.question_type === 'all' ? 'selected' : ''}>Alle antworten</option><option value="team" ${q.question_type === 'team' ? 'selected' : ''}>Ein Team</option><option value="buzzer" ${q.question_type === 'buzzer' ? 'selected' : ''}>Buzzer</option></select></div>
-      <div><label>Zeit (Sek.)</label><input type="number" min="5" max="600" data-q="${key}:duration_seconds" value="${q.duration_seconds}"></div>
+      <div><label>Wer antwortet</label><select data-q="${key}:question_type"><option value="all" ${q.question_type === 'all' ? 'selected' : ''}>Alle antworten</option><option value="team" ${q.question_type === 'team' ? 'selected' : ''}>Ein Team</option><option value="buzzer" ${q.question_type === 'buzzer' ? 'selected' : ''}>Buzzer</option></select></div>
+      ${trashBtn(`removeQuestion(${ci},${qi})`, 'Frage löschen')}
     </div>
-    <div class="toolbar" style="margin-top:12px"><button class="danger-link" type="button" onclick="removeQuestion(${ci},${qi})">Frage löschen</button></div>
   </div></details>`;
 }
 function renderCategoryEditors() {
-  $('categoryEditors').innerHTML = builderState.categories.map((c, ci) => `<div class="category-editor"><div class="category-editor-head"><div><label>Kategorie ${ci + 1}</label><input data-cat-title="${ci}" value="${safe(c.title)}"></div><button class="danger-link" type="button" onclick="removeCategory(${ci})">Kategorie löschen</button></div>
-    <div>${c.questions.map((q, qi) => questionEditorHtml(q, ci, qi)).join('')}</div>
-    <button class="btn secondary smallbtn" type="button" style="margin-top:10px" onclick="addQuestion(${ci})">+ Frage</button></div>`).join('');
+  $('categoryEditors').innerHTML = builderState.categories.map((c, ci) => {
+    const open = builderCatOpen.has(ci);
+    return `<section class="cat ${open ? 'is-open' : ''}">
+      <div class="cat-head">
+        <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}</span>${ICON_CHEV}</button>
+        ${trashBtn(`removeCategory(${ci})`, 'Kategorie löschen')}
+      </div>
+      ${open ? `<div class="cat-body">
+        <label for="cat-${ci}">Name</label><input id="cat-${ci}" data-cat-title="${ci}" value="${safe(c.title)}">
+        <div class="q-list">${c.questions.map((q, qi) => questionEditorHtml(q, ci, qi)).join('')}</div>
+        <button class="btn ghost smallbtn add-q" type="button" onclick="addQuestion(${ci})">+ Frage</button>
+      </div>` : ''}
+    </section>`;
+  }).join('');
   const root = $('categoryEditors');
+  root.querySelectorAll('[data-cat-toggle]').forEach(b => b.onclick = () => {
+    const ci = +b.dataset.catToggle; builderCatOpen.has(ci) ? builderCatOpen.delete(ci) : builderCatOpen.add(ci); renderCategoryEditors();
+  });
   root.querySelectorAll('[data-open]').forEach(d => d.ontoggle = () => { d.open ? builderOpen.add(d.dataset.open) : builderOpen.delete(d.dataset.open); });
-  root.querySelectorAll('[data-cat-title]').forEach(el => el.oninput = e => { builderState.categories[+e.target.dataset.catTitle].title = e.target.value; markDirty(); });
+  root.querySelectorAll('[data-cat-title]').forEach(el => el.oninput = e => {
+    const ci = +e.target.dataset.catTitle; builderState.categories[ci].title = e.target.value; markDirty();
+    const name = root.querySelector(`[data-cat-toggle="${ci}"] .cat-name`); if (name) name.textContent = e.target.value.trim() || 'Ohne Namen';
+  });
   root.querySelectorAll('[data-q]').forEach(el => {
     const handler = e => {
       const [ci, qi, f] = e.target.dataset.q.split(':'); let v = e.target.value;
-      if (f === 'points' || f === 'duration_seconds') v = Number(v) || 0;
+      if (f === 'points') v = Number(v) || 0;
       const q = builderState.categories[+ci].questions[+qi]; q[f] = v; markDirty();
       const sum = e.target.closest('details')?.querySelector('summary'); if (sum) sum.innerHTML = questionSummary(q);
     };
@@ -1925,7 +1840,7 @@ function renderCategoryEditors() {
     if (q._imagePreview) URL.revokeObjectURL(q._imagePreview);
     q._imageFile = file; q._imagePreview = URL.createObjectURL(file); builderOpen.add(ci + ':' + qi);
     if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null, correct_answer: '' });
-    markDirty(); renderCategoryEditors();
+    setMsg('builderError'); markDirty(); renderCategoryEditors();
   });
   bindColorEditors(root);
   root.querySelectorAll('[data-audio]').forEach(el => el.onchange = e => {
@@ -1943,11 +1858,13 @@ function audioMime(file) {
   return AUDIO_TYPES[(file.name.split('.').pop() || '').toLowerCase()] || null;
 }
 function removeQuestionAudio(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._audioPreview) URL.revokeObjectURL(q._audioPreview); Object.assign(q, { _audioFile: null, _audioPreview: null, audio_url: null }); markDirty(); renderCategoryEditors(); }
-function addCategory() { builderState.categories.push(newCategory('Kategorie ' + (builderState.categories.length + 1))); markDirty(); renderCategoryEditors(); }
+function addCategory() { builderState.categories.push(newCategory('Kategorie ' + (builderState.categories.length + 1))); builderCatOpen.add(builderState.categories.length - 1); markDirty(); renderCategoryEditors(); }
 async function removeCategory(ci) {
   if (builderState.categories.length === 1) { toast('Mindestens eine Kategorie behalten'); return; }
   if (!(await askConfirm('Kategorie «' + builderState.categories[ci].title + '» mit allen Fragen löschen?', { ok: 'Löschen', danger: true }))) return;
-  builderState.categories.splice(ci, 1); builderOpen = new Set(); markDirty(); renderCategoryEditors();
+  builderState.categories.splice(ci, 1); builderOpen = new Set();
+  builderCatOpen = new Set([...builderCatOpen].filter(i => i !== ci).map(i => i > ci ? i - 1 : i));
+  markDirty(); renderCategoryEditors();
 }
 function addQuestion(ci) { const qs = builderState.categories[ci].questions; const last = qs.at(-1)?.points || 0; qs.push(newQuestion(last ? last + 100 : 100)); builderOpen.add(ci + ':' + (qs.length - 1)); markDirty(); renderCategoryEditors(); }
 function removeQuestion(ci, qi) {
@@ -1962,8 +1879,7 @@ const CE_MAX = 1000, CE_MIN = 480, CE_GREY = [168, 168, 168], ceCache = new Map(
 function colorEditorHtml(q, key, ci, qi) {
   const img = q._imagePreview || q.image_url || '', hex = isHexColor(q.correct_answer) ? q.correct_answer.toUpperCase() : '';
   return `<div class="color-editor">
-    <label>Logo oder Bild</label>
-    <div class="image-editor-row"><div><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-img="${key}"></div>${img ? `<button class="danger-link" type="button" onclick="removeQuestionImage(${ci},${qi})">Bild entfernen</button>` : ''}</div>
+    <div class="media-row"><span class="media-label">Logo</span>${fileButton(img ? 'Anderes Logo' : 'Logo wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Logo entfernen') : ''}</div>
     ${img ? `<div class="ce-pair">
         <figure><canvas class="ce-src" data-cpick="${key}" aria-label="Originalbild: auf die gesuchte Farbe tippen"></canvas><figcaption>Auf die gesuchte Farbe tippen</figcaption></figure>
         <figure><canvas class="ce-out ${q.colorPick ? '' : 'is-empty'}" data-cprev="${key}"></canvas><figcaption>${q.colorPick ? 'So sehen es die Teams' : 'Noch keine Farbe gewählt'}</figcaption></figure>
@@ -2096,8 +2012,10 @@ function cleanBoard() {
     title: c.title.trim(),
     questions: c.questions.map((q, qi) => {
       let prompt = q.prompt || '', correct = q.correct_answer || '';
+      const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
+      if (q.format === 'image' && !(q.image_url || q._imageFile)) errors.push(where + ': Bitte ein Bild wählen.');
+      if (q.format === 'audio' && !(q.audio_url || q._audioFile)) errors.push(where + ': Bitte eine Audiodatei wählen.');
       if (q.format === 'color') {
-        const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
         if (!(q.image_url || q._imageFile)) errors.push(where + ': Eine Farbfrage braucht ein Bild.');
         else if (!q.colorPick) errors.push(where + ': Tippe im Bild auf die Farbe, die erraten werden soll.');
         else if (!isHexColor(correct)) errors.push(where + ': Die Lösung muss ein Farbcode wie #E30613 sein.');
@@ -2106,13 +2024,12 @@ function cleanBoard() {
       }
       if (q.format === 'mc') {
         const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);
-        const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
         if (filled.length < 2) errors.push(where + ': Multiple Choice braucht mindestens zwei Optionen.');
         const ci2 = filled.findIndex(x => MC_LETTERS[x.oi] === q.correctLetter);
         if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
         if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
       }
-      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: Math.min(600, Math.max(5, Number(q.duration_seconds) || 30)) };
+      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.question_type || 'all', duration_seconds: 45 };
     }),
   }));
   return { board, errors };
@@ -2199,7 +2116,6 @@ function bindStatic() {
   $('addCategory').onclick = addCategory;
   $('saveQuiz').onclick = saveQuiz; $('saveQuizBottom').onclick = saveQuiz;
   $('quizTitle').oninput = e => { if (builderState) { builderState.title = e.target.value; markDirty(); } };
-  $('template5x5').onclick = async () => { if (await askConfirm('Alle Kategorien durch eine leere 5×5-Vorlage ersetzen?', { ok: 'Ersetzen', danger: true })) { builderState.categories = templateBoard5x5(); builderOpen = new Set(['0:0']); markDirty(); renderCategoryEditors(); } };
   $('hostBuilderShortcut').onclick = () => openBuilder('host');
   $('openScreen').onclick = openScreen;
   $('phoneControl').onclick = openPhoneControl;
@@ -2215,12 +2131,6 @@ function bindStatic() {
   $('copyTeamLink').onclick = () => copyText(teamLink(), 'Link fürs Team kopiert');
   $('openKeys').onclick = openKeys;
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
-  $('openTableImport').onclick = openTableImport;
-  $('closeTable').onclick = () => $('tableModal').classList.add('hidden');
-  $('tableInput').oninput = updateTablePreview;
-  document.querySelectorAll('[data-tmode]').forEach(b => b.onclick = () => { tableMode = b.dataset.tmode; updateTablePreview(); });
-  $('tableApply').onclick = applyTableImport;
-  $('tableTemplate').onclick = downloadTableTemplate;
   $('cancelTeamPicker').onclick = closeTeamPicker;
   $('cancelFinal').onclick = () => $('finalModal').classList.add('hidden');
   $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) Sfx.unlock(); else Sfx.enabled = !Sfx.enabled; setTimeout(render, 80); };

@@ -20,5 +20,7 @@ function runner(name) {
   };
 }
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
+// Haben alle geantwortet, deckt MOQUIZ selbst auf; sonst den Knopf drücken
+async function reveal(host) { const b = host.locator('text=Antworten jetzt aufdecken'); if (await b.isVisible()) { await b.click(); await sleep(600); } }
 
-module.exports = { BASE, sleep, runner, expect };
+module.exports = { BASE, sleep, runner, expect, reveal };

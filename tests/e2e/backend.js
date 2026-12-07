@@ -77,7 +77,7 @@ function createWorld() {
   qs.categories = cats.map((t, ci) => ({
     id: 'c' + ci, quiz_set_id: 'quiz1', title: t, position: ci,
     questions: [1, 2, 3, 4, 5].map(p => ({
-      id: `c${ci}q${p}`, category_id: 'c' + ci, position: p, points: p * 100, image_url: null, duration_seconds: 30,
+      id: `c${ci}q${p}`, category_id: 'c' + ci, position: p, points: p * 100, image_url: null, duration_seconds: 45,
       question_type: 'all', prompt: `Frage ${t} ${p * 100}`, correct_answer: 'Biel / Bienne',
     })),
   }));
@@ -174,6 +174,15 @@ function createWorld() {
       if (W.subs[k]?.submitted_at) return err('Schon abgegeben');
       W.subs[k] = { team_id: t.id, answer_text: a.p_answer, submitted_at: new Date().toISOString(), points_awarded: 0 };
       W.log.push(['submit', t.name, a.p_answer]);
+      // Wie in der Datenbank: Haben alle geantwortet, die antworten dürfen, endet die Zeit sofort
+      const q = allQ().find(x => x.id === r.active_question_id);
+      const allDone = q.question_type !== 'all' || Object.values(W.teams).filter(x => x.room_id === r.id).every(x => W.subs[subKey(r, x.id)]?.submitted_at);
+      if (allDone) {
+        const nowIso = new Date().toISOString();
+        r.question_ends_at = !r.question_ends_at || r.question_ends_at > nowIso ? nowIso : r.question_ends_at;
+        r.question_paused = false; r.paused_remaining_seconds = null;
+        if (q.question_type === 'all') r.question_revealed = true;
+      }
       notify('rooms', r.id); return ok(null);
     },
     host_reveal_answers: (a) => { const r = hostRoom(a); r.question_revealed = true; notify('rooms', r.id); return ok(null); },

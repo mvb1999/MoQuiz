@@ -64,7 +64,7 @@ check(call('authenticated', "select count(*) from public.list_my_quiz_sets()", u
 ed = call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid,), uid=U1)[0][0]
 qs = ed['categories'][0]['questions']
 check(ed['categories'][1]['title'] == 'Kategorie 2', 'leerer Kategoriename wird ersetzt')
-check(qs[2]['image_url'] is None and qs[2]['duration_seconds'] == 5, 'unsichere Bild-URL entfernt, Zeit begrenzt')
+check(qs[2]['image_url'] is None and all(q['duration_seconds'] == 45 for q in qs), 'unsichere Bild-URL entfernt, immer 45 Sekunden')
 check(qs[1]['prompt'].endswith('B) Rhein') and qs[1]['correct_answer'] == 'B) Rhein', 'Multiple Choice bleibt erhalten')
 call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid,), uid=U2, expect_error='Quiz nicht gefunden')
 
@@ -94,12 +94,18 @@ T1, TOK1 = t1[1], t1[2]; T2, TOK2 = t2[1], t2[2]
 call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_all))
 r = call('anon', "select phase, question_ends_at is not null, active_question_id from public.rooms where id = %s", (rid,))[0]
 check(r[0] == 'question' and r[1] and str(r[2]) == q_all, 'Frage läuft mit Timer')
+left0 = call('anon', "select extract(epoch from question_ends_at - now()) from public.rooms where id = %s", (rid,))[0][0]
+check(43 <= float(left0) <= 45.5, f'45 Sekunden Antwortzeit ({float(left0):.1f})')
 pq = call('anon', "select public.player_get_active_question(%s, %s)", (code, TOK1))[0][0]
 check(pq['category_title'] == 'Geografie' and 'correct_answer' not in pq and pq['has_buzzed'] is False, 'Spieler sieht Frage ohne Lösung')
 call('anon', "select public.player_get_active_question(%s, 'falsch')", (code,), expect_error='nicht mehr in diesem Raum')
 call('anon', "select public.submit_answer(%s, %s, 'biel')", (code, TOK1))
 call('anon', "select public.submit_answer(%s, %s, 'nochmal')", (code, TOK1), expect_error='schon geantwortet')
+r1 = call('anon', "select question_revealed, question_ends_at > now() + interval '30 seconds' from public.rooms where id = %s", (rid,))[0]
+check(r1 == (False, True), 'nach der ersten von zwei Antworten läuft die Zeit weiter')
 call('anon', "select public.submit_answer(%s, %s, 'Bern')", (code, TOK2))
+r2 = call('anon', "select question_revealed, question_ends_at <= now(), question_paused from public.rooms where id = %s", (rid,))[0]
+check(r2 == (True, True, False), 'alle haben geantwortet: Zeit endet, Antworten aufgedeckt')
 mine = call('anon', "select * from public.get_my_submission(%s, %s)", (code, TOK1))
 check(mine and mine[0][0] == 'biel', 'eigene Antwort abrufbar')
 subs = call('anon', "select * from public.host_get_submissions(%s, %s)", (code, sec))
@@ -113,13 +119,15 @@ call('anon', "select public.host_grade_submission(%s, %s, %s, -100)", (code, sec
 call('anon', "select public.host_grade_submission(%s, %s, %s, 0)", (code, sec, T2))
 sc = dict(call('anon', "select id::text, score from public.teams where room_id = %s", (rid,)))
 check(sc[T1 if isinstance(T1, str) else str(T1)] == 100 and sc[str(T2)] == 0, 'Neu bewerten ersetzt die Punkte (100 / 0)')
+# Pause und Zusatzzeit bei einer Frage, die noch niemand beantwortet hat
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, q_all))
 call('anon', "select public.host_toggle_pause(%s, %s)", (code, sec))
 p = call('anon', "select question_paused, paused_remaining_seconds from public.rooms where id = %s", (rid,))[0]
-check(p[0] and 25 <= p[1] <= 30, 'Pause speichert Restzeit')
+check(p[0] and 40 <= p[1] <= 45, 'Pause speichert Restzeit')
 call('anon', "select public.host_add_time(%s, %s, 10)", (code, sec))
 call('anon', "select public.host_toggle_pause(%s, %s)", (code, sec))
 left = call('anon', "select extract(epoch from question_ends_at - now()) from public.rooms where id = %s", (rid,))[0][0]
-check(35 <= float(left) <= 41, 'Weiter mit +10 Sekunden')
+check(50 <= float(left) <= 56, 'Weiter mit +10 Sekunden')
 call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
 used = call('anon', "select * from public.host_get_used_questions(%s, %s)", (code, sec))
 check([str(u[0]) for u in used] == [q_all], 'gespielte Frage gemerkt')
@@ -146,6 +154,8 @@ call('anon', "select public.host_start_question(%s, %s, %s, null)", (code, sec, 
 call('anon', "select public.host_start_question(%s, %s, %s, %s)", (code, sec, q_team, T2))
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TOK1), expect_error='anderes Team')
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TOK2))
+rt = call('anon', "select question_ends_at <= now(), question_revealed from public.rooms where id = %s", (rid,))[0]
+check(rt == (True, False), 'Ein-Team-Frage: Zeit endet nach der Antwort des Teams')
 call('anon', "select public.host_award_points(%s, %s, %s, 100)", (code, sec, T2))
 call('anon', "select public.host_finish_question(%s, %s)", (code, sec))
 

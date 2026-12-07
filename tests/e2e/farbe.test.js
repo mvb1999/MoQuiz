@@ -1,7 +1,7 @@
 // Farbfrage: Logo mit grauem Bereich, Teams stellen die Farbe mit drei Reglern ein.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
-const { BASE, sleep, runner, expect } = require('./lib');
+const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
 (async () => {
   const server = await startServer();
@@ -77,7 +77,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await p1.isVisible('.pcv .tint'), 'eigenes Logo nach Abgabe fehlt');
   });
   await step('Aufdecken zeigt alle eingefärbten Logos ohne Prozent', async () => {
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(800);
+    await reveal(host); await sleep(800);
     expect(await screen.locator('.ctile').count() === 2, 'Kacheln: ' + await screen.locator('.ctile').count());
     expect(await screen.locator('.ctile-pct').count() === 0, 'Prozent schon sichtbar');
     expect((await host.textContent('#hostQuestion')).includes('Am nächsten'), 'kein Vorschlag');

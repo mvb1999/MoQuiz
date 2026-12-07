@@ -1,7 +1,7 @@
 // Ganzes Spiel: Host (Laptop), Beamer-Fenster und zwei Teams (Handys).
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
-const { BASE, sleep, runner, expect } = require('./lib');
+const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
 (async () => {
   const server = await startServer();
@@ -53,7 +53,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', 'biel'); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', 'Bern'); await p2.click('#submitAnswer'); await sleep(800);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(700);
+    await reveal(host); await sleep(700);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(900);
     expect(team('Quizzards').score === 100, 'Punkte ' + team('Quizzards').score);
     await host.click('text=Lösung allen zeigen'); await sleep(500);
@@ -63,7 +63,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await step('Multiple Choice wird automatisch bewertet', async () => {
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(900);
     await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="A"]'); await sleep(900);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(600);
+    await reveal(host); await sleep(600);
     await host.click('text=Automatisch bewerten'); await sleep(900);
     expect(team('Quizzards').score === 300, 'Punkte ' + team('Quizzards').score);
     await host.click('text=Zurück zum Board'); await sleep(700);
@@ -72,7 +72,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Geografie 300 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', "4'500 m"); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', '3800'); await p2.click('#submitAnswer'); await sleep(800);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(700);
+    await reveal(host); await sleep(700);
     expect((await host.textContent('#hostQuestion')).includes('Am nächsten'), 'kein Vorschlag «Am nächsten»');
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
     await host.click('text=Zurück zum Board'); await sleep(700);
@@ -118,7 +118,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Frage starten'); await sleep(900);
     await p1.fill('#playerAnswer', '1291'); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', '1515'); await p2.click('#submitAnswer'); await sleep(800);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(700);
+    await reveal(host); await sleep(700);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
     expect(team('Quizzards').score === before * 2, `Einsatz falsch verrechnet: ${before} -> ${team('Quizzards').score}`);
     await host.click('text=Zur Siegerehrung'); await sleep(1200);

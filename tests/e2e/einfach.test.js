@@ -1,7 +1,7 @@
 // Schlichte Oberfläche: Startseite ohne Erklärtexte, Kopfzeile, eigene Bestätigungsfenster, Handy ohne Timer.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
-const { BASE, sleep, runner, expect } = require('./lib');
+const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
 (async () => {
   const server = await startServer();
@@ -69,6 +69,48 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(!(await p.isVisible('text=Tippe auf eure Antwort')), 'MC-Hinweis noch da');
     await shot(p, 'e06-handy-mc', true);
     await host.click('text=Zurück zum Board'); await sleep(500);
+  });
+  await step('Zeit endet sofort, sobald alle geantwortet haben', async () => {
+    const p = W.pages.find(x => x.url().includes('localhost') && x !== host && !x.isClosed() && x.viewportSize()?.width < 500);
+    await host.click('button.qcell[aria-label="Geografie 300 Punkte"]'); await sleep(900);
+    expect((await host.textContent('#hostQuestion [data-timer]')).trim() > '00:40', 'Start nicht bei 45 Sekunden: ' + await host.textContent('#hostQuestion [data-timer]'));
+    await p.fill('#playerAnswer', '4500'); await p.click('#submitAnswer'); await sleep(900);
+    expect((await host.textContent('#hostQuestion [data-timer]')).trim() === '00:00', 'Timer läuft weiter: ' + await host.textContent('#hostQuestion [data-timer]'));
+    expect(await host.isVisible('#hostQuestion .submission-answer'), 'Antworten nicht aufgedeckt');
+    await host.click('text=Zurück zum Board'); await sleep(500);
+    await host.click('button.qcell[aria-label="Film & Serien 100 Punkte"]'); await sleep(300);
+    await host.click('#teamPicker button:first-child'); await sleep(900);
+    await p.fill('#playerAnswer', 'Albuquerque'); await p.click('#submitAnswer'); await sleep(900);
+    expect((await host.textContent('#hostQuestion [data-timer]')).trim() === '00:00', 'Ein-Team-Frage: Timer läuft weiter');
+    await host.click('text=Zurück zum Board'); await sleep(500);
+  });
+  await step('Editor: Kategorien zum Ausklappen, Formate, Papierkorb', async () => {
+    await host.click('#openBuilder'); await sleep(500);
+    await host.click('#newQuiz'); await sleep(300);
+    expect(await host.locator('.cat').count() === 5 && await host.locator('.cat-body').count() === 1, 'nur die erste Kategorie soll offen sein');
+    expect(!(await host.isVisible('#template5x5')) && !(await host.isVisible('text=Aus Tabelle')), 'Vorlage oder Tabellen-Import noch da');
+    expect(!(await host.isVisible('[data-q="0:0:duration_seconds"]')) && !(await host.isVisible('text=Zeit (Sek.)')), 'Zeitfeld noch da');
+    const fmts = await host.$$eval('[data-format^="0:0:"]', els => els.map(e => e.textContent));
+    expect(fmts.join(',') === 'Freitext,Multiple Choice,Farbe,Bild,Audio', 'Formate: ' + fmts);
+    const media = async () => ({ img: await host.isVisible('[data-cpick="0:0"], label.file-btn:has([data-img="0:0"])'), aud: await host.isVisible('label.file-btn:has([data-audio="0:0"])') });
+    let m = await media(); expect(!m.img && !m.aud, 'Freitext zeigt Bild oder Audio');
+    await host.click('[data-format="0:0:image"]'); await sleep(150); m = await media(); expect(m.img && !m.aud, 'Bild-Format: ' + JSON.stringify(m));
+    await host.click('[data-format="0:0:audio"]'); await sleep(150); m = await media(); expect(!m.img && m.aud, 'Audio-Format: ' + JSON.stringify(m));
+    await host.click('[data-format="0:0:color"]'); await sleep(150); m = await media(); expect(m.img && !m.aud, 'Farbe-Format: ' + JSON.stringify(m));
+    await host.click('[data-format="0:0:image"]'); await sleep(150);
+    await host.fill('#quizTitle', 'Formate'); await host.fill('[data-q="0:0:prompt"]', 'Was ist das?');
+    await host.click('#saveQuiz'); await sleep(300);
+    expect((await host.textContent('#builderError')).includes('Bitte ein Bild wählen'), 'keine Meldung: ' + await host.textContent('#builderError'));
+    await shot(host, 'e07-editor', true);
+    await host.click('[data-cat-toggle="1"]'); await sleep(200);
+    expect(await host.locator('.cat-body').count() === 2, 'zweite Kategorie öffnet nicht');
+    await host.click('[data-cat-toggle="0"]'); await sleep(200);
+    expect(await host.locator('.cat-body').count() === 1, 'erste Kategorie schliesst nicht');
+    await host.click('.cat >> nth=4 >> [aria-label="Kategorie löschen"]'); await sleep(200);
+    expect(await host.isVisible('#dlgModal'), 'keine Rückfrage beim Löschen'); await host.click('#dlgOk'); await sleep(300);
+    expect(await host.locator('.cat').count() === 4, 'Kategorie nicht gelöscht');
+    await host.click('#editorCancel'); await sleep(200); await host.click('#dlgOk'); await sleep(300);
+    await host.click('#builderBack'); await sleep(400);
   });
   await step('Abmelden über die Kopfzeile', async () => {
     await host.click('#leaveHost'); await sleep(200); await host.click('#dlgOk'); await sleep(500);

@@ -72,11 +72,8 @@
         <button class="btn ghost" id="editorCancel" type="button">Zurück</button>
         <button class="btn primary" id="saveQuiz" type="button">Speichern</button>
       </div>
-      <div class="card" style="margin-bottom:14px">
-        <label for="quizTitle" style="margin-top:0">Quiz-Titel</label><input id="quizTitle" placeholder="Freitagabend Quiz">
-        <div class="toolbar" style="margin-top:12px"><button class="btn secondary smallbtn" id="template5x5" type="button">5×5-Vorlage</button><button class="btn secondary smallbtn" id="openTableImport" type="button">Aus Tabelle einfügen</button></div>
-      </div>
-      <div id="categoryEditors" class="builder-grid"></div>
+      <input id="quizTitle" class="title-input" placeholder="Titel des Quiz" aria-label="Titel des Quiz">
+      <div id="categoryEditors" class="cat-list"></div>
       <div class="builder-bottom"><button class="btn secondary" id="addCategory" type="button">+ Kategorie</button><button class="btn primary" id="saveQuizBottom" type="button">Quiz speichern</button></div>
       <div class="error" id="builderError" role="alert"></div>
     </div>
@@ -189,18 +186,6 @@
     <div class="qr-box" id="teamPhoneQr"></div>
     <p class="small"><strong>Nur eurem Team zeigen.</strong></p>
     <button class="btn ghost" id="copyTeamLink" type="button">Link kopieren</button>
-  </div>
-</div>
-
-<div id="tableModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tableTitle">
-  <div class="modal-card wide">
-    <div class="section-title" style="margin-bottom:6px"><h3 id="tableTitle" style="margin:0">Fragen aus Tabelle einfügen</h3><button class="modal-close" id="closeTable" type="button" aria-label="Schliessen">×</button></div>
-    <p class="small">Spalten: Kategorie, Frage, Antwort, Punkte, Typ, Zeit, Optionen (mit | getrennt)</p>
-    <textarea id="tableInput" rows="8" spellcheck="false" placeholder="Geografie&#9;Wie heisst die Hauptstadt der Schweiz?&#9;Bern&#9;100" aria-label="Tabelle einfügen"></textarea>
-    <div id="tablePreview" class="table-preview small" role="status"></div>
-    <div class="segmented" role="group" aria-label="Hinzufügen oder ersetzen" style="margin-top:12px"><button type="button" data-tmode="add" aria-pressed="true">Zum Quiz hinzufügen</button><button type="button" data-tmode="replace" aria-pressed="false">Alle Fragen ersetzen</button></div>
-    <div class="toolbar" style="margin-top:14px"><button class="btn primary" id="tableApply" type="button">Fragen übernehmen</button><button class="btn ghost" id="tableTemplate" type="button">Vorlage herunterladen</button></div>
-    <div class="error" id="tableError" role="alert"></div>
   </div>
 </div>
 

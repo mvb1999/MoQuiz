@@ -1,9 +1,8 @@
 // Neue Funktionen: Einsatz-Joker, 50:50, Hörfragen, weiteres Handy, Rückblick,
-// Tastenkürzel, Fragen aus Tabelle, Kurzlink.
-const fs = require('fs');
+// Tastenkürzel, Kurzlink.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
-const { BASE, sleep, runner, expect } = require('./lib');
+const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
 (async () => {
   const server = await startServer();
@@ -45,7 +44,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', 'biel'); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', 'Bern'); await p2.click('#submitAnswer'); await sleep(700);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(600);
+    await reveal(host); await sleep(600);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
     await host.click('text=Zurück zum Board'); await sleep(800);
     expect(team('Quizzards').score === 100, 'Punkte ' + team('Quizzards').score);
@@ -74,7 +73,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(team('Quizzards').fifty_used, '50:50 nicht gespeichert');
     await shot(p1, 'n03-fifty', true);
     await p1.click('#playerBody [data-mc="B"]'); await p2.click('#playerBody [data-mc="A"]'); await sleep(800);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(600);
+    await reveal(host); await sleep(600);
     expect((await host.textContent('#hostQuestion')).includes('Joker 100'), 'Host sieht Joker bei der Antwort nicht');
     await host.click('text=Automatisch bewerten'); await sleep(900);
     expect(team('Quizzards').score === 200, 'Joker-Gewinn falsch: ' + team('Quizzards').score);
@@ -88,7 +87,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Geografie 400 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', 'Biel'); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', 'Zürich'); await p2.click('#submitAnswer'); await sleep(700);
-    await host.click('text=Antworten jetzt aufdecken'); await sleep(600);
+    await reveal(host); await sleep(600);
     await host.click('.submission:has-text("Fondue") >> text=/Falsch/'); await sleep(700);
     expect(team('Fondue').score === 0, 'Einsatz nicht abgezogen: ' + team('Fondue').score);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(700);
@@ -148,40 +147,6 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('#hostBuilderShortcut'); await sleep(700);
     expect(!(await host.isVisible('text=Exportieren')) && !(await host.isVisible('text=Datei importieren')), 'Export oder Import noch sichtbar');
   });
-  await step('Fragen aus einer Tabelle einfügen', async () => {
-    await host.click('#newQuiz'); await sleep(300);
-    await host.fill('#quizTitle', 'Aus Excel');
-    await host.click('#openTableImport'); await sleep(200);
-    const tsv = ['Kategorie\tFrage\tAntwort\tPunkte\tTyp\tZeit\tOptionen',
-      'Geografie\tHauptstadt der Schweiz?\tBern\t100\tAlle\t30\t',
-      'Geografie\tFluss durch Basel?\tRhein\t200\tAlle\t20\tAare | Rhein | Rhone',
-      'Musik\tWer sang Hallelujah?\tLeonard Cohen\t\tBuzzer\t15\t'].join('\n');
-    await host.fill('#tableInput', tsv); await sleep(200);
-    const prev = await host.textContent('#tablePreview');
-    expect(prev.includes('2 Kategorien mit 3 Fragen') && prev.includes('1 Multiple Choice'), 'Vorschau: ' + prev);
-    await shot(host, 'n06-table-import');
-    await host.click('#tableApply'); await sleep(300);
-    await host.click('#saveQuiz'); await sleep(800);
-    const board = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1]);
-    expect(board.length === 2 && board[0].questions.length === 2, 'Kategorien ' + board.length);
-    expect(board[0].questions[1].prompt.endsWith('C) Rhone') && board[0].questions[1].correct_answer === 'B) Rhein', 'Multiple Choice falsch');
-    expect(board[1].questions[0].question_type === 'buzzer' && board[1].questions[0].points === 100 && board[1].questions[0].duration_seconds === 15, 'Buzzer-Frage falsch');
-  });
-  await step('CSV mit Semikolon und Anführungszeichen', async () => {
-    const r = await host.evaluate(() => { const x = tableToCategories('Kategorie;Frage;Antwort\n"Geo";"Frage mit ""Zitat""; und Semikolon";Bern'); return { n: x.count, p: x.cats[0]?.questions[0]?.prompt }; });
-    expect(r.n === 1 && r.p === 'Frage mit "Zitat"; und Semikolon', JSON.stringify(r));
-    const r2 = await host.evaluate(() => tableToCategories('Geo\tWelche Farbe?\tC\t\t\t\tRot\tGrün\tBlau').cats[0].questions[0]);
-    expect(r2.format === 'mc' && r2.correctLetter === 'C' && r2.options[2] === 'Blau', 'Optionen in eigenen Spalten: ' + JSON.stringify(r2.options));
-  });
-  await step('Vorlage für Excel herunterladen', async () => {
-    await host.click('#newQuiz'); await sleep(300);
-    await host.click('#openTableImport'); await sleep(200);
-    const [dl] = await Promise.all([host.waitForEvent('download'), host.click('#tableTemplate')]);
-    const txt = fs.readFileSync(await dl.path(), 'utf8');
-    expect(txt.startsWith('﻿Kategorie;Frage;Antwort'), 'Vorlage beginnt falsch');
-    await host.keyboard.press('Escape');
-  });
-
   await browser.close(); server.close();
   process.exit(done() ? 1 : 0);
 })();

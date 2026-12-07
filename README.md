@@ -57,8 +57,10 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Quiz verwalten
 
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Farbe, Bild oder Audio. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol.
+- **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
+
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
-- **Aus Tabelle einfügen:** Im Editor Zeilen aus Excel, Numbers oder Google Sheets kopieren und einfügen. Spalten: Kategorie, Frage, Antwort, Punkte, Typ, Zeit, Optionen (mit oder ohne Überschrift; Pflicht sind Kategorie und Frage). Multiple-Choice-Optionen mit `|` trennen oder in eigene Spalten schreiben, als Antwort den Buchstaben oder den Text angeben. «Vorlage herunterladen» liefert eine CSV-Datei für Excel.
 
 ## Tastenkürzel (Host-Steuerung)
 
@@ -91,7 +93,7 @@ Lösung zeigen, Rangliste, Überraschungsfelder, Finalrunde und Siegerehrung ver
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Joker, 50:50, Hörfrage, Finalrunde, Rückblick, Editor, Tabellen-Import, Tastenkürzel, Bestätigungsfenster, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage, Farbfrage, Buzzer, Joker, 50:50, Hörfrage, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

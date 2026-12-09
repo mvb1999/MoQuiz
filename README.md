@@ -60,6 +60,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Gestaltung
 
 - Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
+- Nie scrollen: Startseite, Handy, Host und Beamer passen in die Bildschirmhöhe. Abstände, Logo, Board-Felder, Bilder und Podest wachsen und schrumpfen mit der Höhe. Nur eine lange Aufzählliste scrollt in ihrem eigenen Feld, nie die Seite. Ausnahme ist der Editor, weil ein Quiz mit 25 Fragen nicht auf einen Bildschirm passt.
 - Bei Multiple Choice zeigt der Beamer die Lösung nur über das grün markierte Feld, ohne zusätzliche Lösungszeile.
 - Kreuz und Plus in runden Knöpfen sind gezeichnete Symbole, damit sie unabhängig von der Schrift genau in der Mitte sitzen.
 - Stil «MOQUIZ-Look mit Apple-Ordnung»: Creme, Gelb, Pink, Teambilder und das 3D-Board bleiben; dazu viel Weissraum, weisse Karten ohne Rahmen mit grossen Radien, Felder ohne Rahmen auf heller Fläche und Pillenknöpfe (Schwarz = Hauptaktion, Gelb = «Quiz hosten», Sand = alles andere). Innerhalb einer Karte trennen feine Linien. Titel stehen in normaler Schreibweise.
@@ -114,6 +115,7 @@ Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein
   cd tests && npm ci && npx playwright install chromium && npm test
   ```
   Mit `MOQUIZ_SHOTS=ordner npm test` werden zusätzlich Screenshots gespeichert.
+  `keinscroll.test.js` prüft jede Spielsituation auf kleinen Handys (Safari mit Leisten), Laptops und Beamern: Keine Seite darf höher oder breiter als der Bildschirm sein. Mit `MOQUIZ_AUDIT=1` gibt der Test jede Messung aus.
 - **Datenbank** (`tests/sql/`): Spielt alle Migrationen in eine leere PostgreSQL-Datenbank ein und prüft Rechte und Funktionen mit den Rollen `anon` und `authenticated`.
   ```
   PGHOST=localhost PGPORT=5432 PGPASSWORD=… bash tests/sql/run.sh

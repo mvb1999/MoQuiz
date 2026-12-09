@@ -60,6 +60,8 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Gestaltung
 
 - Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
+- Eine Karte pro Seite: Board, Frage, Quizliste und Kategorien im Editor stehen je in einer kräftig umrandeten Karte, innen trennen nur feine Linien. Seitenleiste, Teamliste, Antworten, Lösung und Infozeilen stehen ohne Rahmen direkt auf dem Hintergrund.
+- Nebenaktionen sind unterstrichene Textschalter; nur Hauptaktionen (Starten, Abgeben, Bewerten) bleiben gefüllte Knöpfe.
 - Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld, ohne Rahmen um den Bildschirm. Multiple-Choice-Optionen sind weiss, die gewählte Option färbt sich ein. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Finalrunde, Nachbuzzern) bleibt als Hinweis sichtbar.
 - Die Host-Steuerung kommt ohne Scrollen aus: Antworten erscheinen als kompakte Kacheln, die Teamliste zeigt eine Zeile pro Team (±100 beim Darüberfahren).
 - Kopfzeile: abgemeldet nur «Anmelden», angemeldet «Meine Quizzes» und «Abmelden».

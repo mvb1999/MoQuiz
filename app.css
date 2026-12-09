@@ -769,3 +769,102 @@ button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
 .zoom-stage img{display:block;flex:none;max-width:none;height:auto;margin:auto;user-select:none;-webkit-user-drag:none}
 .zoom-close{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;border-radius:50%;border:1.5px solid #fff;background:rgba(0,0,0,.55);color:#fff;font-size:28px;line-height:1;display:grid;place-items:center;cursor:pointer;z-index:2}
 .zoom-close:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+
+/* =====================================================================
+   Variante B: eine kräftige Karte pro Seite, innen feine Linien statt Kästchen.
+   Nebensachen (Seitenleiste, Hinweise, Zusatzknöpfe) stehen ohne Rahmen auf dem Hintergrund.
+   ===================================================================== */
+:root{--hair:#e3dccf}
+
+/* Knöpfe: nur der Hauptknopf hat Fläche und Rahmen; alle anderen sind Textknöpfe */
+.btn:not(.primary):not(.green):not(.red){background:transparent;border-color:transparent;box-shadow:none;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
+.btn:not(.primary):not(.green):not(.red):hover:not(:disabled){background:rgba(17,17,17,.06)}
+.btn.green,.btn.red{border-color:transparent}
+.btn.is-on,.btn.is-on:hover:not(:disabled){background:var(--ink)!important;color:#fff;text-decoration:none}
+.mc-letter{border:0;background:transparent;width:1.2em;height:auto;font-size:inherit;font-weight:800;color:var(--muted)}
+.scr-q .chip{font-size:clamp(15px,1.3vw,26px)}
+.topbar .btn.smallbtn{border-color:transparent;background:transparent;text-decoration:underline;text-underline-offset:3px}
+.modal-close{border-color:transparent;background:transparent;font-size:24px}
+
+/* Startseite: «Mitspielen» ist die Karte, «Quiz hosten» steht frei daneben */
+.host-card{background:transparent;border:0;padding:6px 0 0}
+
+/* Seitenleiste ohne Karten */
+.sticky-side .card{background:transparent;border:0;padding:0}
+.sticky-side{gap:18px}
+.side-teams .section-title{padding-bottom:6px;border-bottom:1.5px solid var(--ink)}
+.teamrow{border-bottom-color:var(--hair)}
+.side-tools .btn{padding:6px 0!important;justify-content:flex-start;text-decoration:underline;text-underline-offset:3px}
+.side-tools .btn:hover:not(:disabled){background:transparent;text-decoration-thickness:2.5px}
+.leave-room{background:transparent!important;border-color:transparent!important;box-shadow:none!important;justify-content:flex-start;padding:6px 0;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-weight:700}
+
+/* Board: eine Karte, Felder durch Linien getrennt */
+.board{gap:0;border:2px solid var(--ink);border-radius:16px;overflow:hidden;background:#fff}
+.category-col{gap:0;border-left:1px solid var(--hair)}
+.category-col:first-child{border-left:0}
+.category-title{border:0;border-radius:0;border-bottom:2px solid var(--ink)}
+.qcell,.screen .qcell{border:0;border-radius:0;box-shadow:none;border-top:1px solid var(--hair)}
+.category-title+.qcell{border-top:0}
+button.qcell:hover:not(:disabled){transform:none;box-shadow:none;background:var(--yellow-soft)}
+button.qcell:active:not(:disabled){transform:none;box-shadow:none;background:var(--yellow)}
+.qcell.used{border:0;border-top:1px solid var(--hair);background:#faf7f1}
+.screen .board{border-width:3px;border-radius:22px}
+
+/* Fragebühne: Angaben als Textzeile, Antworten als Zeilen, Lösung als Text */
+.question-stage .chips,.scr-q .chips,.player-badges{gap:4px 14px}
+.question-stage .chip,.scr-q .chip,.player-badges .chip{border:0;background:transparent;padding:0;color:var(--muted);font-weight:700}
+.question-stage .chip.yellow,.scr-q .chip.yellow,.player-badges .chip.yellow{color:var(--ink)}
+.question-stage .chip.pink,.scr-q .chip.pink,.player-badges .chip.pink,.question-stage .chip.ink,.scr-q .chip.ink,.player-badges .chip.ink{color:#b0246b;background:transparent}
+.submission-list{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 18px}
+.submission{border:0;border-top:1px solid var(--hair);border-radius:0;background:transparent;padding:8px 2px}
+.submission.is-good,.submission.is-bad{background:transparent}
+.submission.sug-match,.submission.sug-nearest,.submission.sug-close{box-shadow:none}
+.submission.sug-match .tb-name,.submission.sug-nearest .tb-name{color:#1f6b33}
+.grade .btn,.grade .btn:not(.primary){border-color:transparent;text-decoration:none}
+.grade .btn.secondary,.grade .btn.ghost{background:#f0ece4!important}
+.solution{background:transparent;border:0;border-radius:0;padding:0}
+.solution strong{color:var(--muted);font-weight:700;margin-right:8px}
+.question-controls .solution{margin-top:0}
+.winner{background:transparent;border:0;padding:0;color:#1f6b33}
+.tbar{border:0;background:var(--hair)}
+.dirty-note{border:0}
+
+/* Bibliothek und Editor: eine Karte, Einträge durch Linien getrennt */
+.library-item{border:0;border-top:1px solid var(--hair);border-radius:0;background:transparent;padding:13px 2px}
+.library-list .library-item:first-child{border-top:0}
+.title-input{background:transparent!important;border:0;border-bottom:1.5px solid var(--hair);border-radius:0;padding:6px 2px}
+.title-input:focus{border-bottom-color:var(--ink);box-shadow:none}
+.cat-list{gap:0;border:2px solid var(--ink);border-radius:16px;background:#fff;overflow:hidden}
+.cat{border:0;border-top:1px solid var(--hair);border-radius:0;background:transparent}
+.cat:first-child{border-top:0}
+
+/* Handy: keine Kästchen um Texte */
+.unit-hint{border:0;background:transparent;padding:0;color:var(--muted)}
+.submitted{background:transparent;border:0;border-top:1px solid var(--hair);border-radius:0;padding:14px 2px 0;text-align:center;font-weight:700}
+.submitted .ans{font-size:22px}
+.player-card .solution{margin-top:16px;padding-top:12px;border-top:1px solid var(--hair);font-size:20px}
+.est-row{border:0;border-top:1px solid var(--hair);border-radius:0;background:transparent;padding:14px 2px}
+.est-row.sol{background:transparent}
+.lchip{border-color:transparent;background:#fff}
+.lchip.peer{border:1.5px dashed #9aa2ff}
+.extra-note{border:0}
+
+/* Beamer: eine Karte für die Frage, Antworten durch Linien getrennt */
+.scr-ans{border:0;border-top:3px solid var(--hair);border-radius:0;background:transparent;padding:clamp(8px,.8vw,14px) 2px;animation:none}
+.scr-ans.good{background:transparent;border-top-color:var(--green2)}
+.scr-ans.bad{background:transparent;border-top-color:var(--hair);color:#8a8276}
+.scr-ans .mark{border:0;top:clamp(6px,.6vw,12px);right:0}
+.scr-solution{background:transparent;border:0;border-top:3px solid var(--ink);border-radius:0;padding:clamp(10px,1.4vh,18px) 0 0}
+.scr-winner{background:transparent;border:0;padding:0;color:#1f6b33}
+.scr-unit{border:0;background:transparent;padding:0;color:var(--muted)}
+.scr-joinmini{border:0;background:transparent}
+.scr-teams .tchip{border:0;background:transparent}
+.scr-rank-row{border:0;border-top:2px solid var(--hair);border-radius:0;background:transparent}
+.ctile{border:0;background:transparent}
+.tlane{border:0;border-top:2px solid var(--hair);border-radius:0;background:transparent}
+
+/* Variante B: Rückblick und Aufzählliste */
+.recap-chart{border:2px solid var(--ink);border-radius:16px}
+.award{border:0;border-top:1px solid var(--hair);border-radius:0;background:transparent;padding:12px 2px}
+.award:first-child{border-top:0}
+.list-add .btn.primary{box-shadow:none}

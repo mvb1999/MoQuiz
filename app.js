@@ -203,7 +203,7 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
 /* =========================================================
    Aufzählfrage: In 45 Sekunden so viele Antworten wie möglich nennen
    Die letzte Zeile der Frage lautet «Aufzählen: so viele wie möglich». Die Lösung ist
@@ -319,6 +319,182 @@ function listChips(r, { teamId = null } = {}) {
     const label = it.s === 'fix' ? `${safe(it.m)}<small>${safe(it.t)}</small>` : safe(it.t);
     return teamId && it.s !== 'dup' ? `<button type="button" class="lchip ${it.s}" title="${title}, antippen zum Ändern" onclick="toggleListItem('${teamId}',${n})">${label}</button>` : `<span class="lchip ${it.s}" title="${title}">${label}</span>`;
   }).join('')}</div>`;
+}
+/* =========================================================
+   Reihum: Die Teams nennen nacheinander je einen Begriff aus der Liste, 10 Sekunden pro Zug.
+   Wer in dieser Zeit nichts Gültiges abgibt, scheidet aus; das letzte Team gewinnt die Punkte.
+   Die letzte Zeile der Frage lautet «Reihum: 10 Sekunden pro Team», die Lösung ist eine Liste
+   wie bei der Aufzählfrage (gleiche Toleranz für Tippfehler). Schiedsrichter ist der Host: Er
+   prüft die Begriffe, führt die Zeit und verteilt den Spielstand als ui.chain an alle Geräte.
+   Die Handys schicken ihre Versuche über den Broadcast-Kanal ('chain').
+   ========================================================= */
+const CHAIN_HINT = 'Reihum: 10 Sekunden pro Team';
+const CHAIN_MS = 10000, CHAIN_GRACE = 700;
+function parseChain(prompt) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').trimEnd().split('\n');
+  return lines.length > 1 && lines.at(-1).trim() === CHAIN_HINT ? { text: lines.slice(0, -1).join('\n').trim() } : null;
+}
+const composeChain = text => String(text || '').trim() + '\n\n' + CHAIN_HINT;
+const isChain = q => !!q && !!parseChain(q.prompt);
+/* Reihum, Host: Spiel starten, Versuche prüfen, Zeit führen */
+let chainTimer = 0, chainIdx = null, chainLocalUntil = 0, chainPending = null, chainDraft = '', chainFocusNext = false, chainLastTick = null;
+async function chainIndex(q) {
+  if (chainIdx?.qid === q.id) return chainIdx.idx;
+  if (!hostQuestionDetails) await refreshState();
+  const idx = await listIndexFor(hostQuestionDetails?.correct_answer || '');
+  chainIdx = { qid: q.id, idx }; return idx;
+}
+async function startChain(q) {
+  const order = shuffled(teamsState.map(t => t.id));
+  if (!order.length) { toast('Noch keine Teams im Raum'); return; }
+  try { await chainIndex(q); } catch (e) { toast(errText(e)); return; }
+  const now = Date.now();
+  setUi({ intro: { qid: q.id }, chain: { qid: q.id, order, out: [], turn: order[0], seq: 1, until: now + CHAIN_MS, used: [], tries: [], winner: null, over: false, paused: false, left: 0, points: q.points } });
+  playFx('start'); runChainClock();
+}
+function runChainClock() { clearInterval(chainTimer); chainTimer = setInterval(chainTick, 200); }
+function chainTick() {
+  const c = ui.chain, q = activeQuestion;
+  if (current.mode !== 'host' || !c || c.over || !q || c.qid !== q.id) { clearInterval(chainTimer); chainTimer = 0; return; }
+  if (!c.paused && Date.now() > c.until + CHAIN_GRACE) chainEliminate(c.turn, c.seq);
+}
+function chainNext(c, fromId) {
+  const i = c.order.indexOf(fromId);
+  for (let s = 1; s <= c.order.length; s++) { const id = c.order[(i + s) % c.order.length]; if (!c.out.includes(id)) return id; }
+  return null;
+}
+function chainEliminate(teamId, seq) {
+  const c = structuredClone(ui.chain); if (!c || c.over || c.turn !== teamId || c.seq !== seq) return;
+  c.out.push(teamId);
+  const alive = c.order.filter(id => !c.out.includes(id));
+  if (c.order.length > 1 && alive.length <= 1) return finishChain(c, alive[0] || null);
+  if (!alive.length) return finishChain(c, null);
+  Object.assign(c, { turn: chainNext(c, teamId), seq: c.seq + 1, until: Date.now() + CHAIN_MS, tries: [] });
+  setUi({ chain: c }); playFx('wrong');
+}
+async function finishChain(c, winnerId) {
+  Object.assign(c, { over: true, winner: winnerId, turn: null, seq: c.seq + 1, tries: [] });
+  clearInterval(chainTimer); chainTimer = 0;
+  setUi({ chain: c });
+  if (winnerId) { playFx('correct'); await hostCall('host_award_points', { p_team_id: winnerId, p_delta: c.points || 0 }); await refreshState(); }
+}
+async function onChainAttempt(p) {
+  const q = activeQuestion; let c = ui.chain;
+  if (!p || !c || c.over || !q || c.qid !== q.id || p.qid !== q.id) return;
+  if (c.used.some(u => u.id === p.id) || c.tries.some(t => t.id === p.id)) { broadcastUi(); return; }
+  if (p.team !== c.turn || p.seq !== c.seq || c.paused || Date.now() > c.until + CHAIN_GRACE) return;
+  const idx = await chainIndex(q);
+  c = ui.chain; if (!c || c.over || p.team !== c.turn || p.seq !== c.seq) return;
+  const text = String(p.text || '').trim().slice(0, 60); if (!text) return;
+  const m = matchListEntry(idx, text);
+  if (!m) return chainTry(p, text, 'unbekannt');
+  if (c.used.some(u => u.k === m.i)) return chainTry(p, text, 'doppelt');
+  chainAccept(p, text, idx.items[m.i], m.i);
+}
+function chainTry(p, text, why) { const c = structuredClone(ui.chain); c.tries = [...c.tries, { t: p.team, text, why, id: p.id }].slice(-6); setUi({ chain: c }); }
+function chainAccept(p, text, label, key) {
+  const c = structuredClone(ui.chain);
+  c.used.push({ t: p.team, text, m: label, k: key, id: p.id });
+  Object.assign(c, { turn: chainNext(c, p.team), seq: c.seq + 1, until: Date.now() + CHAIN_MS, tries: [] });
+  setUi({ chain: c }); playFx('join');
+}
+/* Host lässt einen abgelehnten Begriff doch gelten (z.B. ein Name, der in der Liste fehlt) */
+function chainAllow(id) {
+  const c = ui.chain; const t = c?.tries.find(x => x.id === id); if (!t || c.over || t.t !== c.turn) return;
+  chainAccept({ team: t.t, id: t.id }, t.text, t.text, 'x' + listKey(t.text) + ':' + t.id);
+}
+function chainTogglePause() {
+  const c = structuredClone(ui.chain); if (!c || c.over) return;
+  if (c.paused) Object.assign(c, { paused: false, until: Date.now() + (c.left || CHAIN_MS) });
+  else Object.assign(c, { paused: true, left: Math.max(0, c.until - Date.now()) });
+  setUi({ chain: c });
+}
+/* Alle Geräte: Restzeit des laufenden Zugs (die Uhren der Geräte gehen nie ganz gleich) */
+function syncChainClock(prev) {
+  const c = ui.chain;
+  if (c?.sentAt) chainLocalUntil = Date.now() + (c.until - c.sentAt);
+  if (chainPending && (!c || c.seq !== chainPending.seq || c.tries.some(t => t.id === chainPending.id))) chainPending = null;
+  if (current.mode === 'player' && c && !c.over && c.turn === current.teamId && (prev?.chain?.turn !== c.turn || prev?.chain?.seq !== c.seq)) { vibrate(70); chainFocusNext = true; chainDraft = ''; }
+}
+function chainLeftMs() {
+  const c = ui.chain; if (!c || c.over) return 0;
+  if (c.paused) return c.left || 0;
+  return Math.max(0, (current.mode === 'host' ? c.until : chainLocalUntil) - Date.now());
+}
+function updateChainClocks() {
+  const els = document.querySelectorAll('[data-chain-clock]'); if (!els.length) return;
+  const ms = chainLeftMs(), s = Math.ceil(ms / 1000), paused = !!ui.chain?.paused;
+  els.forEach(el => {
+    el.style.setProperty('--p', Math.min(1, ms / CHAIN_MS).toFixed(3));
+    el.classList.toggle('is-low', !paused && ms <= 3000);
+    const t = el.querySelector('[data-chain-left]'); if (t) t.textContent = paused ? 'Pause' : String(s);
+  });
+  const key = ui.chain ? ui.chain.seq + ':' + s : null;
+  if (!paused && s > 0 && s <= 3 && key !== chainLastTick) { chainLastTick = key; playFx('tick'); }
+}
+/* Handy: Begriff abschicken; ohne Antwort des Hosts wird zweimal nachgefragt */
+function sendChainAttempt(text) {
+  const c = ui.chain; if (!c || c.over || c.turn !== current.teamId) return;
+  const p = { qid: c.qid, team: current.teamId, seq: c.seq, text: text.slice(0, 60), id: Math.random().toString(36).slice(2, 10) };
+  chainPending = p; sendBroadcast('chain', p); render();
+  const again = n => setTimeout(() => {
+    const cc = ui.chain; if (chainPending?.id !== p.id || cc?.seq !== p.seq) return;
+    sendBroadcast('chain', p); if (n < 2) again(n + 1);
+  }, 1300);
+  again(1);
+}
+const chainClock = (big = false) => `<div class="chain-clock ${big ? 'big' : ''}" data-chain-clock><span data-chain-left></span></div>`;
+const teamEmoji = t => (t && splitTeam(t.name).emoji) || '';
+function chainTerms(c, { last = 0, cls = 'lchip ok', newest = false } = {}) {
+  let list = last ? c.used.slice(-last) : c.used; if (newest) list = [...list].reverse();
+  return list.map(u => `<span class="${cls}">${teamEmoji(getTeam(u.t)) ? `<i aria-hidden="true">${teamEmoji(getTeam(u.t))}</i>` : ''}${safe(u.m || u.text)}</span>`).join('');
+}
+function hostChainHtml(q) {
+  const c = ui.chain?.qid === q.id ? ui.chain : null;
+  const head = `<div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div></div><div class="question-prompt">${safe(promptText(q))}</div>`;
+  if (!c) return `<div class="question-stage">${head}<div class="status-line">Spiel wird gestartet …</div></div>`;
+  const turn = getTeam(c.turn), w = getTeam(c.winner);
+  const order = c.order.map(id => getTeam(id)).filter(Boolean).map(t => `<span class="chain-team ${c.out.includes(t.id) ? 'is-out' : ''} ${t.id === c.turn ? 'is-turn' : ''} ${t.id === c.winner ? 'is-win' : ''}">${teamBadge(t)}</span>`).join('');
+  const tries = !c.over ? c.tries.filter(t => t.t === c.turn).map(t => `<div class="chain-try"><span><s>${safe(t.text)}</s> <small>${t.why === 'doppelt' ? 'schon genannt' : 'nicht in der Liste'}</small></span><button class="btn smallbtn" onclick="chainAllow('${t.id}')">Gelten lassen</button></div>`).join('') : '';
+  const tools = c.over ? `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`
+    : `<button class="btn ${c.paused ? 'primary' : ''}" onclick="chainTogglePause()">${c.paused ? 'Weiter' : 'Pause'}</button><button class="btn" onclick="finishQuestion()">Zurück zum Board</button>`;
+  return `<div class="question-stage chain-stage">${head}
+    ${c.over ? `<div class="winner">${w ? `${teamBadge(w)} ist das letzte Team und erhält ${c.points} Punkte.` : 'Kein Team ist übrig.'}</div>` : `<div class="chain-now">${turn ? teamBadge(turn) : ''}<span>ist dran</span>${chainClock()}</div>`}
+    <div class="chain-order">${order}</div>
+    ${tries ? `<div class="chain-tries">${tries}</div>` : ''}
+    <div class="chain-count">${plural(c.used.length, 'Begriff', 'Begriffe')}</div>
+    <div class="lchips chain-terms">${chainTerms(c)}</div>
+    <div class="question-controls"><div class="toolbar">${tools}</div></div>
+  </div>`;
+}
+function screenChain(q) {
+  const c = ui.chain?.qid === q.id ? ui.chain : null;
+  if (!c) return `<div class="scr-q"><div class="scr-prompt">${safe(promptText(q))}</div></div>`;
+  const turn = getTeam(c.turn), w = getTeam(c.winner), max = 60, more = Math.max(0, c.used.length - max);
+  const order = c.order.map(id => getTeam(id)).filter(Boolean).map(t => `<span class="sc-team ${c.out.includes(t.id) ? 'is-out' : ''} ${t.id === c.turn ? 'is-turn' : ''} ${t.id === c.winner ? 'is-win' : ''}">${teamBadge(t)}</span>`).join('');
+  const tries = !c.over ? c.tries.filter(t => t.t === c.turn).slice(-3).map(t => `<s>${safe(t.text)}</s>`).join('') : '';
+  return `<div class="scr-q scr-chain">
+    <div class="sc-top"><div class="sc-prompt">${safe(promptText(q))}</div>${c.over ? '' : `<div class="sc-now">${turn ? `<div class="sc-who">${teamBadge(turn)}</div>` : ''}${chainClock(true)}</div>`}</div>
+    <div class="sc-order">${order}</div>
+    ${c.over ? `<div class="sc-win">🏆 ${w ? `${teamBadge(w)} gewinnt` : 'Kein Team ist übrig'}</div>` : tries ? `<div class="sc-tries">${tries}</div>` : ''}
+    <div class="sc-terms">${chainTerms({ used: c.used.slice(-max) }, { cls: 'sc-term', newest: true })}${more ? `<span class="sc-more">+${more}</span>` : ''}</div>
+  </div>`;
+}
+function playerChain(q) {
+  const c = ui.chain?.qid === q.id ? ui.chain : null, me = current.teamId;
+  const head = `<div class="player-prompt chain-prompt">${safe(promptText(q))}</div>`;
+  if (!c) return head + `<div class="status-big muted">Gleich geht es los</div>`;
+  const recent = c.used.length ? `<div class="lchips chain-recent">${chainTerms(c, { last: 12, newest: true })}</div>` : '';
+  const turn = getTeam(c.turn), w = getTeam(c.winner);
+  if (c.over) return head + (w ? (w.id === me ? `<div class="chain-end"><div class="big-emoji">🏆</div><div class="status-big ok">Ihr seid das letzte Team!</div></div>` : `<div class="chain-end"><div class="status-big">${safe(teamLabel(w))} gewinnt</div></div>`) : `<div class="status-big">Kein Team ist übrig</div>`) + recent;
+  if (!c.order.includes(me)) return head + `<div class="status-big muted">Diese Runde spielt ihr nicht mit</div>` + recent;
+  if (c.out.includes(me)) return head + `<div class="status-big muted">Ihr seid ausgeschieden</div>${turn ? `<div class="waiting">${safe(teamLabel(turn))} ist dran</div>` : ''}` + recent;
+  if (c.turn !== me) return head + `<div class="chain-turn"><div class="status-big">${safe(teamLabel(turn))} ist dran</div>${chainClock()}</div>` + recent;
+  const no = c.tries.filter(t => t.t === me).slice(-1)[0];
+  const pending = chainPending && chainPending.seq === c.seq;
+  return head + `<div class="chain-turn is-me"><div class="status-big ok">Ihr seid dran!</div>${chainClock()}</div>
+    <form id="chainForm" class="chain-form" autocomplete="off"><input id="chainInput" placeholder="Begriff eintippen" autocapitalize="sentences" autocorrect="off" spellcheck="false" enterkeyhint="send" maxlength="60" aria-label="Begriff"><button class="btn primary" type="submit" ${c.paused ? 'disabled' : ''}>Abgeben</button></form>
+    <div class="chain-msg ${pending ? '' : no ? 'is-no' : ''}">${pending ? `«${safe(chainPending.text)}» wird geprüft …` : no ? `«${safe(no.text)}» ${no.why === 'doppelt' ? 'wurde schon genannt' : 'zählt nicht'}` : ''}</div>` + recent;
 }
 /* Schätzfrage: Die letzte Zeile der Frage nennt das Format der Angabe, z.B. "Angabe in kg"
    oder "Angabe als Zahl". Die Lösung ist eine Zahl; gewertet wird, wer am nächsten liegt. */
@@ -849,7 +1025,7 @@ setInterval(() => { if (current.roomId && document.visibilityState === 'visible'
    ========================================================= */
 const uiKey = () => 'moquizUi:' + current.roomId;
 function loadHostUi() { const saved = storageJson(uiKey(), null); ui = { ...defaultUi(), ...(saved || {}) }; hostWagers = storageJson('moquizWagers:' + current.roomId, {}) || {}; }
-function broadcastUi() { sendBroadcast('ui', ui); }
+function broadcastUi() { sendBroadcast('ui', ui.chain ? { ...ui, chain: { ...ui.chain, sentAt: Date.now() } } : ui); }
 function setUi(patch) {
   const prev = ui;
   ui = { ...ui, ...patch, rev: (ui.rev || 0) + 1 };
@@ -858,6 +1034,7 @@ function setUi(patch) {
 }
 function applyUi(next) {
   const prev = ui; ui = { ...defaultUi(), ...next };
+  syncChainClock(prev);
   if (current.mode === 'player' && ui.final?.stage === 'wager' && myWager != null && !(ui.final.ready || []).includes(current.teamId)) {
     sendBroadcast('wager', { teamId: current.teamId, amount: myWager, qid: ui.final.qid });
   }
@@ -884,6 +1061,7 @@ function onBroadcast(event, p) {
     case 'hello': if (current.mode === 'host') { broadcastUi(); sendBroadcast('sound', { on: Sfx.enabled }); } break;
     case 'sound': if (hostLike() && !!p.on !== Sfx.enabled) { Sfx.enabled = !!p.on; render(); } break;
     case 'tlist': onTeamList(p); break;
+    case 'chain': if (current.mode === 'host') onChainAttempt(p); break;
     case 'room-closed': if (current.mode !== 'host') roomGone('Der Raum wurde geschlossen.'); break;
     case 'screen-alive': lastScreenAlive = Date.now(); break;
     case 'grade': onGradeEvent(p); break;
@@ -1016,16 +1194,18 @@ const audioHere = () => soundOwner() || (!!audioHereQid && audioHereQid === room
 const heldForAudio = q => !!q && (!!q.audio_url || isTempo(q)) && q.question_type !== 'buzzer';
 /* Aufgaben mit mehreren Schritten (Farbe mischen, aufzählen): zuerst erklären Beamer und Handys
    die Aufgabe, der Timer wartet; der Host startet mit «Aufgabe starten». */
-const needsIntro = q => !!q && (!!colorTaskOf(q) || !!parseList(q.prompt)) && q.question_type !== 'buzzer' && !(q.question_type === 'team' && roomState?.rebound);
+const needsIntro = q => !!q && (isChain(q) || ((!!colorTaskOf(q) || !!parseList(q.prompt)) && q.question_type !== 'buzzer' && !(q.question_type === 'team' && roomState?.rebound)));
 const introPending = q => needsIntro(q) && ui.intro?.qid !== q.id;
 function introText(q) {
   const all = qType(q) === 'all';
+  if (isChain(q)) return 'Reihum nennt jedes Team einen passenden Begriff, pro Zug habt ihr 10 Sekunden. Wer nichts Gültiges abgibt, scheidet aus. Schon genannte Begriffe zählen nicht, Tippfehler sind erlaubt. Das letzte Team gewinnt.';
   if (colorTaskOf(q)) return 'Mischt mit den drei Reglern die Farbe, die im grauen Teil des Logos fehlt. ' + (all ? 'Das Team, das der Originalfarbe am nächsten kommt, gewinnt.' : 'Ab 90 % Übereinstimmung gibt es die Punkte.');
   return 'Tippt in 45 Sekunden so viele Antworten wie möglich ein, jede mit Enter. Tippfehler sind erlaubt, doppelte zählen einmal. ' + (all ? 'Das Team mit den meisten gültigen Antworten gewinnt.' : '') + ' Mehrere Handys im selben Team zählen zusammen.';
 }
 async function startIntro() {
   const q = activeQuestion;
   if (current.mode !== 'host' || !introPending(q)) return;
+  if (isChain(q)) return startChain(q);
   setUi({ intro: { qid: q.id } }); playFx('start');
   if (roomState.question_paused) await hostCall('host_toggle_pause');
   await refreshState();
@@ -1200,6 +1380,7 @@ function timerBlock(cls = '') {
   return `<div class="timer-block ${cls}"><div class="timer" data-timer></div><div class="tbar" data-tbar><i></i></div></div>`;
 }
 function updateTimers() {
+  updateChainClocks();
   const rem = remainingSeconds();
   const buzzWait = qType(activeQuestion) === 'buzzer' && !roomState?.buzzer_winner_team_id;
   const total = Math.max(roundTotal, Number(activeQuestion?.duration_seconds) || 0, rem || 0);
@@ -1236,7 +1417,7 @@ function questionBadges(q, { forHost = false } = {}) {
   if (q.audio_url || q.has_audio) chips.push(`<span class="chip">🎵 Hörfrage</span>`);
   if (current.mode === 'player') return chips.join(' ');
   if (isRebound()) chips.push(`<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`);
-  else chips.push(`<span class="chip">${typeLabel(q.question_type)}</span>`);
+  else chips.push(`<span class="chip">${isChain(q) ? 'Reihum' : typeLabel(q.question_type)}</span>`);
   return chips.join(' ');
 }
 function podiumHtml() {
@@ -1318,7 +1499,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1336,6 +1517,7 @@ function renderHostBoard() {
 }
 function renderHostQuestion() {
   const q = activeQuestion; if (!q) { setHtml('hostQuestion', '<div class="card"><p>Frage wird geladen …</p></div>'); return; }
+  if (isChain(q) && !introPending(q)) { setHtml('hostQuestion', hostChainHtml(q)); if (ui.chain?.qid === q.id && !ui.chain.over && !chainTimer) runChainClock(); return; }
   const mc = parseMC(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id), ct = colorTaskOf(q);
   const tp = isTempo(q), tStage = tp ? (tempoOpen(q) ? 'open' : tempoExplain(q) ? 'explain' : 'listen') : null;
   const correct = hostQuestionDetails?.correct_answer || '';
@@ -1541,6 +1723,7 @@ function screenQuestion() {
   else if (q.question_type === 'team' && !rows.some(r => r.sub?.submitted_at)) status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
+  if (isChain(q) && !introPending(q)) return screenChain(q);
   if (introPending(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}<p class="scr-intro-howto">${safe(introText(q))}</p><div class="scr-status">Gleich geht es los</div></div></div>`;
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
@@ -1666,7 +1849,11 @@ function renderPlayer() {
   $('leavePlayer').textContent = current.extra ? 'Dieses Handy abmelden' : 'Raum verlassen';
   $('extraNote').classList.toggle('hidden', !current.extra);
   const focusId = document.activeElement?.id;
-  if (setHtml('playerBody', html)) { bindPlayerBody(); if (focusId === 'listInput') $('listInput')?.focus(); }
+  if (setHtml('playerBody', html)) {
+    bindPlayerBody();
+    if (focusId === 'listInput') $('listInput')?.focus();
+    const ci = $('chainInput'); if (ci) { ci.value = chainDraft; if (focusId === 'chainInput' || chainFocusNext) { ci.focus(); chainFocusNext = false; } }
+  }
 }
 function miniBoard() {
   return `<div class="mini-board">${sortedTeams().map(t => `<div class="wager-row ${t.id === current.teamId ? 'me' : ''}"><span><b>${rankOf(t.id)}.</b> ${teamBadge(t)}</span><span class="score">${t.score}</span></div>`).join('')}</div>`;
@@ -1706,6 +1893,7 @@ function playerQuestion() {
   const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
   const badges = questionBadges(q);
+  if (isChain(q) && !introPending(q)) return playerChain(q);
   /* Schätzfrage mit Lösung: nur noch euer Tipp und die Lösung, ohne Frage und ohne Punkte */
   if (est && solShown) return estResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
   /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht; danach folgt die Erklärung */
@@ -1872,6 +2060,12 @@ function tempoDraftAnswer() {
   return bpm ? tempoAnswer(bpm) : '';
 }
 function bindPlayerBody() {
+  const cf = $('chainForm');
+  if (cf) {
+    const ci = $('chainInput');
+    ci.oninput = () => { chainDraft = ci.value; };
+    cf.onsubmit = e => { e.preventDefault(); const v = ci.value.trim().replace(/\s+/g, ' '); if (!v) return; chainDraft = ''; ci.value = ''; chainFocusNext = true; sendChainAttempt(v); };
+  }
   bindColorGame();
   bindTempoGame();
   const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; if (!buzz.disabled) noteBuzzShown(); }
@@ -2546,9 +2740,9 @@ function fromStoredQuestion(q) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
     let cl = mcLetter(q.correct_answer); if (!cl) cl = mc.options.find(o => normAnswer(o.text) === normAnswer(q.correct_answer))?.letter || 'A';
     Object.assign(base, { format: 'mc', prompt: mc.text, options: opts, correctLetter: cl });
-  } else if (parseList(q.prompt)) {
+  } else if (parseList(q.prompt) || parseChain(q.prompt)) {
     const custom = !LIST_BUILTIN[String(q.correct_answer || '').trim()];
-    Object.assign(base, { format: 'list', prompt: parseList(q.prompt).text, listSource: custom ? 'custom' : 'ch', listText: custom ? q.correct_answer : '', correct_answer: '' });
+    Object.assign(base, { format: parseChain(q.prompt) ? 'chain' : 'list', prompt: (parseList(q.prompt) || parseChain(q.prompt)).text, listSource: custom ? 'custom' : 'ch', listText: custom ? q.correct_answer : '', correct_answer: '' });
   } else if (parseEstimate(q.prompt)) {
     const est = parseEstimate(q.prompt); Object.assign(base, { format: 'estimate', prompt: est.text, unit: est.unit });
   } else if (q.audio_url) base.format = 'audio';
@@ -2602,7 +2796,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -2659,10 +2853,10 @@ function questionEditorHtml(q, ci, qi) {
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
-    : q.format === 'list' ? `<label>Gültige Antworten</label>
+    : q.format === 'list' || q.format === 'chain' ? `<label>Gültige Antworten</label>
       <div class="segmented" role="group" aria-label="Gültige Antworten">${[['ch', 'Ortschaften der Schweiz'], ['custom', 'Eigene Liste']].map(([v, l]) => `<button type="button" data-list-src="${key}:${v}" aria-pressed="${q.listSource === v}">${l}</button>`).join('')}</div>
       ${q.listSource === 'custom' ? `<textarea data-q="${key}:listText" rows="6" placeholder="Eine Antwort pro Zeile, Varianten mit / trennen, z.B.&#10;Genf / Genève&#10;Basel / Bâle">${safe(q.listText || '')}</textarea><p class="est-note" data-list-note="${key}">${plural(listEntries(q.listText).length, 'Antwort', 'Antworten')}</p>` : `<p class="est-note">Rund 3900 Ortschaften der Post, auch Dörfer wie Wengen. Deutsche und französische Namen wie Genf oder Bâle zählen auch.</p>`}
-      <p class="est-note">Die Teams tippen in 45 Sekunden so viele Antworten wie möglich. Tippfehler werden toleriert, Doppelte zählen einmal. Bei «Alle antworten» gewinnt, wer am meisten nennt.</p>`
+      <p class="est-note">${q.format === 'chain' ? 'Alle Teams spielen. Reihum nennt jedes Team einen Begriff, 10 Sekunden pro Zug. Wer nichts Gültiges nennt, scheidet aus, schon genannte Begriffe zählen nicht. Das letzte Team gewinnt die Punkte.' : 'Die Teams tippen in 45 Sekunden so viele Antworten wie möglich. Tippfehler werden toleriert, Doppelte zählen einmal. Bei «Alle antworten» gewinnt, wer am meisten nennt.'}</p>`
     : q.format === 'estimate' ? `<div class="est-fields"><div><label for="ea-${key}">Lösung (Zahl)</label><input id="ea-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" inputmode="decimal" placeholder="z.B. 6000"></div><div><label for="eu-${key}">Angabe in</label><input id="eu-${key}" data-q="${key}:unit" value="${safe(q.unit || '')}" placeholder="z.B. kg, mm, Liter"></div></div><p class="est-note" data-est-note="${key}">Die Teams sehen: «${safe(estimateHint({ unit: (q.unit || '').trim() }))}»</p>`
     : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
   const n = builderState.categories[ci].questions.length;
@@ -2971,9 +3165,9 @@ function cleanBoard() {
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
-      if (q.format === 'list') {
+      if (q.format === 'list' || q.format === 'chain') {
         if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
-        prompt = composeList(prompt);
+        prompt = q.format === 'chain' ? composeChain(prompt) : composeList(prompt);
         if (q.listSource === 'custom') {
           const lines = listEntries(q.listText);
           if (lines.length < 2) errors.push(where + ': Die eigene Liste braucht mindestens zwei Antworten.');
@@ -2993,7 +3187,7 @@ function cleanBoard() {
         if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
         if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
       }
-      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: c.question_type || 'all', duration_seconds: 45 };
+      return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.format === 'chain' ? 'all' : c.question_type || 'all', duration_seconds: 45 };
     }),
   }));
   return { board, errors };
@@ -3055,7 +3249,7 @@ setInterval(tick, 250);
    ========================================================= */
 function exposeGlobals() {
   Object.assign(window, {
-    setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam,
+    setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam, chainAllow, chainTogglePause,
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, toggleListItem, startIntro, openZoom, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,

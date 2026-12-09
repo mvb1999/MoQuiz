@@ -118,6 +118,22 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await shot(host, 'ed-aufzaehlen', true);
     await host.click('#editorCancel'); await sleep(300);
   });
+  await step('Reihum: eigene Liste, immer alle Teams, wird wieder geladen', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Reihum');
+    await host.click('[data-cat-type="0:buzzer"]'); await sleep(200);
+    await host.fill('[data-q="0:0:prompt"]', 'Nennt deutsche Rapper.');
+    await host.click('[data-format="0:0:chain"]'); await sleep(200);
+    expect((await host.textContent('.question-editor[data-open="0:0"]')).includes('10 Sekunden pro Zug'), 'Erklärung zu Reihum fehlt');
+    await host.click('[data-list-src="0:0:custom"]'); await sleep(200);
+    await host.fill('[data-q="0:0:listText"]', 'Haftbefehl\nApache 207\nShirin David');
+    await host.click('#saveQuiz'); await sleep(700);
+    const q0 = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1])[0].questions[0];
+    expect(q0.prompt === 'Nennt deutsche Rapper.\n\nReihum: 10 Sekunden pro Team' && q0.correct_answer === 'Haftbefehl\nApache 207\nShirin David' && q0.question_type === 'all', 'gespeichert: ' + JSON.stringify(q0));
+    await host.click('.library-item:has-text("Reihum") >> text=Bearbeiten'); await sleep(500);
+    expect(await host.getAttribute('[data-format="0:0:chain"]', 'aria-pressed') === 'true' && (await host.inputValue('[data-q="0:0:listText"]')).includes('Apache 207'), 'Reihum nicht wieder geladen');
+    await host.click('#editorCancel'); await sleep(300);
+  });
   await step('Fragen verschieben: die Punkte bleiben am Platz', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Verschieben');

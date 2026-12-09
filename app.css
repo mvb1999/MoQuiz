@@ -1116,3 +1116,58 @@ body[data-mode=host] .topbar,body[data-mode=builder] .topbar{margin-bottom:clamp
 .draw-form textarea{min-height:clamp(64px,13vh,110px);height:clamp(64px,13vh,110px)}
 .draw-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .dt-top .btn.smallbtn{padding:5px 11px;font-size:12px;flex:none}
+
+/* =====================================================================
+   Reihum
+   ===================================================================== */
+.chain-clock{--p:1;position:relative;width:64px;height:64px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--ink) calc(var(--p) * 360deg),var(--fill2) 0)}
+.chain-clock::before{content:'';position:absolute;inset:6px;border-radius:50%;background:#fff}
+.chain-clock span{position:relative;font-weight:700;font-size:22px;font-variant-numeric:tabular-nums}
+.chain-clock.is-low{background:conic-gradient(#ff6a2b calc(var(--p) * 360deg),var(--fill2) 0)}
+.chain-clock.big{width:clamp(90px,13vh,180px);height:clamp(90px,13vh,180px)}
+.chain-clock.big::before{inset:clamp(8px,1.1vh,15px)}
+.chain-clock.big span{font-size:clamp(30px,5vh,70px)}
+.lchip i,.sc-term i{font-style:normal}
+/* Host */
+.chain-now{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:700}
+.chain-now>span{color:var(--muted);font-weight:600}
+.chain-now .chain-clock{margin-left:auto}
+.chain-order,.sc-order{display:flex;flex-wrap:wrap;gap:8px}
+.chain-team{display:inline-flex;align-items:center;padding:4px 12px 4px 4px;border-radius:999px;background:var(--field)}
+.chain-team.is-turn{background:var(--yellow)}
+.chain-team.is-out{opacity:.4;text-decoration:line-through}
+.chain-team.is-win{background:var(--green)}
+.chain-tries{display:grid;gap:6px}
+.chain-try{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--field);border-radius:12px;padding:6px 8px 6px 12px}
+.chain-try small{color:var(--muted)}
+.chain-count{color:var(--muted);font-size:14px;font-weight:700}
+.chain-terms{max-height:clamp(60px,calc(100dvh - 600px),420px);overflow-y:auto}
+/* Handy */
+.chain-prompt{font-size:clamp(20px,min(6vw,4.4vh),30px)}
+.chain-turn{display:flex;align-items:center;justify-content:center;gap:14px;margin:clamp(6px,1.6vh,14px) 0}
+.chain-turn .status-big{margin:0}
+.chain-form{display:flex;gap:8px;margin-top:clamp(4px,1.2vh,10px)}
+.chain-form input{flex:1;min-width:0;font-size:20px;padding:12px 14px;background:#fff;border:1.5px solid transparent;border-radius:16px}
+.chain-form input:focus{border-color:var(--ink);outline:none}
+.chain-msg{min-height:1.4em;margin-top:6px;font-size:15px;color:var(--muted);text-align:center}
+.chain-msg.is-no{color:#b3261e;font-weight:700}
+.chain-recent{margin-top:clamp(8px,2vh,16px);justify-content:center;max-height:clamp(64px,24vh,220px);overflow:hidden}
+.chain-end{text-align:center;margin:12px 0}
+/* Beamer */
+.scr-chain{gap:clamp(10px,2vh,24px)}
+.sc-top{display:flex;align-items:center;gap:clamp(16px,2.4vw,40px)}
+.sc-prompt{flex:1;font-size:clamp(28px,min(3.6vw,6vh),78px);font-weight:700;letter-spacing:-.04em;line-height:1.02}
+.sc-now{display:flex;flex-direction:column;align-items:center;gap:10px}
+.sc-who{font-size:clamp(18px,1.8vw,34px);font-weight:700}
+.sc-order{justify-content:center;font-size:clamp(16px,1.5vw,28px)}
+.sc-team{display:inline-flex;align-items:center;padding:.25em .8em .25em .3em;border-radius:999px;background:var(--field)}
+.sc-team.is-turn{background:var(--yellow)}
+.sc-team.is-out{opacity:.35;text-decoration:line-through}
+.sc-team.is-win{background:var(--green)}
+.sc-tries{text-align:center;color:var(--muted);font-size:clamp(18px,1.8vw,32px)}
+.sc-tries s{margin:0 .4em}
+.sc-win{text-align:center;font-size:clamp(28px,3.4vw,64px);font-weight:700}
+.sc-terms{flex:1;min-height:0;overflow:hidden;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:clamp(6px,.8vw,14px)}
+.sc-term{display:inline-flex;align-items:center;gap:.3em;padding:.3em .8em;border-radius:999px;background:var(--field);font-size:clamp(18px,min(1.7vw,3vh),34px);font-weight:700}
+.sc-term:first-child{background:var(--yellow);animation:pop .4s ease-out}
+.sc-more{align-self:center;color:var(--muted);font-weight:700;font-size:clamp(16px,1.4vw,26px)}

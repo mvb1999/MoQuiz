@@ -90,7 +90,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(!(await host.isVisible('#template5x5')) && !(await host.isVisible('text=Aus Tabelle')), 'Vorlage oder Tabellen-Import noch da');
     expect(!(await host.isVisible('[data-q="0:0:duration_seconds"]')) && !(await host.isVisible('text=Zeit (Sek.)')), 'Zeitfeld noch da');
     const fmts = await host.$$eval('[data-format^="0:0:"]', els => els.map(e => e.textContent));
-    expect(fmts.join(',') === 'Freitext,Multiple Choice,Schätzfrage,Aufzählen,Farbe,Bild,Audio,Tempo', 'Formate: ' + fmts);
+    expect(fmts.join(',') === 'Freitext,Multiple Choice,Schätzfrage,Aufzählen,Reihum,Farbe,Bild,Audio,Tempo', 'Formate: ' + fmts);
     const media = async () => ({ img: await host.isVisible('[data-cpick="0:0"], label.file-btn:has([data-img="0:0"])'), aud: await host.isVisible('label.file-btn:has([data-audio="0:0"])') });
     let m = await media(); expect(!m.img && !m.aud, 'Freitext zeigt Bild oder Audio');
     await host.click('[data-format="0:0:image"]'); await sleep(150); m = await media(); expect(m.img && !m.aud, 'Bild-Format: ' + JSON.stringify(m));

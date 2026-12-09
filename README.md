@@ -60,10 +60,9 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Gestaltung
 
 - Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
-- Eine Karte pro Seite: Frage, Quizliste und Kategorien im Editor stehen je in einer kräftig umrandeten Karte, innen trennen nur feine Linien. Das Board behält seine 3D-Felder. Seitenleiste, Teamliste, Antworten, Lösung und Infozeilen stehen ohne Rahmen direkt auf dem Hintergrund.
-- Nebenaktionen sind schlichte Textschalter ohne Rahmen und ohne Unterstreichung; nur Hauptaktionen (Starten, Abgeben, Bewerten) bleiben gefüllte Knöpfe.
+- Stil «MOQUIZ-Look mit Apple-Ordnung»: Creme, Gelb, Pink, Teambilder und das 3D-Board bleiben; dazu viel Weissraum, weisse Karten ohne Rahmen mit grossen Radien, Felder ohne Rahmen auf heller Fläche und Pillenknöpfe (Schwarz = Hauptaktion, Gelb = «Quiz hosten», Sand = alles andere). Innerhalb einer Karte trennen feine Linien. Titel stehen in normaler Schreibweise.
 - Auf dem Board ist der Quizname der grösste Text (Host und Beamer). Der Raum erscheint nur noch als Link «Mitspielen auf moquiz.ch/CODE», ohne den Code zusätzlich einzeln.
-- Die Startseite zeigt eine kompakte Karte «Mitspielen» und daneben nur den Knopf «Quiz hosten» (erstellt den Raum); Quizze erstellt man über «Meine Quizzes».
+- Die Startseite ist zentriert: Logo, Überschrift «Mitspielen», eine kompakte Karte und darunter der gelbe Knopf «Quiz hosten» (erstellt den Raum). Quizze erstellt man über «Meine Quizzes».
 - Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld, ohne Rahmen um den Bildschirm. Multiple-Choice-Optionen sind weiss, die gewählte Option färbt sich ein. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Finalrunde, Nachbuzzern) bleibt als Hinweis sichtbar.
 - Die Host-Steuerung kommt ohne Scrollen aus: Antworten erscheinen als kompakte Kacheln, die Teamliste zeigt eine Zeile pro Team (±100 beim Darüberfahren).
 - Kopfzeile: abgemeldet nur «Anmelden», angemeldet «Meine Quizzes» und «Abmelden».

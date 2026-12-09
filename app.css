@@ -777,9 +777,6 @@ button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
 :root{--hair:#e3dccf}
 
 /* Knöpfe: nur der Hauptknopf hat Fläche und Rahmen; alle anderen sind Textknöpfe */
-.btn:not(.primary):not(.green):not(.red){background:transparent;border-color:transparent;box-shadow:none}
-.btn:not(.primary):not(.green):not(.red):hover:not(:disabled),.btn:not(.primary):not(.green):not(.red):active:not(:disabled){background:rgba(17,17,17,.07)}
-.btn.green,.btn.red{border-color:transparent}
 .btn.is-on,.btn.is-on:hover:not(:disabled){background:var(--ink)!important;color:#fff}
 .mc-letter{border:0;background:transparent;width:1.2em;height:auto;font-size:inherit;font-weight:800;color:var(--muted)}
 .scr-q .chip{font-size:clamp(15px,1.3vw,26px)}
@@ -794,9 +791,6 @@ button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
 .sticky-side{gap:18px}
 .side-teams .section-title{padding-bottom:6px;border-bottom:1.5px solid var(--ink)}
 .teamrow{border-bottom-color:var(--hair)}
-.side-tools .btn{padding:7px 10px!important;margin-left:-10px;justify-content:flex-start}
-.leave-room{background:transparent!important;border-color:transparent!important;box-shadow:none!important;justify-content:flex-start;padding:7px 10px;margin-left:-10px;color:var(--muted);font-weight:700}
-.leave-room:hover:not(:disabled){background:rgba(17,17,17,.07)!important;color:var(--ink)}
 
 /* Board behält seine 3D-Felder */
 
@@ -864,18 +858,108 @@ button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
 .quiz-name{margin:0;font-size:clamp(32px,3.6vw,50px);line-height:1.02;letter-spacing:-.035em;font-weight:700;overflow-wrap:anywhere}
 .roomhead .join-url-small{margin-left:auto;padding-bottom:4px;font-size:15px}
 .board-tools{justify-content:flex-start}
-.board-tools .toolbar .btn:first-child{margin-left:-10px}
 .scr-title{font-size:clamp(34px,4.3vw,88px);line-height:1;letter-spacing:-.035em;margin-top:.12em}
 .scr-joinmini div{line-height:1.3}
 .scr-joinmini b{font-size:1.15em;letter-spacing:0}
 .scr-url{font-size:clamp(44px,5.4vw,112px);font-weight:700;letter-spacing:-.02em;line-height:1;overflow-wrap:anywhere}
 
-/* Startseite: kompaktere Mitspielen-Karte, daneben nur «Quiz hosten» */
-.home-grid{grid-template-columns:minmax(0,460px) auto;justify-content:start;gap:clamp(20px,3vw,40px)}
-.join-card{padding:22px 22px 20px}
-.join-card h2{font-size:clamp(30px,3.2vw,40px);margin-bottom:6px}
-.join-card .code-input{font-size:clamp(30px,4vw,40px)}
-.join-card .name-input{font-size:18px;padding:11px}
-.join-card .btn.primary{margin-top:16px}
-.host-card{padding:0}
-@media (max-width:760px){.home-grid{grid-template-columns:1fr}.host-card .btn{width:100%}}
+
+/* =====================================================================
+   Variante A: MOQUIZ-Look mit Apple-Ordnung.
+   Creme, Gelb, Pink, Teambilder und das 3D-Board bleiben. Neu: weisse Karten
+   ohne Rahmen mit grossen Radien, Felder auf heller Fläche, Pillenknöpfe,
+   mehr Weissraum und eine zentrierte Startseite.
+   ===================================================================== */
+:root{--fill2:#e9e3d7;--fill2-hover:#ddd5c5;--card-r:24px;--field-r:12px}
+.wrap{padding-top:22px}
+
+/* Karten und Dialoge */
+.card{border:0;border-radius:var(--card-r);padding:28px}
+.modal{background:rgba(17,17,17,.38);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.modal-card{border:0;border-radius:var(--card-r);padding:26px}
+.modal-close{border:0;border-radius:50%;background:var(--fill2);font-size:20px}
+.modal-close:hover{background:var(--fill2-hover)}
+
+/* Felder: ohne Rahmen auf heller Fläche, Rahmen erst beim Tippen */
+input,textarea,select{border-radius:var(--field-r)}
+.card input,.card textarea,.card select,.modal-card input,.modal-card textarea,.modal-card select{background-color:var(--field)}
+.card input:focus,.card textarea:focus,.card select:focus,.modal-card input:focus,.modal-card textarea:focus{background-color:#fff}
+
+/* Knöpfe: Pillen. Schwarz = Hauptaktion, Gelb = Quiz hosten, Sand = alles andere */
+.btn{border:0;border-radius:980px;padding:11px 20px;background:var(--fill2);color:var(--ink);box-shadow:none;transition:background .15s ease,transform .1s ease}
+.btn:hover:not(:disabled){background:var(--fill2-hover)}
+.btn:active:not(:disabled){transform:scale(.97)}
+.btn.secondary,.btn.ghost,.btn.pink{background:var(--fill2)}
+.btn.secondary:hover:not(:disabled),.btn.ghost:hover:not(:disabled),.btn.pink:hover:not(:disabled){background:var(--fill2-hover)}
+.btn.primary,.btn.primary:hover:not(:disabled),.btn.primary:active:not(:disabled){box-shadow:none}
+.btn.primary{background:var(--ink);color:#fff}
+.btn.primary:hover:not(:disabled){background:#2e2e2e;transform:none}
+.btn.primary:active:not(:disabled){transform:scale(.97)}
+.btn.yellow{background:var(--yellow)}
+.btn.yellow:hover:not(:disabled){background:#ffca00}
+.btn.green{background:var(--green)}
+.btn.red{background:var(--orange-soft)}
+.btn.big{padding:15px 30px;font-size:18px;border-radius:980px}
+.btn.smallbtn{padding:7px 14px;border-radius:980px;font-size:13px}
+.btn.is-on,.btn.is-on:hover:not(:disabled){background:var(--ink)!important;color:#fff}
+.topbar .btn.smallbtn{background:transparent}
+.topbar .btn.smallbtn:hover:not(:disabled){background:var(--fill2)}
+.chip{border-color:transparent}
+.sound-btn{border:0;background:var(--fill2)}
+
+/* Startseite: zentriert, Logo, Überschrift, eine Karte, darunter «Quiz hosten» */
+#home{display:flex;flex-direction:column;align-items:center;text-align:center}
+.home-logo{margin:clamp(4px,3vh,36px) 0 clamp(18px,3.5vh,36px)}
+.home-logo img{width:clamp(220px,24vw,340px);margin:0 auto}
+.home-grid{display:flex;flex-direction:column;align-items:center;width:min(440px,100%);gap:0;margin:0}
+.home-title{font-size:clamp(34px,3.8vw,46px);line-height:1;letter-spacing:-.04em;margin:0 0 18px}
+.join-card{width:100%;background:#fff;box-shadow:none;padding:24px 24px 22px;text-align:left}
+.join-card input{border-color:transparent;background-color:var(--field)}
+.join-card .code-input{font-size:clamp(30px,4vw,38px)}
+.join-card .name-input{font-size:18px;padding:12px 14px}
+.join-card label:first-of-type{margin-top:0}
+.join-card .btn.primary{margin-top:20px}
+.emoji-picker{gap:7px}
+.emoji-picker button{border:0;background:var(--field)}
+.emoji-picker button:hover{background:var(--fill2)}
+.home-side{margin-top:22px;width:auto}
+.host-card .btn{width:auto}
+
+/* Host */
+.roomhead{margin-bottom:20px}
+.host-layout{gap:28px}
+.question-stage{border:0;border-radius:var(--card-r);padding:clamp(18px,2.2vw,30px)}
+.question-image,.player-question-image,.image-preview img{border:0;border-radius:16px}
+.quiz-row{border:0;background:var(--field);border-radius:14px}
+.quiz-row:hover{background:var(--fill2)}
+.qr-box{border:0;border-radius:16px;background:var(--field)}
+.leader-chip{border:0}
+.side-tools .stack{gap:8px}
+.side-tools .btn:not(.primary){background:var(--fill2);justify-content:center;padding:10px 16px;font-weight:700}
+.side-tools .btn:not(.primary):hover:not(:disabled){background:var(--fill2-hover)}
+.leave-room{background:transparent!important;color:var(--muted);margin-top:4px}
+.leave-room:hover:not(:disabled){background:var(--fill2)!important;color:var(--ink)}
+.recap-chart{border:0;border-radius:var(--card-r)}
+.result{border:0;border-radius:16px}
+
+/* Handy */
+.player-card input,.player-card textarea{background-color:#fff;border:1.5px solid transparent;border-radius:18px}
+.player-card input:focus,.player-card textarea:focus{border-color:var(--ink)}
+.mc-opt,button.mc-opt{border:0;border-radius:16px;box-shadow:none}
+button.mc-opt:hover:not(:disabled){transform:none;box-shadow:none}
+button.mc-opt:active:not(:disabled){transform:scale(.98);box-shadow:none}
+.list-add .btn{border-radius:50%;width:56px;height:56px;align-self:center}
+
+/* Beamer */
+.scr-q{border:0;border-radius:32px}
+.scr-qr{border:0;box-shadow:none;border-radius:32px}
+.scr-tempo-sol{border:0;border-radius:20px}
+
+/* Editor und Bibliothek */
+.cat-list{border:0;border-radius:var(--card-r)}
+.cg{border:0}
+.scr-q .mc-opt,#hostQuestion .mc-opt{background:var(--field)}
+.scr-q .mc-opt.is-correct,#hostQuestion .mc-opt.is-correct{background:var(--green)}
+.scr-q .mc-opt.is-chosen,#hostQuestion .mc-opt.is-chosen{background:var(--yellow)}
+.scr-q .mc-opt.is-wrong,#hostQuestion .mc-opt.is-wrong{background:var(--orange-soft)}
+h1{text-transform:none;letter-spacing:-.045em}

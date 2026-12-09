@@ -30,8 +30,8 @@
   <section id="home">
     <h1 class="home-logo"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="1731" height="570"></h1>
     <div class="home-grid">
-      <form class="card join-card" id="joinForm" autocomplete="off" novalidate>
-        <h2>Mitspielen</h2>
+      <h2 class="home-title">Mitspielen</h2>
+      <form class="card join-card" id="joinForm" autocomplete="off" novalidate aria-label="Mitspielen">
         <label for="joinCode">Raumcode</label>
         <input id="joinCode" class="code-input" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next">
         <label for="teamName">Teamname</label>
@@ -45,7 +45,7 @@
 
       <div class="home-side">
         <div class="host-card">
-          <button class="btn primary big" id="createRoom" type="button">Quiz hosten</button>
+          <button class="btn yellow big" id="createRoom" type="button">Quiz hosten</button>
           <div class="error" id="hostHomeError" role="alert"></div>
         </div>
       </div>

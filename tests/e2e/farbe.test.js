@@ -40,8 +40,16 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
     expect((await host.textContent('button.qcell[aria-label="Film & Serien 300 Punkte"]')).includes('Farbe'), 'Board zeigt «Farbe» nicht');
   });
-  await step('Farbfrage startet: Handys sehen nur das graue Logo', async () => {
+  await step('Zuerst der Hinweis, der Host startet die Aufgabe', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 300 Punkte"]'); await sleep(1100);
+    expect(!(await p1.isVisible('#colorGame')) && (await p1.textContent('.intro-howto')).includes('Mischt mit den drei Reglern'), 'Handy zeigt den Hinweis nicht');
+    expect((await screen.textContent('.scr-intro-howto')).includes('Originalfarbe am nächsten'), 'Beamer zeigt den Hinweis nicht');
+    expect(Object.values(W.rooms)[0].question_paused, 'Timer läuft schon während des Hinweises');
+    await shot(p1, 'f00-hinweis', true); await shot(screen, 'f00-hinweis-beamer');
+    await host.click('text=Aufgabe starten'); await sleep(900);
+    expect(!Object.values(W.rooms)[0].question_paused, 'Timer läuft nach dem Start nicht');
+  });
+  await step('Farbfrage startet: Handys sehen nur das graue Logo', async () => {
     expect(await p1.isVisible('#colorGame'), 'kein Farbregler');
     const logo = await p1.locator('#colorGame .tint').boundingBox(), card = await p1.locator('#playerBody').boundingBox();
     expect(logo.width > card.width * 0.8, `Logo zu schmal: ${Math.round(logo.width)} von ${Math.round(card.width)} px`);
@@ -72,7 +80,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p1.tap('#colorSubmit'); await sleep(700);
     const s1 = Object.entries(W.subs).find(([, x]) => x.team_id === team('Quizzards').id)?.[1];
     expect(s1 && /^#[0-9A-F]{6}$/.test(s1.answer_text), 'Abgabe ' + s1?.answer_text);
-    expect((await p1.textContent('#playerBody')).includes('Farbe abgegeben'), 'Bestätigung fehlt');
+    expect(!(await p1.textContent('#playerBody')).includes('abgegeben'), 'Handy zeigt noch «abgegeben»');
     expect(await p1.isVisible('.pcv .tint'), 'eigenes Logo nach Abgabe fehlt');
     expect(team('Quizzards').score === 0 && !(await host.isVisible('text=Lösung verbergen')), 'schon gewertet, obwohl ein Team fehlt');
     await p2.tap('#colorSubmit'); await sleep(300);
@@ -100,6 +108,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
   await step('Breites Logo nutzt die ganze Breite ohne leeren Raum', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 400 Punkte"]'); await sleep(1100);
+    await host.click('text=Aufgabe starten'); await sleep(800);
     const logo = await p1.locator('#colorGame .tint').boundingBox(), stage = await p1.locator('#colorGame .cg-stage').boundingBox();
     expect(logo.width > stage.width * 0.9, `Logo ${Math.round(logo.width)} von ${Math.round(stage.width)} px breit`);
     expect(Math.abs(logo.width / logo.height - 5) < 0.2, 'Seitenverhältnis ' + (logo.width / logo.height).toFixed(2));

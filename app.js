@@ -630,7 +630,7 @@ const isRebound = () => !!roomState?.rebound && activeQuestion?.question_type ==
 const qType = q => (q && q.question_type === 'team' && roomState?.rebound) ? 'buzzer' : q?.question_type;
 const reboundPoints = () => Math.round((Number(activeQuestion?.points) || 0) / 2);
 function canAnswerNow() {
-  if (!activeQuestion || !roomState) return false;
+  if (!activeQuestion || !roomState || introPending(activeQuestion)) return false;
   const t = qType(activeQuestion);
   return t === 'all' || (t === 'team' && roomState.active_team_id === current.teamId) || (t === 'buzzer' && roomState.buzzer_winner_team_id === current.teamId);
 }
@@ -881,6 +881,7 @@ function onBroadcast(event, p) {
       break;
     case 'hello': if (current.mode === 'host') { broadcastUi(); sendBroadcast('sound', { on: Sfx.enabled }); } break;
     case 'sound': if (hostLike() && !!p.on !== Sfx.enabled) { Sfx.enabled = !!p.on; render(); } break;
+    case 'tlist': onTeamList(p); break;
     case 'room-closed': if (current.mode !== 'host') roomGone('Der Raum wurde geschlossen.'); break;
     case 'screen-alive': lastScreenAlive = Date.now(); break;
     case 'grade': onGradeEvent(p); break;
@@ -918,7 +919,7 @@ function onGradeEvent(p) {
   if (current.mode === 'player') {
     if (p.teamId !== current.teamId) return;
     lastGrade = { rk, delta: p.delta };
-    if (!parseEstimate(activeQuestion?.prompt)) { showFeedback(p.delta); vibrate(p.delta > 0 ? [60, 40, 60] : p.delta < 0 ? 300 : 40); }
+    vibrate(30);   // keine Punkte-Einblendung auf dem Handy
     render();
   } else {
     playFx(p.delta > 0 ? 'correct' : p.delta < 0 ? 'wrong' : '');
@@ -932,6 +933,38 @@ function showFeedback(delta) {
   el.className = 'feedback ' + cls; el.innerHTML = `<div class="t">${title}</div><div class="p">${signed(delta)}</div>`;
   clearTimeout(showFeedback.t); showFeedback.t = setTimeout(() => el.classList.add('hidden'), 2300);
   el.onclick = () => el.classList.add('hidden');
+}
+/* Bild vergrössern: antippen öffnet die Vollansicht, zwei Finger oder Doppeltippen zoomen */
+let zoom = { s: 1 };
+function openZoom() {
+  const src = activeQuestion?.image_url; if (!src) return;
+  const m = $('zoomModal'), img = $('zoomImg'); zoom = { s: 1, base: 0 };
+  /* Startgrösse: ganzes Bild sichtbar */
+  img.onload = () => { const st = $('zoomStage'); zoom.base = Math.min(st.clientWidth, st.clientHeight * img.naturalWidth / img.naturalHeight); img.style.width = zoom.base + 'px'; };
+  img.src = src; m.classList.remove('hidden'); $('zoomClose').focus();
+}
+function closeZoom() { $('zoomModal').classList.add('hidden'); $('zoomImg').removeAttribute('src'); }
+function setZoom(s, cx, cy) {
+  const st = $('zoomStage'), img = $('zoomImg'), old = zoom.s;
+  s = Math.max(1, Math.min(5, s)); if (s === old) return;
+  const r = st.getBoundingClientRect(), px = (cx ?? r.left + r.width / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
+  const fx = (st.scrollLeft + px) / old, fy = (st.scrollTop + py) / old;
+  zoom.s = s; img.style.width = (zoom.base * s) + 'px';
+  st.scrollLeft = fx * s - px; st.scrollTop = fy * s - py;
+}
+function bindZoom() {
+  const st = $('zoomStage'), pts = new Map(); let pinch = null, lastTap = 0;
+  st.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: zoom.s }; } });
+  st.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e);
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; setZoom(pinch.s * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); }
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  st.addEventListener('pointerup', e => { up(e); const now = Date.now(); if (now - lastTap < 300) { setZoom(zoom.s > 1 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; } else lastTap = now; });
+  st.addEventListener('pointercancel', up);
+  st.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom.s * (e.deltaY < 0 ? 1.15 : 0.87), e.clientX, e.clientY); }, { passive: false });
+  $('zoomClose').onclick = closeZoom;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('zoomModal').classList.contains('hidden')) closeZoom(); });
 }
 /* Töne spielen auf dem Beamer. Ist keiner offen, spielt die Host-Steuerung. */
 function soundOwner() { return current.mode === 'screen' || (current.mode === 'host' && Date.now() - lastScreenAlive > 10000); }
@@ -979,6 +1012,22 @@ function stopAudio() {
 let audioHereQid = null, audioAskedAt = 0;
 const audioHere = () => soundOwner() || (!!audioHereQid && audioHereQid === roomState?.active_question_id);
 const heldForAudio = q => !!q && (!!q.audio_url || isTempo(q)) && q.question_type !== 'buzzer';
+/* Aufgaben mit mehreren Schritten (Farbe mischen, aufzählen): zuerst erklären Beamer und Handys
+   die Aufgabe, der Timer wartet; der Host startet mit «Aufgabe starten». */
+const needsIntro = q => !!q && (!!colorTaskOf(q) || !!parseList(q.prompt)) && q.question_type !== 'buzzer' && !(q.question_type === 'team' && roomState?.rebound);
+const introPending = q => needsIntro(q) && ui.intro?.qid !== q.id;
+function introText(q) {
+  const all = qType(q) === 'all';
+  if (colorTaskOf(q)) return 'Mischt mit den drei Reglern die Farbe, die im grauen Teil des Logos fehlt. ' + (all ? 'Das Team, das der Originalfarbe am nächsten kommt, gewinnt.' : 'Ab 90 % Übereinstimmung gibt es die Punkte.');
+  return 'Tippt in 45 Sekunden so viele Antworten wie möglich ein, jede mit Enter. Tippfehler sind erlaubt, doppelte zählen einmal. ' + (all ? 'Das Team mit den meisten gültigen Antworten gewinnt.' : '') + ' Mehrere Handys im selben Team zählen zusammen.';
+}
+async function startIntro() {
+  const q = activeQuestion;
+  if (current.mode !== 'host' || !introPending(q)) return;
+  setUi({ intro: { qid: q.id } }); playFx('start');
+  if (roomState.question_paused) await hostCall('host_toggle_pause');
+  await refreshState();
+}
 function hostAudio(cmd) {
   const q = activeQuestion; if (!q?.audio_url) return;
   const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
@@ -1101,7 +1150,7 @@ function syncQuizTitle() {
   if (t && t !== ui.quizTitle) { ui = { ...ui, quizTitle: t, rev: ui.rev + 1 }; storageSet(uiKey(), JSON.stringify(ui)); broadcastUi(); }
 }
 function onRoundChange(was, rk) {
-  draftAnswer = ''; listDraft = []; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
+  draftAnswer = ''; listDraft = []; listPeers = {}; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
   if (current.mode === 'player') { lastGrade = null; $('feedback').classList.add('hidden'); }
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
   if (!rk || isNew) stopAudio();
@@ -1295,6 +1344,7 @@ function renderHostQuestion() {
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
   else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet mit dem Abspielen';
+  if (introPending(q) && !winner) status = 'Die Teams lesen die Aufgabe. Starte, wenn alle bereit sind.';
 
   /* Antworten als kompakte Kacheln: Team, Antwort, Vorschlag, Wertung */
   const lq = parseList(q.prompt);
@@ -1316,6 +1366,7 @@ function renderHostQuestion() {
   const tools = [];
   if (tStage === 'listen' && !winner) tools.push(`<button class="btn secondary" onclick="advanceTempo()">Aufgabe zeigen</button>`);
   if (tStage === 'explain' && !winner) tools.push(`<button class="btn primary" onclick="advanceTempo()">Timer starten</button>`);
+  if (introPending(q)) tools.unshift(`<button class="btn primary" onclick="startIntro()">Aufgabe starten</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
     if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Für andere Teams freigeben (±${reboundPoints()})</button>`);
@@ -1328,7 +1379,7 @@ function renderHostQuestion() {
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
   else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
-  if (timerActive) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
+  if (timerActive && !introPending(q)) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
   tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
@@ -1484,6 +1535,7 @@ function screenQuestion() {
   else if (q.question_type === 'team') status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
+  if (introPending(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}<p class="scr-intro-howto">${safe(introText(q))}</p><div class="scr-status">Gleich geht es los</div></div></div>`;
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
   const est = parseEstimate(q.prompt), target = est && solShown ? parseNumber(hostQuestionDetails?.correct_answer ?? ui.solution.text) : null;
@@ -1605,6 +1657,8 @@ function renderPlayer() {
   else if (!roomState.quiz_set_id) html = playerLobby();
   else html = playerBoardWait();
   const body = $('playerBody'); body.className = 'player-card ' + cls;
+  $('leavePlayer').textContent = current.extra ? 'Dieses Handy abmelden' : 'Raum verlassen';
+  $('extraNote').classList.toggle('hidden', !current.extra);
   const focusId = document.activeElement?.id;
   if (setHtml('playerBody', html)) { bindPlayerBody(); if (focusId === 'listInput') $('listInput')?.focus(); }
 }
@@ -1653,14 +1707,12 @@ function playerQuestion() {
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
       ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
       : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
-    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">` : ''}`;
+    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></button>` : ''}`;
   const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
-  const grade = lastGrade && lastGrade.rk === activeRoundKey ? lastGrade.delta : (mySubmission?.points_awarded || undefined);
-  const result = est ? '' : grade !== undefined && grade !== null ? `<div class="result ${grade > 0 ? 'good' : grade < 0 ? 'bad' : 'neutral'}">${grade > 0 ? 'Richtig!' : grade < 0 ? 'Leider falsch' : 'Keine Punkte'} ${signed(grade)}</div>` : '';
   const me = getTeam(current.teamId);
   if (isRebound() && roomState.active_team_id === current.teamId) {
-    const mine = mySubmission ? `<div class="submitted"><strong>Eure Antwort</strong><div class="ans">${ct ? hexChip(mineText) : safe(answerOnly(mySubmission.answer_text) || '(leer)')}</div></div>` : '';
-    return body + mine + result + `<div class="status-big muted">Jetzt dürfen die anderen Teams nachbuzzern.</div>` + (winner ? `<div class="waiting">${safe(teamLabel(winner))} antwortet.</div>` : '') + solution;
+    const mine = mySubmission ? `<div class="submitted"><div class="ans">${ct ? hexChip(mineText) : safe(answerOnly(mySubmission.answer_text) || '(leer)')}</div></div>` : '';
+    return body + mine + `<div class="status-big muted">Jetzt dürfen die anderen Teams nachbuzzern.</div>` + (winner ? `<div class="waiting">${safe(teamLabel(winner))} antwortet.</div>` : '') + solution;
   }
   if (qType(q) === 'buzzer' && !winner) {
     if (q.has_buzzed) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div><button class="buzzer" disabled>BUZZ</button>`;
@@ -1670,15 +1722,18 @@ function playerQuestion() {
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
   if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${solution}`;
+  if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p><div class="status-big muted">Gleich geht es los</div>`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
-    const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null, n = listEntries(answerOnly(mySubmission.answer_text)).length;
-    return body + `<div class="submitted"><strong>${r && solShown ? `${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt` : `${plural(n, 'Eintrag', 'Einträge')} abgegeben`}</strong>${r && solShown ? listChips(r) : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>` + result;
+    const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null;
+    return body + `<div class="submitted">${r && solShown ? `<strong>${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt</strong>${listChips(r)}` : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>`;
   }
   if (mySubmission) {
+    /* Nach der Abgabe: nur die eigene Antwort, ohne «abgegeben» und ohne Punkte */
     const mine = answerOnly(mySubmission.answer_text);
-    body += mc ? mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true }) : '';
-    body += ct ? `<div class="submitted"><strong>Farbe abgegeben</strong><div class="ans">${hexChip(mine.trim())}</div></div>` : tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><strong>${est ? 'Tipp abgegeben' : 'Antwort abgegeben'}</strong><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div></div>`;
+    if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true });
+    if (ct) return body + solution;
+    body += tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div></div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
@@ -1686,7 +1741,7 @@ function playerQuestion() {
   else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen">+</button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn ghost full" style="margin-top:12px">Fertig, abgeben</button></div>`;
   else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
-  return body + result + solution;
+  return body + solution;
 }
 function estResultHtml(q, mine) {
   const t = String(mine || '').trim();
@@ -1757,7 +1812,7 @@ function tempoGameHtml() {
 }
 function tempoSubmittedHtml(mine, solShown) {
   const bpm = parseNumber(mine), target = solShown ? tempoTarget(ui.solution.text) : null, fo = target ? tempoFold(bpm, target) : null;
-  return `<div class="submitted"><strong>Tempo abgegeben</strong><div class="ans">${bpm ? safe(fmtBpm(bpm)) : '(leer)'}</div>${fo ? `<div class="tg-dev">${fmtDev(fo.d)}${foldNote(fo.f)} neben der Lösung</div>` : ''}</div>`;
+  return `<div class="submitted"><div class="ans">${bpm ? safe(fmtBpm(bpm)) : '(leer)'}</div>${fo ? `<div class="tg-dev">${fmtDev(fo.d)}${foldNote(fo.f)} neben der Lösung</div>` : ''}</div>`;
 }
 function bindTempoGame() {
   const pad = $('tempoPad'), q = activeQuestion; if (!pad || !q) return;
@@ -1893,7 +1948,8 @@ async function startQuestion(qid, teamId) {
 /* Hör- und Tempofragen: Der Timer wartet, bis der Host das Audio startet bzw. das Tippen freigibt
    (bei Buzzer-Fragen startet er ohnehin erst beim Buzzern) */
 async function holdTimer(qid) {
-  if (heldForAudio(boardQuestions.find(x => x.id === qid))) await hostCall('host_toggle_pause');
+  const q = boardQuestions.find(x => x.id === qid);
+  if (heldForAudio(q) || needsIntro(q)) await hostCall('host_toggle_pause');
 }
 /* Tempofrage in drei Schritten: Song hören, Aufgabe lesen, tippen (Host startet den Timer) */
 let tempoBusy = false;
@@ -1955,7 +2011,7 @@ const closeBuzzer = async () => { await hostCall('host_close_buzzer'); await ref
 const reopenBuzzer = async () => { await hostCall('host_reopen_buzzer'); await refreshState(); };
 const revealAnswers = async () => { await hostCall('host_reveal_answers'); await refreshState(); };
 const addTime = async sec => { await hostCall('host_add_time', { p_seconds: sec }); await refreshState(); };
-const togglePause = async () => { await hostCall('host_toggle_pause'); await refreshState(); };
+const togglePause = async () => { if (introPending(activeQuestion)) return startIntro(); await hostCall('host_toggle_pause'); await refreshState(); };
 async function gradeOne(teamId, delta) {
   if (!(await hostCall('host_grade_submission', { p_team_id: teamId, p_delta: delta }))) return false;
   (localGrades[activeRoundKey] ||= {})[teamId] = delta;
@@ -2156,27 +2212,74 @@ async function buzzNow() {
   await refreshState();
 }
 /* Handy: Aufzählfrage, jede Eingabe mit Enter zur Liste hinzufügen */
-let listDraft = [];
+let listDraft = [], listPeers = {}, listAskedRk = null;
 const listStoreKey = () => 'moquizList:' + activeRoundKey;
+/* Mehrere Handys im selben Team: Jedes Handy schickt seine Einträge verschlüsselt über den
+   Raumkanal; nur Handys mit demselben Team-Schlüssel können sie lesen. Abgegeben wird die
+   gemeinsame Liste. */
+const deviceId = (() => { let d = null; try { d = sessionStorage.getItem('moquizDevice'); if (!d) { d = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('moquizDevice', d); } } catch { d = Math.random().toString(36).slice(2, 10); } return d; })();
+const teamKeys = new Map();
+async function teamKey() {
+  const tok = current.teamToken; if (!tok || !crypto?.subtle) return null;
+  if (!teamKeys.has(tok)) teamKeys.set(tok, crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok + ':liste')).then(h => crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['encrypt', 'decrypt'])));
+  return teamKeys.get(tok);
+}
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function sendTeamList(extra = {}) {
+  const key = await teamKey(); if (!key || current.mode !== 'player') return;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ dev: deviceId, rk: activeRoundKey, items: listDraft, ...extra })));
+  sendBroadcast('tlist', { t: current.teamId, iv: b64(iv), c: b64(c) });
+}
+async function onTeamList(p) {
+  if (current.mode !== 'player' || p?.t !== current.teamId) return;
+  try {
+    const key = await teamKey(); if (!key) return;
+    const m = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(p.iv) }, key, unb64(p.c))));
+    if (m.dev === deviceId || m.rk !== activeRoundKey) return;
+    if (m.ask) sendTeamList();
+    listPeers[m.dev] = Array.isArray(m.items) ? m.items.map(String).slice(0, 200) : [];
+    renderListChips(); syncListDraft();
+  } catch { /* fremdes Team oder beschädigte Nachricht */ }
+}
+function mergedList() {
+  const seen = new Set(), out = [];
+  for (const [t, own] of [...listDraft.map(t => [t, true]), ...Object.values(listPeers).flat().map(t => [t, false])]) {
+    const k = listKey(t); if (!k || seen.has(k)) continue; seen.add(k); out.push({ t, own });
+  }
+  return out;
+}
 function syncListDraft() {
-  const pending = $('listInput')?.value.trim() || '';
-  draftAnswer = [...listDraft, ...(pending ? [pending] : [])].join('\n').slice(0, 1000);
+  const pending = $('listInput')?.value.trim() || '', all = mergedList().map(x => x.t);
+  const extra = pending && !all.some(t => listKey(t) === listKey(pending)) ? [pending] : [];
+  draftAnswer = [...all, ...extra].join('\n').slice(0, 1000);
   storageSet(listStoreKey(), JSON.stringify(listDraft));
 }
 function renderListChips() {
   const box = $('listChips'); if (!box) return;
-  box.innerHTML = listDraft.map((t, n) => `<span class="lchip">${safe(t)}<button type="button" data-ldel="${n}" aria-label="${safe(t)} entfernen">×</button></span>`).reverse().join('');
-  $('listCount').textContent = listDraft.length ? plural(listDraft.length, 'Eintrag', 'Einträge') : '';
-  box.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { listDraft.splice(+b.dataset.ldel, 1); syncListDraft(); renderListChips(); $('listInput')?.focus(); });
+  const all = mergedList(), peers = Object.keys(listPeers).length;
+  box.innerHTML = all.map(({ t, own }) => own ? `<span class="lchip">${safe(t)}<button type="button" data-ldel="${safe(t)}" aria-label="${safe(t)} entfernen">×</button></span>` : `<span class="lchip peer" title="vom anderen Handy">${safe(t)}</span>`).reverse().join('');
+  $('listCount').textContent = all.length ? plural(all.length, 'Eintrag', 'Einträge') + (peers ? ` mit ${peers === 1 ? 'einem weiteren Handy' : peers + ' weiteren Handys'}` : '') : '';
+  box.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { const n = listDraft.indexOf(b.dataset.ldel); if (n >= 0) listDraft.splice(n, 1); syncListDraft(); renderListChips(); sendTeamList(); $('listInput')?.focus(); });
+}
+/* Zeitende: offenen Eintrag übernehmen, Team-Handys kurz abgleichen, dann gibt ein Handy ab */
+function listAutoSubmit() {
+  const inp = $('listInput'), t = inp?.value.trim();
+  if (t && !mergedList().some(x => listKey(x.t) === listKey(t))) { listDraft.push(t); inp.value = ''; sendTeamList(); }
+  syncListDraft();
+  const first = [deviceId, ...Object.keys(listPeers)].sort()[0] === deviceId;
+  setTimeout(() => { if (!mySubmission && submittedRound !== activeRoundKey) { syncListDraft(); submitCurrentAnswer(true); } }, first ? 900 : 2600);
 }
 function bindListInput() {
   if (!listDraft.length) { try { listDraft = JSON.parse(storageGet(listStoreKey()) || '[]'); } catch { listDraft = []; } }
+  if (listAskedRk !== activeRoundKey) { listAskedRk = activeRoundKey; sendTeamList({ ask: true }); }
   const inp = $('listInput');
   $('listForm').onsubmit = e => {
     e.preventDefault(); const t = inp.value.trim(); if (!t) return;
-    if (listDraft.some(x => listKey(x) === listKey(t))) { inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); toast('Schon eingetragen'); inp.select(); return; }
-    if ([...listDraft, t].join('\n').length > 1000) { toast('Die Liste ist voll'); return; }
-    listDraft.push(t); inp.value = ''; syncListDraft(); renderListChips(); inp.focus();
+    if (mergedList().some(x => listKey(x.t) === listKey(t))) { inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); toast('Schon eingetragen'); inp.select(); return; }
+    if ([...mergedList().map(x => x.t), t].join('\n').length > 1000) { toast('Die Liste ist voll'); return; }
+    listDraft.push(t); inp.value = ''; syncListDraft(); renderListChips(); sendTeamList(); inp.focus();
   };
   inp.oninput = syncListDraft;
   renderListChips(); syncListDraft();
@@ -2202,9 +2305,11 @@ async function submitCurrentAnswer(auto = false, text = null) {
   const btn = $('submitAnswer'); if (btn) btn.disabled = true;
   try {
     await rpc('submit_answer', teamArgs({ p_answer: answer }));
-    submittedRound = activeRoundKey; vibrate(30); toast(auto ? 'Zeit abgelaufen, Antwort abgegeben' : 'Antwort abgegeben');
+    submittedRound = activeRoundKey; vibrate(30);
   } catch (e) {
-    showError(e); if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false; if ($('tempoSubmit')) $('tempoSubmit').disabled = false;
+    if (auto && /schon geantwortet/i.test(errText(e))) { /* ein anderes Handy des Teams war schneller */ }
+    else showError(e);
+    if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false; if ($('tempoSubmit')) $('tempoSubmit').disabled = false;
   } finally { autoSubmitBusy = false; }
   await refreshState();
 }
@@ -2219,7 +2324,8 @@ function setWager(amount) {
 const teamLink = () => location.protocol + '//' + joinHost() + '/?team#' + encodeToken({ r: current.roomId, c: current.code, t: current.teamId, k: current.teamToken });
 function openTeamPhone() { $('teamPhoneQr').innerHTML = qrSvg(teamLink(), 'QR-Code für ein weiteres Handy'); $('teamPhoneModal').classList.remove('hidden'); }
 async function leavePlayerConfirm() {
-  if (!(await askConfirm('Raum verlassen? Ihr könnt nur als neues Team zurück.', { ok: 'Verlassen', danger: true }))) return;
+  if (current.extra) { if (!(await askConfirm('Dieses Handy abmelden? Euer Team spielt auf den anderen Handys weiter.', { ok: 'Abmelden' }))) return; }
+  else if (!(await askConfirm('Raum verlassen? Ihr könnt nur als neues Team zurück.', { ok: 'Verlassen', danger: true }))) return;
   leaveRoom(); show('home');
 }
 
@@ -2708,7 +2814,7 @@ function tick() {
   if (zeroSince && current.mode === 'host') maybeAutoColor();
   if (hostLike() && activeQuestion?.question_type === 'all' && changedToZero) render();
   if (current.mode === 'player' && roomState.active_question_id && activeQuestion) {
-    if (canAnswerNow() && !mySubmission && !roomState.question_revealed && !roomState.question_paused && rem === 0) submitCurrentAnswer(true);
+    if (canAnswerNow() && !mySubmission && !roomState.question_revealed && !roomState.question_paused && rem === 0) { if (parseList(activeQuestion.prompt)) { if (submittedRound !== activeRoundKey + ':auto') { submittedRound = activeRoundKey + ':auto'; listAutoSubmit(); } } else submitCurrentAnswer(true); }
   }
 }
 setInterval(tick, 250);
@@ -2720,7 +2826,7 @@ function exposeGlobals() {
   Object.assign(window, {
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
-    openRebound, toggleListItem, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
+    openRebound, toggleListItem, startIntro, openZoom, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
     editQuiz, duplicateQuiz, deleteQuiz, removeCategory, addQuestion, removeQuestion, removeQuestionAudio,
     showRecap, hideRecap, hostAudio, screenAudioPlay, advanceTempo,
   });
@@ -2729,6 +2835,7 @@ function bindStatic() {
   $('accountButton').onclick = () => { if (authUser) signOutAccount(); else openAuthModal(); };
   $('dlgOk').onclick = () => closeDlg(true);
   $('selfieInput').onchange = onSelfie;
+  bindZoom();
   $('closeEmoji').onclick = () => $('emojiModal').classList.add('hidden');
   $('emojiSearch').oninput = e => emojiData && renderEmojiSheet(e.target.value);
   $('emojiGrid').onclick = e => { const b = e.target.closest('[data-pick]'); if (b) pickEmoji(b.dataset.pick); };
@@ -2798,6 +2905,7 @@ function onHostKey(e) {
   else if (k === 'a' && q?.question_type === 'all' && !roomState.question_revealed && rem !== 0) act = revealAnswers;
   else if (k === 'v' && q) act = () => applySuggestions(!!parseMC(q.prompt) || !!colorTaskOf(q) || isTempo(q));
   else if (k === 't' && q && isTempo(q) && !tempoOpen(q)) act = advanceTempo;
+  if (k === ' ' && q && introPending(q) && tag !== 'BUTTON') act = startIntro;
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = finishQuestion;
@@ -2857,7 +2965,7 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   if (wantsTeam && token?.r && token.t && token.k) {
     const before = readSavedSession();
     if (before?.mode === 'host' && before.roomId === token.r) { /* Host-Gerät bleibt Host */ }
-    else { current = { mode: 'player', roomId: token.r, code: token.c, hostSecret: null, teamId: token.t, teamToken: token.k }; saveSession(); }
+    else { current = { mode: 'player', roomId: token.r, code: token.c, hostSecret: null, teamId: token.t, teamToken: token.k, extra: true }; saveSession(); setTimeout(() => toast('Dieses Handy spielt jetzt im Team mit. Unten kannst du es wieder abmelden.', 4500), 900); }
     history.replaceState(null, '', '/');
   } else if (wantsTeam) history.replaceState(null, '', '/');
 

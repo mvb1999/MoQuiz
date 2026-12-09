@@ -51,7 +51,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(!Object.values(W.subs).some(s => s.team_id === team('Quizzards').id && s.submitted_at), 'Text ohne Zahl wurde abgegeben');
     await p1.fill('#playerAnswer', "2'450"); await p1.click('#submitAnswer'); await sleep(600);
     const b1 = await p1.textContent('#playerBody');
-    expect(b1.includes('Tipp abgegeben') && b1.includes("2'450") && !b1.includes("2'450 m"), 'Bestätigung: ' + b1.replace(/\s+/g, ' '));
+    expect(!b1.includes('abgegeben') && b1.includes("2'450") && !b1.includes("2'450 m"), 'Anzeige nach der Abgabe: ' + b1.replace(/\s+/g, ' '));
     expect(team('Quizzards').score === 0, 'schon gewertet, obwohl Teams fehlen');
   });
   await step('Nach der letzten Abgabe: nächste Zahl gewinnt, Lösung sofort', async () => {

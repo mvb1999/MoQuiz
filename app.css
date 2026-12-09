@@ -750,3 +750,22 @@ button.lchip:hover{box-shadow:0 0 0 2px var(--ink)}
 .shake{animation:shake .3s}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 @media(prefers-reduced-motion:reduce){.shake{animation:none}}
+
+/* ---------- Hinweis vor dem Start (Farbe, Aufzählen) ---------- */
+.intro-howto{margin:6px 0 18px;font-size:18px;line-height:1.45;text-align:center}
+.scr-intro{display:flex;flex-direction:column;align-items:center;gap:clamp(14px,2.4vh,30px);text-align:center;max-width:1200px;margin:0 auto}
+.scr-intro-howto{margin:0;font-size:clamp(22px,2.2vw,40px);line-height:1.35;max-width:32ch}
+.scr-intro-logo{width:min(36vw,520px)}
+.scr-intro-logo .tint{max-height:34vh}
+
+/* ---------- Aufzählen: Einträge vom anderen Handy ---------- */
+.lchip.peer{background:var(--blue-soft);border-style:dashed}
+.extra-note{margin:14px auto 0;max-width:34ch;font-size:13px;color:var(--muted);text-align:center}
+
+/* ---------- Bild vergrössern ---------- */
+.zoom-thumb{appearance:none;display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.zoom-modal{position:fixed;inset:0;z-index:130;background:#14120e}
+.zoom-stage{position:absolute;inset:0;overflow:auto;display:flex;align-items:safe center;justify-content:safe center;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.zoom-stage img{display:block;flex:none;max-width:none;height:auto;margin:auto;user-select:none;-webkit-user-drag:none}
+.zoom-close{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;border-radius:50%;border:1.5px solid #fff;background:rgba(0,0,0,.55);color:#fff;font-size:28px;line-height:1;display:grid;place-items:center;cursor:pointer;z-index:2}
+.zoom-close:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}

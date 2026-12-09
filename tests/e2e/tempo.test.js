@@ -95,7 +95,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     const s1 = Object.values(W.subs).find(x => x.team_id === team('Quizzards').id);
     const bpm1 = parseFloat(s1?.answer_text);
     expect(/^\d+\.\d BPM$/.test(s1?.answer_text || '') && Math.abs(bpm1 - 120) < 3, 'Team 1 hat abgegeben: ' + s1?.answer_text);
-    expect((await p1.textContent('#playerBody')).includes('Tempo abgegeben'), 'Bestätigung fehlt');
+    expect(!(await p1.textContent('#playerBody')).includes('abgegeben'), 'Handy zeigt noch «abgegeben»');
     expect(team('Quizzards').score === 0, 'schon gewertet, obwohl ein Team fehlt');
     // Team 2 tippt mit echten Berührungen etwas zu langsam
     for (let i = 0; i < 12; i++) { await p2.tap('#tempoPad'); await sleep(600); }

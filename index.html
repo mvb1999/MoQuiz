@@ -125,6 +125,7 @@
     </div>
     <div id="playerBody" class="player-card"><div class="waiting">Verbinde …</div></div>
     <div class="error" id="playerError" role="alert"></div>
+    <p class="extra-note hidden" id="extraNote">Dieses Handy spielt zusätzlich im Team mit. Mit «Dieses Handy abmelden» trennst du es wieder, das Team spielt weiter.</p>
     <div class="player-foot"><button class="linkbtn" id="addPhone" type="button">Weiteres Handy verbinden</button><button class="linkbtn" id="leavePlayer" type="button">Raum verlassen</button></div>
   </section>
 
@@ -213,5 +214,10 @@
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <div id="feedback" class="feedback hidden" aria-live="assertive"></div>
+
+<div id="zoomModal" class="zoom-modal hidden" role="dialog" aria-modal="true" aria-label="Bild vergrössert">
+  <div class="zoom-stage" id="zoomStage"><img id="zoomImg" alt="Bild zur Frage, vergrössert"></div>
+  <button class="zoom-close" id="zoomClose" type="button" aria-label="Vergrösserung schliessen">×</button>
+</div>
 </body>
 </html>

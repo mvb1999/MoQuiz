@@ -48,7 +48,6 @@
           <h2>Quiz hosten</h2>
           <div class="toolbar">
             <button class="btn primary" id="createRoom" type="button">Raum erstellen</button>
-            <button class="btn ghost" id="homeBuilder" type="button">Quiz erstellen</button>
           </div>
           <div class="error" id="hostHomeError" role="alert"></div>
         </div>
@@ -84,11 +83,8 @@
   <section id="host" class="hidden">
     <button class="sound-btn" id="soundToggle" type="button"></button>
     <div class="roomhead">
-      <div class="roomcode-line">
-        <div class="code" id="hostCode">----</div>
-        <div class="join-url-small" id="hostJoinUrl"></div>
-      </div>
-      <div class="roomhead-right"><div id="hostQuizName" style="font-weight:950;font-size:20px">Noch kein Quiz gewählt</div></div>
+      <h2 class="quiz-name" id="hostQuizName"></h2>
+      <div class="join-url-small">Mitspielen auf <b><span id="hostJoinHost"></span>/<span id="hostCode">----</span></b></div>
     </div>
 
     <div class="host-layout">

@@ -16,7 +16,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await host.goto(BASE + '/'); await sleep(500);
 
   await step('Quiz erstellen und speichern', async () => {
-    await host.click('#homeBuilder'); await sleep(500);
+    expect(!(await host.$('#homeBuilder')), 'Startseite zeigt noch «Quiz erstellen»');
+    await host.click('#openBuilder'); await sleep(500);
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Test Städte');
     await host.fill('[data-cat-title="0"]', 'Städte');

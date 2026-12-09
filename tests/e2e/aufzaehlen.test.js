@@ -41,12 +41,20 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
     expect((await host.textContent('button.qcell[aria-label="Schweiz 200 Punkte"]')).includes('Aufzählen'), 'Board zeigt «Aufzählen» nicht');
   });
-  await step('Handy: Eingabe mit Enter, doppelte werden abgefangen, Liste übersteht Neuladen', async () => {
+  await step('Handy: keine Einträge aus früheren Spielen, Eingabe mit Enter, doppelte abgefangen, Liste übersteht Neuladen', async () => {
+    const qid = cat.questions[1].id;
+    await p2.evaluate(qid => {
+      localStorage.setItem('moquizList:' + qid + ':0', JSON.stringify(['Altdorf', 'Aarau', 'Olten']));
+      sessionStorage.setItem('moquizList:ALT:alt:' + qid + ':0', JSON.stringify(['Altdorf']));
+    }, qid);
     await host.click('button.qcell[aria-label="Schweiz 200 Punkte"]'); await sleep(1000);
     expect(!(await p1.isVisible('#listInput')) && (await p1.textContent('.intro-howto')).includes('so viele Antworten wie möglich'), 'kein Hinweis vor dem Start');
     expect((await screen.textContent('.scr-intro-howto')).includes('meisten gültigen Antworten'), 'Beamer zeigt den Hinweis nicht');
     await host.keyboard.press(' '); await sleep(900);
     expect(await p1.isVisible('#listInput'), 'Leertaste startet die Aufgabe nicht');
+    expect((await chips(p2)).length === 0, 'Einträge aus einem früheren Spiel sichtbar: ' + (await chips(p2)).join('|'));
+    const left = await p2.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k.startsWith('moquizList:')));
+    expect(left.length === 1 && !left[0].includes('ALT') && left[0].split(':').length === 5, 'alte Speicher nicht gelöscht: ' + left.join(', '));
     expect((await p1.textContent('.player-prompt')).trim() === 'Nenne so viele Ortschaften der Schweiz wie möglich.', 'Frage falsch');
     expect((await screen.textContent('.scr-unit')).includes('So viele wie möglich'), 'Hinweis auf dem Beamer fehlt');
     await add(p1, 'Zürich', 'Zürch', 'Bern', 'Hund', 'zürich', 'Genf');

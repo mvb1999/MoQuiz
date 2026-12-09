@@ -775,7 +775,7 @@ async function loadQuizSets() {
    ========================================================= */
 function saveSession() {
   if (current.mode === 'host' || current.mode === 'player') storageSet(SESSION_KEY, JSON.stringify(current));
-  else if (!current.mode) storageRemove(SESSION_KEY);
+  else if (!current.mode) { storageRemove(SESSION_KEY); clearListStore(); }
 }
 function readSavedSession() { const s = storageJson(SESSION_KEY, null); return s?.roomId && s?.mode ? s : null; }
 function resetRoomState() {
@@ -1150,7 +1150,7 @@ function syncQuizTitle() {
   if (t && t !== ui.quizTitle) { ui = { ...ui, quizTitle: t, rev: ui.rev + 1 }; storageSet(uiKey(), JSON.stringify(ui)); broadcastUi(); }
 }
 function onRoundChange(was, rk) {
-  draftAnswer = ''; listDraft = []; listPeers = {}; mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
+  draftAnswer = ''; listDraft = []; listPeers = {}; clearListStore(rk && current.mode === 'player' ? listStoreKey() : null); mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
   if (current.mode === 'player') { lastGrade = null; $('feedback').classList.add('hidden'); }
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
   if (!rk || isNew) stopAudio();
@@ -1264,8 +1264,9 @@ function gradeOf(teamId, sub) {
 function renderHost() {
   show('host');
   $('hostCode').textContent = current.code || '----';
-  $('hostJoinUrl').innerHTML = `Mitspielen auf<br><b>${safe(joinHost())}/${safe(current.code || '')}</b>`;
-  $('hostQuizName').textContent = ui.quizTitle || quizSets.find(q => q.id === roomState?.quiz_set_id)?.title || (roomState?.quiz_set_id ? 'Quiz' : 'Noch kein Quiz gewählt');
+  $('hostJoinHost').textContent = joinHost();
+  const quizName = ui.quizTitle || quizSets.find(q => q.id === roomState?.quiz_set_id)?.title || (roomState?.quiz_set_id ? 'Quiz' : '');
+  $('hostQuizName').textContent = quizName; $('hostQuizName').classList.toggle('hidden', !quizName);
   soundButton('soundToggle', Sfx.enabled, Sfx.enabled ? 'Ton ausschalten' : 'Ton einschalten');
   renderTeamList();
   if (!roomState) return;
@@ -1288,7 +1289,7 @@ function joinPanelHtml() {
     <div class="eyebrow">Teams beitreten lassen</div>
     <div class="join-panel-body">
       <div class="qr-box">${qrSvg(joinUrl())}</div>
-      <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div><div class="code-mini">${safe(current.code)}</div></div>
+      <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
     </div>
     <div class="toolbar" style="margin-top:16px"><button class="btn primary" onclick="openScreen()">Beamer-Ansicht öffnen</button><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
   </div>`;
@@ -1318,8 +1319,7 @@ function boardGridHtml({ interactive }) {
 }
 function renderHostBoard() {
   const strip = ui.ranking ? `<div class="leaderboard-strip">${sortedTeams().map(t => `<div class="leader-chip"><strong>${rankOf(t.id)}. ${safe(teamLabel(t))}</strong> ${t.score}</div>`).join('')}</div>` : '';
-  setHtml('hostBoard', `<div class="section-title">
-      <h2 style="margin:0">Quiz-Board</h2>
+  setHtml('hostBoard', `<div class="section-title board-tools">
       <div class="toolbar">
         <button class="btn smallbtn ${ui.ranking ? 'is-on' : ''}" onclick="toggleRanking()">${ui.ranking ? 'Rangliste ausblenden' : 'Rangliste zeigen'}</button>
         <button class="btn secondary smallbtn" onclick="openFinalPicker()">Finalrunde</button>
@@ -1488,7 +1488,7 @@ function soundButton(id, on, label) {
   b.setAttribute('aria-label', label); b.title = label;
 }
 function screenMessage(text) { return `<div class="scr-msg">${safe(text)}</div>`; }
-function joinMiniHtml() { return `<div class="scr-joinmini">${qrSvg(joinUrl())}<div>Mitspielen<br>${safe(joinHost())}<br>Code <b>${safe(current.code)}</b></div></div>`; }
+function joinMiniHtml() { return `<div class="scr-joinmini">${qrSvg(joinUrl())}<div>Mitspielen auf<br><b>${safe(joinHost())}/${safe(current.code)}</b></div></div>`; }
 function renderScreen() {
   show('screen');
   soundButton('scrSound', Sfx.enabled && Sfx.running, !Sfx.enabled ? 'Ton einschalten' : Sfx.running ? 'Ton ausschalten' : 'Ton aktivieren');
@@ -1508,9 +1508,9 @@ function screenLobby() {
   <div class="scr-lobby">
     <div>
       <h1>Mitspielen!</h1>
-      <div class="scr-code">${safe(current.code)}</div>
+      <div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div>
     </div>
-    <div class="scr-qr">${qrSvg(joinUrl())}<div class="scr-qr-url">${safe(joinHost())}/${safe(current.code)}</div></div>
+    <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
   <div class="scr-teams"><div class="scr-count">${teams.length ? plural(teams.length, 'Team ist', 'Teams sind') + ' dabei' : 'Noch keine Teams. Los geht’s!'}</div>
   <div class="chips">${teams.map(t => `<span class="tchip">${teamBadge(t)}</span>`).join('')}</div></div>`;
@@ -2213,7 +2213,17 @@ async function buzzNow() {
 }
 /* Handy: Aufzählfrage, jede Eingabe mit Enter zur Liste hinzufügen */
 let listDraft = [], listPeers = {}, listAskedRk = null;
-const listStoreKey = () => 'moquizList:' + activeRoundKey;
+/* Zwischenspeicher fürs Neuladen: nur in diesem Tab, nur für diesen Raum, dieses Team und diese
+   Runde. Beim Rundenwechsel wird alles andere gelöscht, damit nie Einträge aus einem früheren
+   Spiel mit derselben Frage auftauchen. */
+const listStoreKey = () => 'moquizList:' + current.roomId + ':' + current.teamId + ':' + activeRoundKey;
+function listStoreGet() { try { return window.sessionStorage.getItem(listStoreKey()); } catch { return null; } }
+function listStoreSet(v) { try { window.sessionStorage.setItem(listStoreKey(), v); } catch { /* privater Modus */ } }
+function clearListStore(keep = null) {
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try { const st = window[name]; for (let i = st.length - 1; i >= 0; i--) { const k = st.key(i); if (k && k.startsWith('moquizList:') && k !== keep) st.removeItem(k); } } catch { /* kein Speicher */ }
+  }
+}
 /* Mehrere Handys im selben Team: Jedes Handy schickt seine Einträge verschlüsselt über den
    Raumkanal; nur Handys mit demselben Team-Schlüssel können sie lesen. Abgegeben wird die
    gemeinsame Liste. */
@@ -2254,7 +2264,7 @@ function syncListDraft() {
   const pending = $('listInput')?.value.trim() || '', all = mergedList().map(x => x.t);
   const extra = pending && !all.some(t => listKey(t) === listKey(pending)) ? [pending] : [];
   draftAnswer = [...all, ...extra].join('\n').slice(0, 1000);
-  storageSet(listStoreKey(), JSON.stringify(listDraft));
+  if (activeRoundKey) listStoreSet(JSON.stringify(listDraft));
 }
 function renderListChips() {
   const box = $('listChips'); if (!box) return;
@@ -2272,7 +2282,7 @@ function listAutoSubmit() {
   setTimeout(() => { if (!mySubmission && submittedRound !== activeRoundKey) { syncListDraft(); submitCurrentAnswer(true); } }, first ? 900 : 2600);
 }
 function bindListInput() {
-  if (!listDraft.length) { try { listDraft = JSON.parse(storageGet(listStoreKey()) || '[]'); } catch { listDraft = []; } }
+  if (!listDraft.length) { try { const v = JSON.parse(listStoreGet() || '[]'); listDraft = Array.isArray(v) ? v.map(String).slice(0, 200) : []; } catch { listDraft = []; } }
   if (listAskedRk !== activeRoundKey) { listAskedRk = activeRoundKey; sendTeamList({ ask: true }); }
   const inp = $('listInput');
   $('listForm').onsubmit = e => {
@@ -2849,7 +2859,6 @@ function bindStatic() {
   $('joinCode').oninput = e => { const v = normaliseCode(e.target.value); e.target.value = v; if (v.length === 4 && document.activeElement === e.target) $('teamName').focus(); };
   $('createRoom').onclick = createRoom;
   $('openBuilder').onclick = () => openBuilder();
-  $('homeBuilder').onclick = () => openBuilder('home');
   $('builderBack').onclick = closeBuilder;
   $('newQuiz').onclick = startNewQuiz;
   $('editorCancel').onclick = leaveEditor;

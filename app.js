@@ -2432,6 +2432,19 @@ function moveQuestion(ci, from, to) {
   qs.forEach((x, i) => { x.points = slots[i]; builderOpen.delete(ci + ':' + i); if (open[i]) builderOpen.add(ci + ':' + i); });
   movedKey = ci + ':' + to; markDirty(); renderCategoryEditors();
 }
+/* Kategorien verschieben: Reihenfolge im Editor = Reihenfolge der Spalten auf dem Board (links nach rechts).
+   Offene Kategorien und Fragen bleiben offen, auch wenn sich ihre Nummer ändert. */
+let movedCat = null;
+function moveCategory(from, to) {
+  const cats = builderState.categories;
+  if (to < 0 || to >= cats.length || from === to) return;
+  const order = cats.map((_, i) => i); order.splice(to, 0, order.splice(from, 1)[0]);
+  const newOf = new Map(order.map((old, now) => [old, now]));
+  cats.splice(to, 0, cats.splice(from, 1)[0]);
+  builderCatOpen = new Set([...builderCatOpen].map(i => newOf.get(i)));
+  builderOpen = new Set([...builderOpen].map(k => { const [ci, qi] = k.split(':'); return newOf.get(+ci) + ':' + qi; }));
+  movedCat = to; markDirty(); renderCategoryEditors();
+}
 function questionSummary(q) {
   const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo' }[q.format] || '';
   const tags = fmt;
@@ -2477,9 +2490,10 @@ function questionEditorHtml(q, ci, qi) {
 }
 function renderCategoryEditors() {
   $('categoryEditors').innerHTML = builderState.categories.map((c, ci) => {
-    const open = builderCatOpen.has(ci);
-    return `<section class="cat ${open ? 'is-open' : ''}">
-      <div class="cat-head">
+    const open = builderCatOpen.has(ci), nc = builderState.categories.length;
+    const moves = nc > 1 ? `<span class="q-move cat-move"><span class="q-grip" draggable="true" data-cat-drag="${ci}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-cat-move="${ci}:-1" ${ci === 0 ? 'disabled' : ''} aria-label="Kategorie nach oben (weiter links auf dem Board)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-cat-move="${ci}:1" ${ci === nc - 1 ? 'disabled' : ''} aria-label="Kategorie nach unten (weiter rechts auf dem Board)" title="Nach unten">${ICON_UP}</button></span>` : '';
+    return `<section class="cat ${open ? 'is-open' : ''} ${movedCat === ci ? 'is-moved' : ''}" data-cat-drop="${ci}">
+      <div class="cat-head">${moves}
         <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}${(c.question_type || 'all') !== 'all' ? ', ' + typeLabel(c.question_type) : ''}</span>${ICON_CHEV}</button>
         ${trashBtn(`removeCategory(${ci})`, 'Kategorie löschen')}
       </div>
@@ -2523,6 +2537,23 @@ function renderCategoryEditors() {
     const [ci, qi, d] = b.dataset.move.split(':').map(Number); moveQuestion(ci, qi, qi + d);
     root.querySelector(`[data-move="${ci}:${qi + d}:${d}"]:not(:disabled)`)?.focus();
   });
+  root.querySelectorAll('[data-cat-move]').forEach(b => b.onclick = e => {
+    e.preventDefault(); e.stopPropagation();
+    const [ci, d] = b.dataset.catMove.split(':').map(Number); moveCategory(ci, ci + d);
+    root.querySelector(`[data-cat-move="${ci + d}:${d}"]:not(:disabled)`)?.focus();
+  });
+  let catDrag = null;
+  root.querySelectorAll('[data-cat-drag]').forEach(g => {
+    g.ondragstart = e => { e.stopPropagation(); catDrag = +g.dataset.catDrag; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'kategorie:' + catDrag); g.closest('.cat').classList.add('is-dragging'); };
+    g.ondragend = () => { catDrag = null; root.querySelectorAll('.cat.is-dragging, .cat.drop-before, .cat.drop-after').forEach(x => x.classList.remove('is-dragging', 'drop-before', 'drop-after')); };
+  });
+  root.querySelectorAll('[data-cat-drop]').forEach(s => {
+    const ok = () => catDrag !== null && catDrag !== +s.dataset.catDrop;
+    s.ondragover = e => { if (!ok()) return; e.preventDefault(); const down = catDrag < +s.dataset.catDrop; s.classList.toggle('drop-after', down); s.classList.toggle('drop-before', !down); };
+    s.ondragleave = e => { if (!s.contains(e.relatedTarget)) s.classList.remove('drop-before', 'drop-after'); };
+    s.ondrop = e => { if (!ok()) return; e.preventDefault(); moveCategory(catDrag, +s.dataset.catDrop); };
+  });
+  if (movedCat !== null) { const k = movedCat; setTimeout(() => { if (movedCat === k) movedCat = null; root.querySelector(`[data-cat-drop="${k}"]`)?.classList.remove('is-moved'); }, 900); }
   let drag = null;
   root.querySelectorAll('[data-drag]').forEach(g => {
     g.onclick = e => { e.preventDefault(); e.stopPropagation(); };

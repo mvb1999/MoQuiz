@@ -138,6 +138,26 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(qs.map(q => q.points).join() === '100,200,300,400,500' && qs[3].prompt === 'Eigentlich schwer', 'gespeichert: ' + qs.map(q => q.points + ':' + q.prompt).join(' | '));
     await shot(host, 'ed-verschieben', true);
   });
+  await step('Kategorien verschieben: Reihenfolge auf dem Board', async () => {
+    await host.click('#newQuiz'); await sleep(300);
+    await host.fill('#quizTitle', 'Spalten');
+    await host.fill('#cat-0', 'Erste'); await sleep(100);
+    const cats = async () => host.$$eval('#categoryEditors .cat-name', els => els.map(e => e.textContent));
+    await host.click('[data-cat-move="0:1"]'); await sleep(200);
+    let r = await cats();
+    expect(r[1] === 'Erste' && r[0] !== 'Erste', 'nach «Nach unten»: ' + r.join(' | '));
+    expect(await host.inputValue('#cat-1') === 'Erste', 'offene Kategorie bleibt nach dem Verschieben nicht offen');
+    expect(await host.isDisabled('[data-cat-move="0:-1"]') && await host.isDisabled(`[data-cat-move="${r.length - 1}:1"]`), 'Pfeile am Rand nicht gesperrt');
+    await host.click('[data-cat-toggle="1"]'); await sleep(200);
+    await host.locator('[data-cat-drag="1"]').dragTo(host.locator(`[data-cat-drop="${r.length - 1}"] .cat-head`)); await sleep(300);
+    r = await cats(); expect(r[r.length - 1] === 'Erste', 'nach dem Ziehen: ' + r.join(' | '));
+    await host.click(`[data-cat-move="${r.length - 1}:-1"]`); await sleep(200);
+    r = await cats(); expect(r[r.length - 2] === 'Erste', 'nach «Nach oben»: ' + r.join(' | '));
+    await host.click('#saveQuiz'); await sleep(700);
+    const board = JSON.parse(W.log.filter(l => l[0] === 'save').pop()[1]);
+    expect(board.map(c => c.title).join('|') === r.join('|'), 'gespeichert: ' + board.map(c => c.title).join(' | '));
+    await shot(host, 'ed-kategorien', true);
+  });
   await step('Prüfung: Bildfrage braucht ein Bild', async () => {
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Kaputt'); await host.fill('[data-q="0:0:prompt"]', 'Frage');

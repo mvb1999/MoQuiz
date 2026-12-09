@@ -73,7 +73,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Quiz verwalten
 
-- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen). Jede Frage hat ein Format: Freitext, Multiple Choice, Schätzfrage, Aufzählen, Farbe, Bild, Audio oder Tempo. Bei «Tempo» braucht es eine Audiodatei und das Tempo in BPM (20 bis 400); mit «Mittippen» lässt es sich zur Vorschau antippen. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol. Mit den Pfeilen oder durch Ziehen am Griff lassen sich Fragen innerhalb der Kategorie verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
+- **Editor:** Kategorien lassen sich auf- und zuklappen (die erste ist offen) und wie Fragen mit Pfeilen oder am Griff verschieben; die Reihenfolge im Editor ist die Reihenfolge der Spalten auf dem Board, von links nach rechts. Jede Frage hat ein Format: Freitext, Multiple Choice, Schätzfrage, Aufzählen, Farbe, Bild, Audio oder Tempo. Bei «Tempo» braucht es eine Audiodatei und das Tempo in BPM (20 bis 400); mit «Mittippen» lässt es sich zur Vorschau antippen. Bild und Audio lassen sich nur im passenden Format hinzufügen; bereits vorhandene Medien bleiben sichtbar und lassen sich entfernen. Gelöscht wird über das Papierkorb-Symbol. Mit den Pfeilen oder durch Ziehen am Griff lassen sich Fragen innerhalb der Kategorie verschieben: Die Frage wandert, die Punkte bleiben an ihrem Platz.
 - **Zeit:** Jede Frage hat 45 Sekunden. Haben alle geantwortet, die antworten dürfen (ein Team, der Buzzer-Gewinner oder bei «Alle antworten» alle Teams), endet die Zeit sofort, und bei «Alle antworten» werden die Antworten aufgedeckt.
 
 - **Farbfrage erstellen:** Antwortformat «Farbe» wählen, Logo hochladen (am besten PNG mit klaren Farbflächen) und im Bild auf die gesuchte Farbe tippen. Der Regler «Bereich» bestimmt, wie viele ähnliche Farbtöne und Kanten grau werden. Die angetippte Farbe wird als Lösung übernommen und kann durch den offiziellen Farbcode ersetzt werden. Beim Speichern erzeugt der Browser die graue Version und die Maske und lädt beide hoch.
@@ -110,7 +110,7 @@ Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über e
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen verschieben, Farbfrage, Tempofrage, Buzzer, fairer Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen und Kategorien verschieben, Farbfrage, Tempofrage, Buzzer, fairer Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

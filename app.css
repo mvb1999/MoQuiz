@@ -1043,3 +1043,11 @@ body[data-mode=host] .topbar,body[data-mode=builder] .topbar{margin-bottom:clamp
 #hostPodium .podium-col.p2 .podium-block{height:clamp(80px,17.5vh,140px)}
 #hostPodium .podium-col.p3 .podium-block{height:clamp(56px,12.5vh,100px)}
 #hostPodium .podium-block{font-size:clamp(32px,5.8vh,46px)}
+
+/* Kategorien verschieben wie Fragen */
+.cat-move{margin-left:0}
+.cat.is-dragging{opacity:.4}
+.cat.drop-before{box-shadow:inset 0 3px 0 var(--ink)}
+.cat.drop-after{box-shadow:inset 0 -3px 0 var(--ink)}
+.cat.is-moved>.cat-head{animation:moved .9s ease-out}
+@media(prefers-reduced-motion:reduce){.cat.is-moved>.cat-head{animation:none}}

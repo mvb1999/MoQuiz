@@ -963,3 +963,14 @@ button.mc-opt:active:not(:disabled){transform:scale(.98);box-shadow:none}
 .scr-q .mc-opt.is-chosen,#hostQuestion .mc-opt.is-chosen{background:var(--yellow)}
 .scr-q .mc-opt.is-wrong,#hostQuestion .mc-opt.is-wrong{background:var(--orange-soft)}
 h1{text-transform:none;letter-spacing:-.045em}
+
+/* Kreuz und Plus als gezeichnete Symbole, damit sie exakt in der Mitte ihrer Kugel sitzen */
+.ico-x,.ico-plus{display:block;width:16px;height:16px;flex:none}
+.modal-close,.zoom-close{display:grid;place-items:center;padding:0;line-height:0}
+.zoom-close .ico-x{width:18px;height:18px}
+.list-add .btn{display:grid;place-items:center;padding:0}
+.list-add .btn .ico-plus{width:22px;height:22px}
+.lchip button{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:2px;padding:0;line-height:0}
+.lchip .ico-x{width:10px;height:10px}
+/* Team, das bei «Ein Team» an der Reihe ist: in der Teamliste markiert statt als Text */
+.teamrow.is-turn{background:var(--yellow);border-radius:12px;border-bottom-color:transparent;margin:0 -8px;padding:6px 8px}

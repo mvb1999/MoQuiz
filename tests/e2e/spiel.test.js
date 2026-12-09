@@ -90,6 +90,13 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('button.qcell[aria-label="Film & Serien 100 Punkte"]'); await sleep(400);
     await host.click('#teamPicker button:first-child'); await sleep(900);
     expect((await p2.textContent('#playerBody')).includes('geht an'), 'anderes Team sieht Hinweis nicht');
+    expect(!(await host.textContent('#hostQuestion')).includes('Frage an'), 'Host schreibt noch «Frage an»');
+    expect(await host.locator('#hostTeams .teamrow.is-turn').count() === 1, 'Team ist in der Teamliste nicht markiert');
+    expect((await screen.textContent('.scr-q')).includes('Frage an'), 'Beamer zeigt vor der Antwort nicht, wer dran ist');
+    await p1.fill('#playerAnswer', 'Titanic'); await p1.click('#submitAnswer'); await sleep(900);
+    const scr = await screen.textContent('.scr-q');
+    expect(!scr.includes('Frage an') && scr.includes('Titanic'), 'Beamer nach der Antwort: ' + scr.slice(0, 160));
+    await shot(host, '13-host-ein-team'); await shot(screen, '13-beamer-ein-team');
     await host.click('text=Zurück zum Board'); await sleep(600);
   });
   await step('Keine Felder mit doppelten Punkten mehr', async () => {

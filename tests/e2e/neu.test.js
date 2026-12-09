@@ -68,6 +68,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(team('Quizzards').score === 300 && team('Fondue').score === 0, 'Punkte ' + team('Quizzards').score + ' / ' + team('Fondue').score);
     await host.keyboard.press('l'); await sleep(600);
     expect(await screen.locator('.mc-opt.is-correct').count() === 1, 'Beamer markiert die richtige Option nicht');
+    expect(!(await screen.isVisible('.scr-solution')), 'Beamer schreibt die Lösung zusätzlich unter die Optionen');
     expect(await p1.locator('.mc-opt.is-correct').count() === 1, 'Handy markiert die richtige Option nicht');
     await shot(p1, 'n03-mc', true); await shot(screen, 'n03-mc-beamer');
     await host.click('text=Zurück zum Board'); await sleep(800);

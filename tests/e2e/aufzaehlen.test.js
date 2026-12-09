@@ -25,6 +25,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     players.push(await ctx.newPage());
   }
   const [p1, p2, p3] = players;
+  const centerOff = async (pg, btn, ico) => { const a = await pg.locator(btn).boundingBox(), b = await pg.locator(ico).boundingBox(); return Math.max(Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)), Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))); };
   const add = async (p, ...items) => { for (const t of items) { await p.fill('#listInput', t); await p.press('#listInput', 'Enter'); await sleep(120); } };
   const chips = p => p.$$eval('#listChips .lchip', els => els.map(e => e.firstChild.textContent));
 
@@ -52,6 +53,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect((await screen.textContent('.scr-intro-howto')).includes('meisten gültigen Antworten'), 'Beamer zeigt den Hinweis nicht');
     await host.keyboard.press(' '); await sleep(900);
     expect(await p1.isVisible('#listInput'), 'Leertaste startet die Aufgabe nicht');
+    const plusOff = await centerOff(p1, '#listForm button[type=submit]', '#listForm .ico-plus');
+    expect(plusOff <= 1, `Pluszeichen nicht zentriert (${plusOff.toFixed(1)} px daneben)`);
     expect((await chips(p2)).length === 0, 'Einträge aus einem früheren Spiel sichtbar: ' + (await chips(p2)).join('|'));
     const left = await p2.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k.startsWith('moquizList:')));
     expect(left.length === 1 && !left[0].includes('ALT') && left[0].split(':').length === 5, 'alte Speicher nicht gelöscht: ' + left.join(', '));
@@ -129,6 +132,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Schweiz 500 Punkte"]'); await sleep(1000);
     await p1.click('.zoom-thumb'); await sleep(400);
     expect(await p1.isVisible('#zoomModal') && await p1.isVisible('#zoomClose'), 'Vollansicht öffnet nicht');
+    const xOff = await centerOff(p1, '#zoomClose', '#zoomClose .ico-x');
+    expect(xOff <= 1, `Kreuz nicht in der Mitte der Kugel (${xOff.toFixed(1)} px daneben)`);
     const w0 = (await p1.locator('#zoomImg').boundingBox()).width;
     const st = await p1.locator('#zoomStage').boundingBox();
     await p1.mouse.dblclick(st.x + st.width / 2, st.y + st.height / 2); await sleep(300);

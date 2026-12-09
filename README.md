@@ -29,7 +29,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Spielelemente
 
-- **Wer antwortet:** Alle antworten, Ein Team oder Buzzer. Das wird im Editor pro Kategorie festgelegt und beim Speichern bei jeder Frage der Kategorie hinterlegt. Das Board zeigt die Art im Kategorienkopf («Für alle», «Für ein Team», «Buzzer»).
+- **Wer antwortet:** Alle antworten, Ein Team oder Buzzer. Das wird im Editor pro Kategorie festgelegt und beim Speichern bei jeder Frage der Kategorie hinterlegt. Das Board zeigt die Art im Kategorienkopf («Für alle», «Für ein Team», «Buzzer»). Bei «Ein Team» ist das gewählte Team in der Teamliste des Hosts gelb markiert, ohne zusätzlichen Text. Der Beamer zeigt «Frage an …» nur, bis das Team geantwortet hat; danach stehen nur Team und Antwort da.
 - **Fairer Buzzer:** Jedes Handy misst die Reaktionszeit ab dem Moment, in dem der Buzzer auf diesem Handy aufleuchtet, und schickt sie mit dem Buzz. Nach dem ersten Buzz sammelt der Server 0,6 Sekunden lang weitere Buzzes, dann gewinnt die kürzeste Reaktionszeit. So spielt es keine Rolle, ob ein Handy die Frage später erhält oder ein schwächeres WLAN hat. Unplausible Werte werden begrenzt (mindestens 0,1 s, höchstens die gemessene Zeit seit dem Öffnen und nicht mehr als 1,5 s darunter). Bei Gleichstand zählt die Ankunft. Das Handy zeigt sofort «Gebuzzert!», Host und Beamer zeigen «Buzz!», bis das schnellste Team feststeht.
 - **Nachbuzzern:** Antwortet bei «Ein Team» das ausgewählte Team falsch (oder gar nicht), erscheint «Für andere Teams freigeben». Dann buzzern die übrigen Teams, jedes einmal. Richtig gibt die Hälfte der Punkte, falsch kostet die Hälfte. Mit «Falsch und neu buzzern» kommt das nächste Team dran. 
 - **Multiple Choice:** wird als lesbarer Text in der Frage gespeichert, ohne eigene Datenbankspalte:
@@ -60,6 +60,8 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Gestaltung
 
 - Die Oberfläche kommt ohne Erklärtexte aus; alles soll sich beim Spielen klären.
+- Bei Multiple Choice zeigt der Beamer die Lösung nur über das grün markierte Feld, ohne zusätzliche Lösungszeile.
+- Kreuz und Plus in runden Knöpfen sind gezeichnete Symbole, damit sie unabhängig von der Schrift genau in der Mitte sitzen.
 - Stil «MOQUIZ-Look mit Apple-Ordnung»: Creme, Gelb, Pink, Teambilder und das 3D-Board bleiben; dazu viel Weissraum, weisse Karten ohne Rahmen mit grossen Radien, Felder ohne Rahmen auf heller Fläche und Pillenknöpfe (Schwarz = Hauptaktion, Gelb = «Quiz hosten», Sand = alles andere). Innerhalb einer Karte trennen feine Linien. Titel stehen in normaler Schreibweise.
 - Auf dem Board ist der Quizname der grösste Text (Host und Beamer). Der Raum erscheint nur noch als Link «Mitspielen auf moquiz.ch/CODE», ohne den Code zusätzlich einzeln.
 - Die Startseite ist zentriert: Logo, Überschrift «Mitspielen», eine kompakte Karte und darunter der gelbe Knopf «Quiz hosten» (erstellt den Raum). Quizze erstellt man über «Meine Quizzes».

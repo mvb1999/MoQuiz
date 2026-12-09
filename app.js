@@ -1232,7 +1232,6 @@ function questionBadges(q, { forHost = false } = {}) {
   if (q.audio_url || q.has_audio) chips.push(`<span class="chip">🎵 Hörfrage</span>`);
   if (current.mode === 'player') return chips.join(' ');
   if (isRebound()) chips.push(`<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`);
-  else if (q.question_type === 'team') chips.push(`<span class="chip">${forHost || current.mode === 'screen' ? 'Frage an ' + safe(teamLabel(getTeam(roomState.active_team_id))) : 'Ein Team'}</span>`);
   else chips.push(`<span class="chip">${typeLabel(q.question_type)}</span>`);
   return chips.join(' ');
 }
@@ -1282,7 +1281,8 @@ function renderHost() {
 function renderTeamList() {
   const teams = sortedTeams();
   $('teamCount').textContent = plural(teams.length, 'Team', 'Teams');
-  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow"><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
+  const q = activeQuestion, turnId = q && roomState?.active_question_id === q.id && qType(q) === 'team' ? roomState.active_team_id : null;
+  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
 function joinPanelHtml() {
   return `<div class="card join-panel">
@@ -1340,7 +1340,6 @@ function renderHostQuestion() {
   if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz! Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte' : 'Buzzer gesperrt';
   else if (q.question_type === 'all') status = `${submittedCount} von ${teamsState.length} haben geantwortet`;
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz! Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
-  else if (q.question_type === 'team') status = `Frage an ${safe(teamLabel(getTeam(roomState.active_team_id)))}`;
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
   else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet mit dem Abspielen';
@@ -1532,7 +1531,7 @@ function screenQuestion() {
   if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz!' : roomState.buzzer_open ? `Nachbuzzern! Wer weiss es?` : 'Buzzer gesperrt';
   else if (q.question_type === 'all') { const n = rows.filter(r => r.sub?.submitted_at).length; status = `${n} / ${teamsState.length} Antworten`; }
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz!' : roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
-  else if (q.question_type === 'team') status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
+  else if (q.question_type === 'team' && !rows.some(r => r.sub?.submitted_at)) status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
   if (introPending(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}<p class="scr-intro-howto">${safe(introText(q))}</p><div class="scr-status">Gleich geht es los</div></div></div>`;
@@ -1566,7 +1565,7 @@ function screenQuestion() {
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
     ${answers ? `<div class="scr-answers">${answers}</div>` : ''}
-    ${solShown && !lq ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
+    ${solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
     </div>
   </div>`;
 }
@@ -1738,7 +1737,7 @@ function playerQuestion() {
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (mc) body += mcGrid(mc, { buttons: true });
-  else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen">+</button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:12px">Fertig, abgeben</button></div>`;
+  else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen"><svg class="ico-plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:12px">Fertig, abgeben</button></div>`;
   else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + solution;
@@ -2269,7 +2268,7 @@ function syncListDraft() {
 function renderListChips() {
   const box = $('listChips'); if (!box) return;
   const all = mergedList(), peers = Object.keys(listPeers).length;
-  box.innerHTML = all.map(({ t, own }) => own ? `<span class="lchip">${safe(t)}<button type="button" data-ldel="${safe(t)}" aria-label="${safe(t)} entfernen">×</button></span>` : `<span class="lchip peer" title="vom anderen Handy">${safe(t)}</span>`).reverse().join('');
+  box.innerHTML = all.map(({ t, own }) => own ? `<span class="lchip">${safe(t)}<button type="button" data-ldel="${safe(t)}" aria-label="${safe(t)} entfernen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span>` : `<span class="lchip peer" title="vom anderen Handy">${safe(t)}</span>`).reverse().join('');
   $('listCount').textContent = all.length ? plural(all.length, 'Eintrag', 'Einträge') + (peers ? ` mit ${peers === 1 ? 'einem weiteren Handy' : peers + ' weiteren Handys'}` : '') : '';
   box.querySelectorAll('[data-ldel]').forEach(b => b.onclick = () => { const n = listDraft.indexOf(b.dataset.ldel); if (n >= 0) listDraft.splice(n, 1); syncListDraft(); renderListChips(); sendTeamList(); $('listInput')?.focus(); });
 }

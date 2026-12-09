@@ -24,8 +24,9 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 ## Ablauf
 
 1. **Host:** «Raum erstellen» (Konto nötig), Quiz wählen. Die Teams treten über `moquiz.ch/CODE` bei (ohne www). «Beamer-Ansicht öffnen» öffnet ein zweites Fenster ohne Lösungen und Steuerknöpfe (`/?beamer`). Mit «Steuerung aufs Handy» übernimmt das Handy die Steuerung (`/?steuerung`), der Laptop zeigt dann nur noch die Beamer-Ansicht.
-2. **Teams:** QR-Code scannen oder Adresse öffnen, Raumcode und Teamname eingeben, Teambild wählen (Emoji oder Selfie). Über «Weiteres Handy verbinden» spielen mehrere Handys im gleichen Team mit.
-3. **Spiel:** Fragen auf dem Board anklicken. Antworten werden automatisch mit der Lösung verglichen und als Vorschlag markiert, der Host bestätigt mit einem Klick.
+2. **Teams auslosen (freiwillig):** In der Host-Lobby wählt der Host bei «Teams» zwischen «Stehen fest» und «Auslosen». Beim Auslosen tippt er die Namen ein (einen pro Zeile) und wählt die Anzahl Teams oder die Personen pro Team. Die Teams entstehen sofort als unbesetzte Teams («Team 1», «Team 2» …) mit ihren Mitgliedern. Der Beamer zeigt die Ziehung als Animation und danach die Teams neben dem QR-Code. «Neu auslosen», «Namen ändern» und «Freigeben» (falls ein Handy das falsche Team angetippt hat) stehen in der Lobby bereit. Beim Spielstart fallen Teams weg, die noch niemand übernommen hat (mit Rückfrage).
+3. **Teams:** QR-Code scannen oder Adresse öffnen, Raumcode und Teamname eingeben, Teambild wählen (Emoji oder Selfie). Gibt es eine Auslosung, zeigt das Handy stattdessen die ausgelosten Teams: Man tippt das eigene an und wählt danach Teambild und auf Wunsch einen eigenen Namen. Besetzte Teams sind gesperrt, «Eigenes Team» führt zum gewohnten Beitreten. «Raum verlassen» in der Lobby gibt ein ausgelostes Team wieder frei. Über «Weiteres Handy verbinden» spielen mehrere Handys im gleichen Team mit.
+4. **Spiel:** Fragen auf dem Board anklicken. Antworten werden automatisch mit der Lösung verglichen und als Vorschlag markiert, der Host bestätigt mit einem Klick.
 
 ## Spielelemente
 
@@ -110,7 +111,7 @@ Lösung zeigen, Rangliste, Finalrunde und Siegerehrung verteilt der Host über e
 
 Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein roter Haken heisst: Etwas ist kaputt.
 
-- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen und Kategorien verschieben, Farbfrage, Tempofrage, Buzzer, fairer Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
+- **Oberfläche** (`tests/e2e/`): Ein nachgebildetes Backend ersetzt Supabase. Playwright spielt ganze Runden mit Host, Beamer und zwei Handys durch (Teams auslosen, Freitext, Multiple Choice, Schätzfrage mit Einheit, Aufzählfrage, Fragen und Kategorien verschieben, Farbfrage, Tempofrage, Buzzer, fairer Buzzer, Hörfrage, Teambild mit Emoji-Suche und Selfie, Finalrunde, Rückblick, Editor, Tastenkürzel, Bestätigungsfenster, Zeitende nach der letzten Antwort, Raum schliessen, Ton-Abgleich, Nachbuzzern, Anmeldung).
   ```
   cd tests && npm ci && npx playwright install chromium && npm test
   ```

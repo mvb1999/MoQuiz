@@ -587,6 +587,7 @@ const teamLabel = t => t ? splitTeam(t.name).label : 'Ein Team';
 let current = emptySession();
 function emptySession() { return { mode: null, roomId: null, code: null, hostSecret: null, teamId: null, teamToken: null }; }
 let roomState = null, teamsState = [], quizSets = [];
+let drawnState = [];   // ausgeloste Teams des Raums (besetzt oder frei); teamsState enthält nur besetzte Teams
 let boardQuizId = null, boardCategories = [], boardQuestions = [], usedQuestionIds = new Set();
 let activeQuestion = null, activeCategory = null, hostQuestionDetails = null, hostSubmissions = [], mySubmission = null;
 let draftAnswer = '', activeRoundKey = null, autoSubmitBusy = false;
@@ -779,7 +780,7 @@ function saveSession() {
 }
 function readSavedSession() { const s = storageJson(SESSION_KEY, null); return s?.roomId && s?.mode ? s : null; }
 function resetRoomState() {
-  roomState = null; teamsState = []; boardQuizId = null; boardCategories = []; boardQuestions = []; usedQuestionIds = new Set();
+  roomState = null; teamsState = []; drawnState = []; boardQuizId = null; boardCategories = []; boardQuestions = []; usedQuestionIds = new Set();
   activeQuestion = null; activeCategory = null; mySubmission = null; hostSubmissions = []; hostQuestionDetails = null;
   activeRoundKey = null; ui = defaultUi(); hostWagers = {}; localGrades = {}; myWager = null; wagerDraft = null; lastGrade = null;
   prevWinner = undefined; prevTeamIds = null; Object.keys(viewCache).forEach(k => delete viewCache[k]);
@@ -863,6 +864,7 @@ function applyUi(next) {
   uiEffects(prev); render();
 }
 function uiEffects(prev) {
+  if (current.mode === 'screen' && ui.drawSeq && ui.drawSeq !== prev.drawSeq) startDrawAnimation();
   if (ui.podium && !prev.podium) {
     playFx('fanfare');
     if (current.mode !== 'player' || (rankOf(current.teamId) || 99) <= 3) confetti(5000);
@@ -1083,7 +1085,9 @@ async function refreshState() {
     if (re) { if (re.code === 'PGRST116') { roomGone(); return; } throw re; }
     if (te) throw te;
     const prevRoom = roomState;
-    roomState = room; teamsState = teams || [];
+    const all = teams || [];
+    roomState = room; drawnState = all.filter(t => Array.isArray(t.members)); teamsState = all.filter(t => t.claimed !== false);
+    if (current.mode === 'player' && room.phase === 'lobby' && !teamsState.some(t => t.id === current.teamId)) { teamGone(); return; }
     loadAvatars();
 
     if (hostLike()) {
@@ -1272,6 +1276,7 @@ function renderHost() {
   const view = ui.podium ? 'podium' : !roomState.quiz_set_id ? 'lobby' : roomState.active_question_id ? 'question' : ui.final?.stage === 'wager' ? 'final' : 'board';
   const ids = { lobby: 'hostLobby', board: 'hostBoard', question: 'hostQuestion', final: 'hostFinal', podium: 'hostPodium' };
   Object.entries(ids).forEach(([v, id]) => $(id).classList.toggle('hidden', v !== view));
+  $('host').classList.toggle('in-lobby', view === 'lobby');
   if (view === 'lobby') renderHostLobby();
   else if (view === 'board') renderHostBoard();
   else if (view === 'question') renderHostQuestion();
@@ -1301,7 +1306,8 @@ function renderHostLobby() {
   setHtml('hostLobby', `<div class="lobby-grid">${joinPanelHtml()}
     <div class="card"><div class="eyebrow">Quiz auswählen</div>${list}
       <div class="toolbar" style="margin-top:14px"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button></div>
-    </div></div>`);
+    </div><div class="card teams-card" id="teamsCard"></div></div>`);
+  renderTeamsCard();
   if (authUser && !renderHostLobby.loaded) { renderHostLobby.loaded = true; loadQuizSets().then(() => render()).catch(e => setMsg('hostError', errText(e))); }
 }
 function boardGridHtml({ interactive }) {
@@ -1503,6 +1509,7 @@ function renderScreen() {
 }
 function screenLobby() {
   const teams = teamsState;
+  if (drawnState.length) return screenDrawLobby();
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
   <div class="scr-lobby">
     <div>
@@ -1667,7 +1674,7 @@ function miniBoard() {
 function playerLobby() {
   const me = getTeam(current.teamId); const em = me ? splitTeam(me.name).emoji : null;
   const others = teamsState.filter(t => t.id !== current.teamId);
-  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei!</div>
+  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei!</div>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}
     ${others.length ? `<div class="chips" style="justify-content:center;margin-top:16px">${others.map(t => `<span class="chip">${safe(t.name)}</span>`).join('')}</div>` : ''}</div>`;
 }
 function playerBoardWait() {
@@ -1914,6 +1921,8 @@ async function createRoom() {
   finally { $('createRoom').disabled = false; }
 }
 async function selectQuiz(id) {
+  const open = drawnState.filter(t => !t.claimed).length;
+  if (open && !(await askConfirm(`${plural(open, 'ausgelostes Team ist', 'ausgeloste Teams sind')} noch nicht beigetreten und ${open === 1 ? 'fällt' : 'fallen'} beim Start weg. Trotzdem starten?`, { ok: 'Starten' }))) return;
   if (!(await hostCall('host_select_quiz', { p_quiz_set_id: id }))) return;
   boardQuizId = null;
   const t = quizSets.find(q => q.id === id)?.title || '';
@@ -2170,16 +2179,192 @@ function renderEmojiSheet(query) {
   }
 }
 function pickEmoji(e) { selectedEmoji = e; selfieData = null; $('emojiModal').classList.add('hidden'); renderEmojiPicker(); }
+/* =========================================================
+   Teams auslosen
+   Host: Namen eintippen, Anzahl Teams oder Personen pro Team wählen, auslosen. Die Teams
+   entstehen in der Datenbank als unbesetzte Teams. Beamer: Ziehung als Animation.
+   Handy: das eigene Team antippen, danach Teambild und (freiwillig) Namen wählen.
+   ========================================================= */
+let drawUi = null;
+const drawKey = () => 'moquizDraw:' + current.roomId;
+function drawPrefs() {
+  if (drawUi?.room === current.roomId) return drawUi;
+  let saved = {}; try { saved = JSON.parse(sessionStorage.getItem(drawKey()) || '{}') || {}; } catch { /* privater Modus */ }
+  drawUi = { room: current.roomId, mode: saved.mode === 'draw' ? 'draw' : 'fixed', names: String(saved.names || ''), split: saved.split === 'size' ? 'size' : 'teams', count: +saved.count || 3, editing: false };
+  return drawUi;
+}
+function saveDrawPrefs() { const d = drawPrefs(); try { sessionStorage.setItem(drawKey(), JSON.stringify({ mode: d.mode, names: d.names, split: d.split, count: d.count })); } catch { /* privater Modus */ } }
+const parseNames = s => String(s || '').split(/[\n,;]+/).map(x => x.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean).slice(0, 200);
+function randomInt(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+function shuffled(list) { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function drawTeamCount(n, d) {
+  const c = Math.max(1, Math.min(30, Math.round(+d.count || 1)));
+  return d.split === 'teams' ? Math.min(c, n) : Math.max(1, Math.min(30, Math.round(n / c)));
+}
+function drawSummary() {
+  const d = drawPrefs(), n = parseNames(d.names).length;
+  if (!n) return '';
+  const k = drawTeamCount(n, d), lo = Math.floor(n / k), hi = Math.ceil(n / k);
+  return `${plural(n, 'Name', 'Namen')}: ${plural(k, 'Team', 'Teams')} mit ${lo === hi ? lo : lo + ' bis ' + hi} Personen`;
+}
+function drawTeamCard(t) {
+  return `<div class="draw-team ${t.claimed ? 'is-in' : ''}"><div class="dt-top">${t.claimed ? `<span class="dt-name">${teamBadge(t)}</span><button type="button" class="btn smallbtn" onclick="releaseDrawnTeam('${t.id}')">Freigeben</button>` : `<span class="dt-name">${safe(t.name)}</span><span class="dt-wait">wartet</span>`}</div><div class="dt-members">${safe(t.members.join(', '))}</div></div>`;
+}
+function renderTeamsCard() {
+  if (!$('teamsCard')) return;
+  const d = drawPrefs(), drawn = drawnState, mode = drawn.length ? 'draw' : d.mode;
+  const seg = `<div class="segmented" role="group" aria-label="Teams"><button type="button" onclick="setDrawMode('fixed')" aria-pressed="${mode === 'fixed'}">Stehen fest</button><button type="button" onclick="setDrawMode('draw')" aria-pressed="${mode === 'draw'}">Auslosen</button></div>`;
+  let body = '';
+  if (mode === 'draw' && (!drawn.length || d.editing)) {
+    body = `<div class="draw-form">
+      <textarea id="drawNames" rows="4" placeholder="Ein Name pro Zeile" aria-label="Namen der Mitspielenden"></textarea>
+      <div class="draw-opts">
+        <label for="drawCount">Aufteilen in</label><input type="number" id="drawCount" min="1" max="30" inputmode="numeric">
+        <div class="segmented" role="group" aria-label="Aufteilen in"><button type="button" onclick="setDrawSplit('teams')" aria-pressed="${d.split === 'teams'}">Teams</button><button type="button" onclick="setDrawSplit('size')" aria-pressed="${d.split === 'size'}">Personen pro Team</button></div>
+        <button type="button" class="btn primary" id="drawGo" onclick="runDraw()">Auslosen</button>${drawn.length ? '<button type="button" class="btn" onclick="cancelDrawEdit()">Abbrechen</button>' : ''}
+      </div>
+      <div class="draw-n" id="drawN"></div></div>`;
+  } else if (mode === 'draw') {
+    const inCount = drawn.filter(t => t.claimed).length;
+    body = `<div class="draw-grid">${drawn.map(drawTeamCard).join('')}</div>
+      <div class="toolbar draw-tools"><button type="button" class="btn" onclick="runDraw(true)">Neu auslosen</button><button type="button" class="btn" onclick="editDrawNames()">Namen ändern</button><span class="draw-sum">${inCount} von ${drawn.length} Teams dabei</span></div>`;
+  }
+  const html = `<div class="teams-head"><div class="eyebrow">Teams</div>${seg}</div>${body}<div class="error" id="drawError" role="alert"></div>`;
+  if (!setHtml('teamsCard', html)) return;
+  const ta = $('drawNames'), cnt = $('drawCount');
+  if (ta) {
+    ta.value = d.names; cnt.value = d.count; $('drawN').textContent = drawSummary();
+    ta.oninput = () => { d.names = ta.value; saveDrawPrefs(); $('drawN').textContent = drawSummary(); };
+    cnt.oninput = () => { d.count = Math.max(1, Math.min(30, Math.round(+cnt.value || 1))); saveDrawPrefs(); $('drawN').textContent = drawSummary(); };
+  }
+}
+async function setDrawMode(m) {
+  const d = drawPrefs();
+  if (m === 'fixed' && drawnState.length) {
+    if (!(await askConfirm('Auslosung aufheben? Die ausgelosten Teams verschwinden, auch die schon beigetretenen.', { ok: 'Aufheben', danger: true }))) return;
+    try { await rpc('host_set_drawn_teams', hostArgs({ p_teams: [] })); } catch (e) { setMsg('drawError', errText(e)); return; }
+  }
+  d.mode = m; d.editing = false; saveDrawPrefs(); await refreshState(); render();
+  if (m === 'draw') $('drawNames')?.focus();
+}
+function setDrawSplit(s) { const d = drawPrefs(); d.split = s === 'size' ? 'size' : 'teams'; if (d.split === 'size' && d.count > 8) d.count = 3; saveDrawPrefs(); render(); }
+function editDrawNames() { const d = drawPrefs(); if (!parseNames(d.names).length) d.names = drawnState.flatMap(t => t.members).join('\n'); d.editing = true; saveDrawPrefs(); render(); $('drawNames')?.focus(); }
+function cancelDrawEdit() { drawPrefs().editing = false; render(); }
+async function runDraw(again = false) {
+  const d = drawPrefs(), names = parseNames(d.names);
+  setMsg('drawError');
+  if (names.length < 2) { setMsg('drawError', 'Bitte mindestens zwei Namen eintippen, einen pro Zeile.'); $('drawNames')?.focus(); return; }
+  const k = drawTeamCount(names.length, d);
+  if (k < 2) { setMsg('drawError', 'So gäbe es nur ein Team. Wähle mehr Teams oder weniger Personen pro Team.'); return; }
+  const inCount = drawnState.filter(t => t.claimed).length;
+  if (inCount && !(await askConfirm(`${plural(inCount, 'Team ist', 'Teams sind')} schon beigetreten und ${inCount === 1 ? 'muss sein' : 'müssen ihr'} Team danach neu antippen. Neu auslosen?`, { ok: 'Neu auslosen' }))) return;
+  const groups = Array.from({ length: k }, () => []);
+  shuffled(names).forEach((n, i) => groups[i % k].push(n));
+  const taken = new Set(teamsState.filter(t => !Array.isArray(t.members)).map(t => t.name.toLowerCase()));
+  let no = 0;
+  const p_teams = shuffled(groups).map(members => { let name; do { name = 'Team ' + (++no); } while (taken.has(name.toLowerCase())); return { name, members }; });
+  try {
+    await rpc('host_set_drawn_teams', hostArgs({ p_teams }));
+    d.mode = 'draw'; d.editing = false; saveDrawPrefs();
+    await refreshState();
+    setUi({ drawSeq: (ui.drawSeq || 0) + 1 });
+  } catch (e) { setMsg('drawError', errText(e)); }
+}
+async function releaseDrawnTeam(id) {
+  const t = drawnState.find(x => x.id === id); if (!t) return;
+  if (!(await askConfirm(`${t.name} wieder freigeben? Das Handy dieses Teams muss danach neu beitreten.`, { ok: 'Freigeben' }))) return;
+  try { await rpc('host_release_team', hostArgs({ p_team_id: id })); await refreshState(); } catch (e) { setMsg('drawError', errText(e)); }
+}
+/* Beamer: Ziehung. Die Namen erscheinen nacheinander, reihum in den Teams. */
+let drawAnim = { until: 0, step: 0 };
+function startDrawAnimation() {
+  const total = Math.max(1, drawnState.reduce((s, t) => s + t.members.length, 0) || 12);
+  const step = Math.round(Math.min(420, 5200 / total));
+  drawAnim = { until: Date.now() + total * step + 900, step };
+  playFx('start');
+  Object.keys(viewCache).forEach(k => delete viewCache[k]);
+  setTimeout(() => { Object.keys(viewCache).forEach(k => delete viewCache[k]); render(); }, total * step + 950);
+  render();
+}
+function screenDrawLobby() {
+  const drawn = drawnState, k = drawn.length, step = Date.now() < drawAnim.until ? drawAnim.step : 0;
+  const cols = k <= 4 ? k : k <= 8 ? Math.ceil(k / 2) : Math.ceil(k / 3);
+  const extra = teamsState.filter(t => !Array.isArray(t.members));
+  return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
+  <div class="scr-lobby has-draw">
+    <div><h1>Mitspielen!</h1><div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
+    <div class="scr-qr">${qrSvg(joinUrl())}</div>
+  </div>
+  <div class="scr-draw ${step ? 'is-drawing' : ''}" style="--cols:${cols}">${drawn.map((t, ti) => `<div class="sd-team ${t.claimed ? 'is-in' : ''}"><div class="sd-name">${t.claimed ? teamBadge(t) : safe(t.name)}</div><div class="sd-members">${t.members.map((m, mi) => `<span style="--d:${(mi * k + ti) * step}ms">${safe(m)}</span>`).join('')}</div></div>`).join('')}</div>
+  ${extra.length ? `<div class="scr-teams"><div class="chips">${extra.map(t => `<span class="tchip">${teamBadge(t)}</span>`).join('')}</div></div>` : ''}`;
+}
+/* Handy: ausgeloste Teams beim Beitreten */
+let joinDraw = { code: '', teams: [], pick: null, own: false, busy: false, timer: 0 };
+async function loadJoinDraw() {
+  const code = normaliseCode($('joinCode').value);
+  if (code.length !== 4 || current.mode) {
+    if (joinDraw.code || joinDraw.teams.length) { joinDraw = { ...joinDraw, code: '', teams: [], pick: null }; renderJoinDraw(); }
+    return;
+  }
+  if (joinDraw.busy) return;
+  joinDraw.busy = true;
+  try {
+    const teams = await rpc('get_drawn_teams', { p_code: code });
+    if (normaliseCode($('joinCode').value) !== code || current.mode) return;
+    if (joinDraw.code !== code) { joinDraw.own = false; joinDraw.pick = null; }
+    joinDraw.code = code; joinDraw.teams = Array.isArray(teams) ? teams : [];
+    if (joinDraw.pick) {
+      const t = joinDraw.teams.find(x => x.id === joinDraw.pick);
+      if (!t || t.claimed) { joinDraw.pick = null; setMsg('joinError', t ? 'Dieses Team hat gerade ein anderes Handy übernommen.' : 'Die Teams wurden neu ausgelost. Tippt euer Team nochmals an.'); }
+    }
+  } catch { joinDraw.teams = []; }
+  finally { joinDraw.busy = false; }
+  renderJoinDraw();
+}
+function scheduleJoinDraw() {
+  clearInterval(joinDraw.timer);
+  joinDraw.timer = setInterval(() => { if (document.body.dataset.mode === 'home' && !document.hidden && !current.mode) loadJoinDraw(); }, 3000);
+}
+function renderJoinDraw() {
+  const has = joinDraw.teams.length > 0, own = !has || joinDraw.own;
+  const pick = has && !own ? joinDraw.teams.find(t => t.id === joinDraw.pick) : null;
+  const choosing = has && !own && !pick;
+  $('drawPick').classList.toggle('hidden', !has || own);
+  $('ownFields').classList.toggle('hidden', choosing);
+  $('joinRoom').classList.toggle('hidden', choosing);
+  $('drawOwn').classList.toggle('hidden', !has);
+  $('drawOwn').textContent = own ? 'Zurück zu den ausgelosten Teams' : 'Eigenes Team';
+  $('teamName').placeholder = pick ? pick.name : 'z.B. Die Quizzards';
+  $('joinForm').classList.toggle('is-draw', has && !own);
+  if (!has || own) { setHtml('drawPick', ''); return; }
+  setHtml('drawPick', pick
+    ? `<div class="dp-chosen"><div><strong>${safe(pick.name)}</strong><span>${safe(pick.members.join(', '))}</span></div><button type="button" class="btn smallbtn" data-dp-back>Ändern</button></div>`
+    : `<div class="dp-label">Euer Team</div><div class="dp-list">${joinDraw.teams.map(t => `<button type="button" class="dp-team" data-dp="${t.id}" ${t.claimed ? 'disabled' : ''}><strong>${safe(t.name)}</strong><span>${safe(t.members.join(', '))}</span>${t.claimed ? '<em>besetzt</em>' : ''}</button>`).join('')}</div>`);
+  $('drawPick').querySelectorAll('[data-dp]').forEach(b => b.onclick = () => { joinDraw.pick = b.dataset.dp; setMsg('joinError'); renderJoinDraw(); });
+  const back = $('drawPick').querySelector('[data-dp-back]'); if (back) back.onclick = () => { joinDraw.pick = null; renderJoinDraw(); };
+}
+function teamGone() {
+  const code = current.code;
+  leaveRoom(); show('home');
+  $('joinCode').value = code; joinDraw = { ...joinDraw, code: '', teams: [], pick: null, own: false };
+  loadJoinDraw();
+  setMsg('joinError', 'Die Teams wurden neu eingeteilt. Tippt euer Team nochmals an.');
+}
 async function joinRoom(e) {
   e?.preventDefault?.();
   const code = normaliseCode($('joinCode').value), name = $('teamName').value.trim().replace(/\s+/g, ' ');
   setMsg('joinError');
   if (code.length !== 4) { setMsg('joinError', 'Bitte den vierstelligen Raumcode eingeben.'); $('joinCode').focus(); return; }
-  if (!name) { setMsg('joinError', 'Bitte einen Teamnamen eingeben.'); $('teamName').focus(); return; }
-  const fullName = selectedEmoji && !selfieData ? selectedEmoji + ' ' + name : name;
+  const drawMode = joinDraw.code === code && joinDraw.teams.length && !joinDraw.own;
+  const pick = drawMode ? joinDraw.teams.find(t => t.id === joinDraw.pick) : null;
+  if (drawMode && !pick) { setMsg('joinError', 'Bitte euer Team antippen.'); return; }
+  if (!pick && !name) { setMsg('joinError', 'Bitte einen Teamnamen eingeben.'); $('teamName').focus(); return; }
+  const base = name || pick.name;
+  const fullName = selectedEmoji && !selfieData ? selectedEmoji + ' ' + base : base;
   $('joinRoom').disabled = true;
   try {
-    const data = await rpc('join_room', { p_code: code, p_name: fullName });
+    const data = pick ? await rpc('claim_team', { p_code: code, p_team_id: pick.id, p_name: fullName }) : await rpc('join_room', { p_code: code, p_name: fullName });
+    joinDraw = { ...joinDraw, code: '', teams: [], pick: null, own: false }; renderJoinDraw();
     const r = data[0];
     resetRoomState();
     current = { mode: 'player', roomId: r.room_id, code, hostSecret: null, teamId: r.team_id, teamToken: r.team_token }; saveSession();
@@ -2334,8 +2519,14 @@ const teamLink = () => location.protocol + '//' + joinHost() + '/?team#' + encod
 function openTeamPhone() { $('teamPhoneQr').innerHTML = qrSvg(teamLink(), 'QR-Code für ein weiteres Handy'); $('teamPhoneModal').classList.remove('hidden'); }
 async function leavePlayerConfirm() {
   if (current.extra) { if (!(await askConfirm('Dieses Handy abmelden? Euer Team spielt auf den anderen Handys weiter.', { ok: 'Abmelden' }))) return; }
-  else if (!(await askConfirm('Raum verlassen? Ihr könnt nur als neues Team zurück.', { ok: 'Verlassen', danger: true }))) return;
+  else {
+    const drawn = roomState?.phase === 'lobby' && Array.isArray(getTeam(current.teamId)?.members);
+    if (!(await askConfirm(drawn ? 'Raum verlassen? Euer Team wird wieder frei und kann neu angetippt werden.' : 'Raum verlassen? Ihr könnt nur als neues Team zurück.', { ok: 'Verlassen', danger: true }))) return;
+    if (drawn) { try { await rpc('player_release_team', teamArgs()); } catch { /* Team ist ohnehin weg */ } }
+  }
+  const code = current.code;
   leaveRoom(); show('home');
+  if (code) { $('joinCode').value = code; loadJoinDraw(); }
 }
 
 /* =========================================================
@@ -2864,6 +3055,7 @@ setInterval(tick, 250);
    ========================================================= */
 function exposeGlobals() {
   Object.assign(window, {
+    setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam,
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, toggleListItem, startIntro, openZoom, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
@@ -2886,7 +3078,11 @@ function bindStatic() {
   $('authSignup').onclick = signupAccount;
   $('brandHome').onclick = () => { if (!current.mode) show('home'); };
   $('joinForm').onsubmit = joinRoom;
-  $('joinCode').oninput = e => { const v = normaliseCode(e.target.value); e.target.value = v; if (v.length === 4 && document.activeElement === e.target) $('teamName').focus(); };
+  $('joinCode').oninput = e => {
+    const v = normaliseCode(e.target.value); e.target.value = v;
+    loadJoinDraw().then(() => { if (v.length === 4 && !joinDraw.teams.length && document.activeElement === e.target) $('teamName').focus(); });
+  };
+  $('drawOwn').onclick = () => { joinDraw.own = !joinDraw.own; joinDraw.pick = null; setMsg('joinError'); renderJoinDraw(); if (joinDraw.own) $('teamName').focus(); };
   $('createRoom').onclick = createRoom;
   $('openBuilder').onclick = () => openBuilder();
   $('builderBack').onclick = closeBuilder;
@@ -2980,6 +3176,8 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
       if (authUser) setTimeout(() => { claimLegacyQuizSets().then(() => loadQuizSets()).catch(() => {}); }, 0);
     });
     if (authUser) { await claimLegacyQuizSets(); try { await loadQuizSets(); } catch { /* später */ } }
+    if (joinCode && !wantsScreen) loadJoinDraw();
+    scheduleJoinDraw();
   } catch (e) {
     console.error(e); setMsg(wantsScreen ? 'hostError' : 'hostHomeError', connectionErrorText());
   }

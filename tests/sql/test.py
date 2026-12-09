@@ -423,4 +423,45 @@ with psycopg.connect(dsn(os.environ.get('PGUSER', 'postgres')), autocommit=True)
     got = c.execute("select q.correct_answer from private.quiz_questions q join private.quiz_categories k on k.id = q.category_id where k.quiz_set_id = %s", (qidR,)).fetchone()[0]
 check(got == liste and len(liste) > 10000, f'lange Liste vollständig gespeichert ({len(got)} Zeichen)')
 
+# ---------- Version 9: Teams auslosen ----------
+room9 = call('authenticated', "select * from public.create_room()", uid=U1)[0]
+rid9, code9, sec9 = room9
+draw = [{"name": "Team 1", "members": ["Anna", " Ben  "]}, {"name": "Team 2", "members": ["Carla", "Dario"]}, {"name": "Team 3", "members": ["Eva"]}]
+call('anon', "select public.host_set_drawn_teams(%s, 'falsch', %s::jsonb)", (code9, json.dumps(draw)), expect_error='Kein Zugriff')
+call('anon', "select public.host_set_drawn_teams(%s, %s, %s::jsonb)", (code9, sec9, json.dumps([{"name": "Leer", "members": []}])), expect_error='Ungültige Namen')
+call('anon', "select public.host_set_drawn_teams(%s, %s, %s::jsonb)", (code9, sec9, '{"x": 1}'), expect_error='Ungültige Auslosung')
+call('anon', "select public.host_set_drawn_teams(%s, %s, %s::jsonb)", (code9, sec9, json.dumps(draw)))
+dt = call('anon', "select public.get_drawn_teams(%s)", (code9,))[0][0]
+check([t['name'] for t in dt] == ['Team 1', 'Team 2', 'Team 3'] and dt[0]['members'] == ['Anna', 'Ben'] and not any(t['claimed'] for t in dt), 'Auslosung gespeichert, Reihenfolge und Namen bereinigt')
+free = call('anon', "select * from public.join_room(%s, '🐙 Spontan')", (code9,))[0]
+c1 = call('anon', "select * from public.claim_team(%s, %s, '🦊 Die Füchse')", (code9, dt[0]['id']))[0]
+check(str(c1[1]) == dt[0]['id'] and len(c1[2]) == 64, 'Team 1 übernommen, Zugang erhalten')
+call('anon', "select * from public.claim_team(%s, %s, 'Zweites Handy')", (code9, dt[0]['id']), expect_error='schon besetzt')
+call('anon', "select * from public.claim_team(%s, %s, '🐙 Spontan')", (code9, dt[1]['id']), expect_error='schon vergeben')
+c2 = call('anon', "select * from public.claim_team(%s, %s, '')", (code9, dt[1]['id']))[0]
+names9 = dict(call('anon', "select id::text, name from public.teams where room_id = %s", (rid9,)))
+check(names9[dt[0]['id']] == '🦊 Die Füchse' and names9[dt[1]['id']] == 'Team 2', 'eigener Name oder Name aus der Auslosung')
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code9, c1[2], img))
+call('anon', "select public.host_release_team(%s, %s, %s)", (code9, sec9, dt[0]['id']))
+st = call('anon', "select claimed, name from public.teams where id = %s", (dt[0]['id'],))[0]
+check(st == (False, 'Team 1'), f'Host gibt Team frei, Name wie bei der Auslosung ({st})')
+call('anon', "select public.player_set_avatar(%s, %s, %s)", (code9, c1[2], img), expect_error='nicht mehr in diesem Raum')
+check(not any(a[0] == dt[0]['id'] for a in call('anon', "select team_id::text from public.get_team_avatars(%s)", (code9,))), 'Teambild des freigegebenen Teams gelöscht')
+c3 = call('anon', "select * from public.claim_team(%s, %s, 'Neu')", (code9, dt[0]['id']))[0]
+call('anon', "select public.player_release_team(%s, %s)", (code9, c3[2]))
+check(call('anon', "select claimed from public.teams where id = %s", (dt[0]['id'],))[0][0] is False, '«Raum verlassen» gibt das ausgeloste Team frei')
+call('anon', "select public.player_release_team(%s, %s)", (code9, free[2]))
+check(call('anon', "select count(*) from public.teams where id = %s", (str(free[1]),))[0][0] == 1, 'normales Team bleibt beim Verlassen bestehen')
+call('anon', "select public.host_set_drawn_teams(%s, %s, %s::jsonb)", (code9, sec9, json.dumps(draw[:2] + [{"name": "🐙 Spontan", "members": ["X"]}])), expect_error='schon vergeben')
+check(len(call('anon', "select public.get_drawn_teams(%s)", (code9,))[0][0]) == 3, 'misslungene Neuauslosung lässt die alte stehen')
+call('anon', "select public.host_select_quiz(%s, %s, %s)", (code9, sec9, qidR))
+left9 = sorted(n for (n,) in call('anon', "select name from public.teams where room_id = %s", (rid9,)))
+check(left9 == ['Team 2', '🐙 Spontan'], f'Spielstart: unbesetzte Teams fallen weg ({left9})')
+check(call('anon', "select public.get_drawn_teams(%s)", (code9,))[0][0] == [], 'nach dem Start keine Liste mehr')
+call('anon', "select public.host_set_drawn_teams(%s, %s, %s::jsonb)", (code9, sec9, json.dumps(draw)), expect_error='nur vor dem Spiel')
+call('anon', "select * from public.claim_team(%s, %s, 'x')", (code9, dt[2]['id']), expect_error='schon begonnen')
+call('anon', "select public.host_select_quiz(%s, %s, null)", (code9, sec9))
+call('anon', "select public.host_set_drawn_teams(%s, %s, '[]'::jsonb)", (code9, sec9))
+check(call('anon', "select count(*) from public.teams where room_id = %s and members is not null", (rid9,))[0][0] == 0, 'leere Auslosung hebt sie auf')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

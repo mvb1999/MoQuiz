@@ -130,7 +130,51 @@ function createWorld() {
       W.teams[t.id] = t; notify('teams', r.id);
       return ok([{ room_id: r.id, team_id: t.id, team_token: t.team_token }]);
     },
-    host_select_quiz: (a) => { const r = hostRoom(a); if (!r) return err('Kein Zugriff'); r.quiz_set_id = a.p_quiz_set_id; r.phase = a.p_quiz_set_id ? 'board' : 'lobby'; notify('rooms', r.id); return ok(null); },
+    host_select_quiz: (a) => {
+      const r = hostRoom(a); if (!r) return err('Kein Zugriff');
+      if (a.p_quiz_set_id) for (const [id, t] of Object.entries(W.teams)) if (t.room_id === r.id && t.claimed === false) delete W.teams[id];
+      r.quiz_set_id = a.p_quiz_set_id; r.phase = a.p_quiz_set_id ? 'board' : 'lobby'; notify('rooms', r.id); notify('teams', r.id); return ok(null);
+    },
+    // Teams auslosen (wie Version 9 der Datenbank)
+    host_set_drawn_teams: (a) => {
+      const r = hostRoom(a); if (!r) return err('Kein Zugriff auf diesen Raum.');
+      if (r.phase !== 'lobby') return err('Auslosen geht nur vor dem Spiel.');
+      if (!Array.isArray(a.p_teams) || a.p_teams.length > 30) return err('Ungültige Auslosung.');
+      const keep = Object.values(W.teams).filter(t => t.room_id === r.id && !t.members);
+      for (const d of a.p_teams) if (keep.some(t => t.name.toLowerCase() === String(d.name).toLowerCase())) return err(`Der Teamname «${d.name}» ist schon vergeben.`);
+      for (const [id, t] of Object.entries(W.teams)) if (t.room_id === r.id && t.members) delete W.teams[id];
+      a.p_teams.forEach((d, i) => {
+        const t = { id: uid('team'), room_id: r.id, name: d.name, draw_name: d.name, members: d.members.map(m => String(m).trim()).filter(Boolean), claimed: false, score: 0, joined_at: new Date(now() + i).toISOString(), team_token: null, joker_state: 'available', joker_amount: null, joker_question_id: null, fifty_used: false, avatar_version: 0 };
+        W.teams[t.id] = t;
+      });
+      W.log.push(['draw', a.p_teams.map(d => d.name + ':' + d.members.join('+')).join(' | ')]);
+      notify('teams', r.id); return ok(null);
+    },
+    get_drawn_teams: (a) => {
+      const r = roomByCode(a.p_code); if (!r || r.phase !== 'lobby') return ok([]);
+      return ok(Object.values(W.teams).filter(t => t.room_id === r.id && t.members).sort((x, y) => x.joined_at.localeCompare(y.joined_at)).map(t => ({ id: t.id, name: t.name, members: t.members, claimed: t.claimed !== false })));
+    },
+    claim_team: (a) => {
+      const r = roomByCode(a.p_code); if (!r) return err('Raum nicht gefunden. Prüfe den Code.');
+      if (r.phase !== 'lobby') return err('Das Spiel hat schon begonnen. Tretet mit einem eigenen Team bei.');
+      const t = W.teams[a.p_team_id]; if (!t || t.room_id !== r.id || !t.members) return err('Dieses Team gibt es nicht mehr. Bitte neu wählen.');
+      if (t.claimed !== false) return err('Dieses Team ist schon besetzt.');
+      const name = String(a.p_name || '').trim() || t.name;
+      if (Object.values(W.teams).some(x => x.room_id === r.id && x.id !== t.id && x.name.toLowerCase() === name.toLowerCase())) return err('Dieser Teamname ist schon vergeben.');
+      Object.assign(t, { claimed: true, name, team_token: uid('tok') }); W.log.push(['claim', t.draw_name, name]);
+      notify('teams', r.id); return ok([{ room_id: r.id, team_id: t.id, team_token: t.team_token }]);
+    },
+    host_release_team: (a) => {
+      const r = hostRoom(a); if (!r) return err('Kein Zugriff auf diesen Raum.');
+      const t = W.teams[a.p_team_id]; if (!t || t.room_id !== r.id || !t.members) return err('Team nicht gefunden.');
+      Object.assign(t, { claimed: false, team_token: null, name: t.draw_name, avatar_version: (t.avatar_version || 0) + 1 }); delete W.avatars?.[t.id];
+      W.log.push(['release', t.name]); notify('teams', r.id); return ok(null);
+    },
+    player_release_team: (a) => {
+      const r = roomByCode(a.p_code); const t = r && teamByToken(r, a.p_team_token); if (!t) return err('Euer Team ist nicht mehr in diesem Raum.');
+      if (r.phase === 'lobby' && t.members) { Object.assign(t, { claimed: false, team_token: null, name: t.draw_name, avatar_version: (t.avatar_version || 0) + 1 }); delete W.avatars?.[t.id]; W.log.push(['leave', t.name]); notify('teams', r.id); }
+      return ok(null);
+    },
     host_get_board: (a) => { const r = hostRoom(a); if (!r) return err('Kein Zugriff'); const s = W.quizSets[r.quiz_set_id]; return ok({ categories: s.categories.map(c => ({ ...c, questions: c.questions.map(({ correct_answer, ...q }) => q) })) }); },
     host_get_used_questions: (a) => { const r = hostRoom(a); if (!r) return err('Kein Zugriff'); return ok([...W.used[r.id]].map(question_id => ({ question_id }))); },
     host_start_question: (a) => {

@@ -1051,3 +1051,68 @@ body[data-mode=host] .topbar,body[data-mode=builder] .topbar{margin-bottom:clamp
 .cat.drop-after{box-shadow:inset 0 -3px 0 var(--ink)}
 .cat.is-moved>.cat-head{animation:moved .9s ease-out}
 @media(prefers-reduced-motion:reduce){.cat.is-moved>.cat-head{animation:none}}
+
+/* =====================================================================
+   Teams auslosen
+   ===================================================================== */
+#ownFields>label:first-child{margin-top:clamp(8px,1.7vh,16px)}
+/* Host-Lobby */
+.teams-card{grid-column:1/-1}
+.teams-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.teams-head .eyebrow{margin:0}
+.draw-form{margin-top:14px;display:grid;gap:10px}
+.draw-form textarea{min-height:96px;resize:vertical}
+.draw-opts{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.draw-opts label{margin:0}
+.draw-opts input[type=number]{width:76px;text-align:center}
+.draw-n{color:var(--muted);font-size:14px;min-height:1.2em}
+.draw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:14px}
+.draw-team{background:var(--field);border-radius:16px;padding:10px 12px;min-width:0}
+.draw-team.is-in{background:#fff3c2}
+.dt-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}
+.dt-name{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-wait{color:var(--muted);font-size:13px;flex:none}
+.dt-members{color:var(--muted);font-size:14px;margin-top:2px;line-height:1.35}
+.draw-tools{margin-top:12px;align-items:center}
+.draw-sum{color:var(--muted);font-size:14px;margin-left:auto}
+/* Handy: Team antippen */
+.draw-pick{margin-top:clamp(8px,1.7vh,16px)}
+.dp-label{font-weight:700;font-size:14px;margin-bottom:6px}
+.dp-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:max(150px,calc(100dvh - 420px));overflow-y:auto;overscroll-behavior:contain}
+.dp-team{appearance:none;border:0;background:var(--field);border-radius:14px;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);display:flex;flex-direction:column;gap:2px;min-width:0;cursor:pointer}
+.dp-team strong{font-size:16px}
+.dp-team span{font-size:13px;color:var(--muted);line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.dp-team:hover:not(:disabled){background:var(--fill2)}
+.dp-team:active:not(:disabled){transform:scale(.98)}
+.dp-team:disabled{opacity:.45;cursor:default}
+.dp-team em{font-style:normal;font-size:12px;font-weight:700;color:var(--muted)}
+.dp-chosen{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff3c2;border-radius:14px;padding:10px 12px}
+.dp-chosen strong{display:block;font-size:17px}
+.dp-chosen span{display:block;font-size:13px;color:var(--muted)}
+.draw-own{display:block;margin:10px auto 0}
+.lobby-members{color:var(--muted);margin-top:6px;font-size:16px}
+/* Beamer: Ziehung */
+.scr-lobby.has-draw{flex:none;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.scr-lobby.has-draw h1{font-size:clamp(40px,min(5vw,8vh),104px);margin:0 0 .12em}
+.scr-lobby.has-draw .scr-url{font-size:clamp(26px,min(3.4vw,5.6vh),72px)}
+.scr-lobby.has-draw .scr-qr{width:clamp(120px,24vh,280px);padding:clamp(8px,1vh,16px)}
+.scr-draw{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:clamp(10px,1.4vw,24px);margin-top:clamp(12px,2.6vh,32px)}
+.sd-team{background:#fff;border-radius:clamp(16px,1.6vw,26px);padding:clamp(10px,1.3vw,22px) clamp(12px,1.5vw,26px);min-width:0}
+.sd-team.is-in{background:var(--yellow)}
+.sd-name{font-weight:700;font-size:clamp(18px,min(1.8vw,3vh),36px);margin-bottom:.35em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-members{display:flex;flex-direction:column;gap:.15em;font-size:clamp(15px,min(1.5vw,2.6vh),30px)}
+.sd-members span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scr-draw.is-drawing .sd-members span{animation:drawIn .55s cubic-bezier(.2,.9,.3,1.25) both;animation-delay:var(--d)}
+@keyframes drawIn{0%{opacity:0;transform:translateY(-.9em) scale(.5)}70%{opacity:1}100%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.scr-draw.is-drawing .sd-members span{animation:none}}
+/* Host-Lobby kompakt: der Link steht schon in «Teams beitreten lassen», der QR-Code schrumpft mit der Höhe */
+#host.in-lobby .roomhead{display:none}
+.lobby-grid{gap:clamp(10px,2vh,18px)}
+.lobby-grid .card{padding:clamp(14px,2.6vh,28px)}
+.lobby-grid .eyebrow{margin-bottom:clamp(6px,1.4vh,12px)}
+.qr-box{width:clamp(96px,19vh,180px);height:clamp(96px,19vh,180px)}
+.join-panel .toolbar{margin-top:clamp(8px,1.8vh,16px)!important}
+.draw-form{margin-top:clamp(8px,1.8vh,14px);gap:clamp(6px,1.2vh,10px)}
+.draw-form textarea{min-height:clamp(64px,13vh,110px);height:clamp(64px,13vh,110px)}
+.draw-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.dt-top .btn.smallbtn{padding:5px 11px;font-size:12px;flex:none}

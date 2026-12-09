@@ -34,12 +34,16 @@
       <form class="card join-card" id="joinForm" autocomplete="off" novalidate aria-label="Mitspielen">
         <label for="joinCode">Raumcode</label>
         <input id="joinCode" class="code-input" maxlength="4" placeholder="ABCD" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next">
-        <label for="teamName">Teamname</label>
-        <input id="teamName" class="name-input" maxlength="24" placeholder="z.B. Die Quizzards" enterkeyhint="go">
-        <label id="emojiLabel">Teambild</label>
-        <div class="emoji-picker" id="emojiPicker" role="group" aria-labelledby="emojiLabel"></div>
+        <div id="drawPick" class="draw-pick hidden"></div>
+        <div id="ownFields">
+          <label for="teamName">Teamname</label>
+          <input id="teamName" class="name-input" maxlength="24" placeholder="z.B. Die Quizzards" enterkeyhint="go">
+          <label id="emojiLabel">Teambild</label>
+          <div class="emoji-picker" id="emojiPicker" role="group" aria-labelledby="emojiLabel"></div>
+        </div>
         <input type="file" id="selfieInput" accept="image/*" capture="user" hidden>
         <button class="btn primary big full" id="joinRoom" type="submit">Mitspielen</button>
+        <button class="linkbtn draw-own hidden" id="drawOwn" type="button">Eigenes Team</button>
         <div class="error" id="joinError" role="alert"></div>
       </form>
 

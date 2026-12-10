@@ -462,8 +462,8 @@ function hostChainHtml(q) {
     ${c.over ? `<div class="winner">${w ? `${teamBadge(w)} ist das letzte Team und erhält ${c.points} Punkte.` : 'Kein Team ist übrig.'}</div>` : `<div class="chain-now">${turn ? teamBadge(turn) : ''}<span>ist dran</span>${chainClock()}</div>`}
     <div class="chain-order">${order}</div>
     ${tries ? `<div class="chain-tries">${tries}</div>` : ''}
-    <div class="chain-count">${plural(c.used.length, 'Begriff', 'Begriffe')}</div>
-    <div class="lchips chain-terms">${chainTerms(c)}</div>
+    <div class="chain-count">${plural(c.used.length, 'Begriff', 'Begriffe')}${c.used.length > 8 ? ', die neuesten:' : ''}</div>
+    <div class="lchips chain-terms">${chainTerms(c, { last: 8, newest: true })}</div>
     <div class="question-controls"><div class="toolbar">${tools}</div></div>
   </div>`;
 }
@@ -1568,7 +1568,7 @@ function renderHostQuestion() {
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
   if (timerActive && !introPending(q)) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
-  tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
+  if (hasSolution(q, correct)) tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
 
   setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''}">
@@ -1580,7 +1580,7 @@ function renderHostQuestion() {
     ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
     ${subsHtml ? `<div class="submission-list">${subsHtml}</div>` : ''}
     <div class="question-controls">
-      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : safe(answerWithUnit(q, correct) || 'Keine Lösung hinterlegt.')}</span>`}</div>
+      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${isChain(q) ? safe(listSourceLabel(correct) || `Eigene Liste mit ${listEntries(correct).length} ${listEntries(correct).length === 1 ? 'Begriff' : 'Begriffen'}`) : lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : correct.trim() ? safe(answerWithUnit(q, correct)) : '<em class="muted">Keine Lösung hinterlegt, du bewertest selbst.</em>'}</span>`}</div>
       <div class="toolbar">${tools.join('')}</div>
     </div>
   </div>`);
@@ -1860,9 +1860,7 @@ function miniBoard() {
 }
 function playerLobby() {
   const me = getTeam(current.teamId); const em = me ? splitTeam(me.name).emoji : null;
-  const others = teamsState.filter(t => t.id !== current.teamId);
-  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei!</div>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}
-    ${others.length ? `<div class="chips" style="justify-content:center;margin-top:16px">${others.map(t => `<span class="chip">${safe(t.name)}</span>`).join('')}</div>` : ''}</div>`;
+  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei!</div>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}</div>`;
 }
 function playerBoardWait() {
   return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${ui.ranking ? miniBoard() : ''}`;
@@ -1915,7 +1913,7 @@ function playerQuestion() {
     return body + solution;
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">${safe(teamLabel(winner))} war zuerst.</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
-  if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + `<div class="status-big">Diese Frage geht an ${safe(teamLabel(selected))}.</div>${solution}`;
+  if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + solution;
   if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p><div class="status-big muted">Gleich geht es los</div>`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
@@ -2249,9 +2247,16 @@ async function manualAward(teamId, delta) {
   sendBroadcast('award', { teamId, delta });
   await refreshState();
 }
+/* Eine Lösung zum Zeigen gibt es nicht bei Reihum (die Liste bleibt geheim) und nicht,
+   wenn der Host bei einer Freitextfrage keine Lösung hinterlegt hat (er bewertet selbst). */
+function hasSolution(q, correct = hostQuestionDetails?.correct_answer || '') {
+  if (!q || isChain(q)) return false;
+  return !!(parseList(q.prompt) || colorTaskOf(q) || parseMC(q.prompt) || String(correct).trim());
+}
 function toggleSolution() {
   const q = activeQuestion; if (!q) return;
   if (ui.solution?.qid === q.id) setUi({ solution: null });
+  else if (!hasSolution(q)) return;
   else if (parseList(q.prompt)) setUi({ solution: { qid: q.id, text: '', list: true } });
   else setUi({ solution: { qid: q.id, text: answerWithUnit(q, hostQuestionDetails?.correct_answer || '') || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
@@ -2858,7 +2863,7 @@ function questionEditorHtml(q, ci, qi) {
       ${q.listSource === 'custom' ? `<textarea data-q="${key}:listText" rows="6" placeholder="Eine Antwort pro Zeile, Varianten mit / trennen, z.B.&#10;Genf / Genève&#10;Basel / Bâle">${safe(q.listText || '')}</textarea><p class="est-note" data-list-note="${key}">${plural(listEntries(q.listText).length, 'Antwort', 'Antworten')}</p>` : `<p class="est-note">Rund 3900 Ortschaften der Post, auch Dörfer wie Wengen. Deutsche und französische Namen wie Genf oder Bâle zählen auch.</p>`}
       <p class="est-note">${q.format === 'chain' ? 'Alle Teams spielen. Reihum nennt jedes Team einen Begriff, 10 Sekunden pro Zug. Wer nichts Gültiges nennt, scheidet aus, schon genannte Begriffe zählen nicht. Das letzte Team gewinnt die Punkte.' : 'Die Teams tippen in 45 Sekunden so viele Antworten wie möglich. Tippfehler werden toleriert, Doppelte zählen einmal. Bei «Alle antworten» gewinnt, wer am meisten nennt.'}</p>`
     : q.format === 'estimate' ? `<div class="est-fields"><div><label for="ea-${key}">Lösung (Zahl)</label><input id="ea-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" inputmode="decimal" placeholder="z.B. 6000"></div><div><label for="eu-${key}">Angabe in</label><input id="eu-${key}" data-q="${key}:unit" value="${safe(q.unit || '')}" placeholder="z.B. kg, mm, Liter"></div></div><p class="est-note" data-est-note="${key}">Die Teams sehen: «${safe(estimateHint({ unit: (q.unit || '').trim() }))}»</p>`
-    : `<label>Antwort</label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne">`;
+    : `<label>Lösung <span class="label-opt">freiwillig</span></label><input data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Biel / Bienne, leer lassen, wenn du selbst bewertest">`;
   const n = builderState.categories[ci].questions.length;
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">

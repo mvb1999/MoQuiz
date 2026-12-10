@@ -1171,3 +1171,6 @@ body[data-mode=host] .topbar,body[data-mode=builder] .topbar{margin-bottom:clamp
 .sc-term{display:inline-flex;align-items:center;gap:.3em;padding:.3em .8em;border-radius:999px;background:var(--field);font-size:clamp(18px,min(1.7vw,3vh),34px);font-weight:700}
 .sc-term:first-child{background:var(--yellow);animation:pop .4s ease-out}
 .sc-more{align-self:center;color:var(--muted);font-weight:700;font-size:clamp(16px,1.4vw,26px)}
+/* Teamnamen: genug Zeilenhöhe, damit g, p, y nicht unten abgeschnitten werden */
+.tb-name{padding-bottom:.14em;margin-bottom:-.14em}
+.label-opt{font-weight:500;color:var(--muted);margin-left:4px}

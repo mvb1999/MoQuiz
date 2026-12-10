@@ -43,6 +43,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p2.goto(BASE + '/'); await p2.fill('#joinCode', code.toLowerCase()); await p2.fill('#teamName', 'Team Fondue');
     await p2.click('#emojiPicker button:nth-child(5)'); await p2.press('#teamName', 'Enter'); await sleep(700);
     expect(Object.values(W.teams).length === 2, 'Teams: ' + Object.values(W.teams).length);
+    await sleep(300); expect(!(await p1.textContent('#playerBody')).includes('Fondue'), 'Handy zeigt in der Lobby die anderen Teams');
   });
   await step('Host wählt das Quiz', async () => {
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
@@ -88,8 +89,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Frage an ein Team', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 100 Punkte"]'); await sleep(400);
+    const clipped = await host.$$eval('#teamPicker .tb-name', els => els.filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.textContent));
+    expect(!clipped.length, 'Teamnamen unten abgeschnitten: ' + clipped.join(', '));
     await host.click('#teamPicker button:first-child'); await sleep(900);
-    expect((await p2.textContent('#playerBody')).includes('geht an'), 'anderes Team sieht Hinweis nicht');
+    const other = await p2.textContent('#playerBody');
+    expect(!other.includes('geht an') && !(await p2.isVisible('#playerAnswer')) && await p1.isVisible('#playerAnswer'), 'anderes Team: ' + other.slice(0, 120));
     expect(!(await host.textContent('#hostQuestion')).includes('Frage an'), 'Host schreibt noch «Frage an»');
     expect(await host.locator('#hostTeams .teamrow.is-turn').count() === 1, 'Team ist in der Teamliste nicht markiert');
     expect((await screen.textContent('.scr-q')).includes('Frage an'), 'Beamer zeigt vor der Antwort nicht, wer dran ist');

@@ -121,6 +121,7 @@
       <div class="ph-right"><div class="ph-score" id="playerScore">0</div><div class="ph-rank" id="playerRank"></div></div>
     </div>
     <div id="playerBody" class="player-card"><div class="waiting">Verbinde …</div></div>
+    <div id="playerLive" class="sr-only" aria-live="polite"></div>
     <div class="error" id="playerError" role="alert"></div>
     <p class="extra-note hidden" id="extraNote">Dieses Handy spielt zusätzlich im Team mit. Mit «Dieses Handy abmelden» trennst du es wieder, das Team spielt weiter.</p>
     <div class="player-foot"><button class="linkbtn" id="addPhone" type="button">Weiteres Handy verbinden</button><button class="linkbtn" id="leavePlayer" type="button">Raum verlassen</button></div>
@@ -155,21 +156,21 @@
   </form>
 </div>
 
-<div id="teamModal" class="modal hidden" role="dialog" aria-modal="true">
-  <div class="modal-card"><h3>Welches Team bekommt die Frage?</h3><div id="teamPicker" class="team-picker"></div><button class="btn ghost full" id="cancelTeamPicker" type="button">Abbrechen</button></div>
+<div id="teamModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teamPickerTitle">
+  <div class="modal-card"><h3 id="teamPickerTitle">Welches Team bekommt die Frage?</h3><div id="teamPicker" class="team-picker"></div><button class="btn ghost full" id="cancelTeamPicker" type="button">Abbrechen</button></div>
 </div>
 
-<div id="finalModal" class="modal hidden" role="dialog" aria-modal="true">
+<div id="finalModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="finalTitle">
   <div class="modal-card blue">
-    <h3>Finalrunde starten</h3>
+    <h3 id="finalTitle">Finalrunde starten</h3>
     <div id="finalPicker" class="team-picker"></div>
     <button class="btn ghost full" id="cancelFinal" type="button">Abbrechen</button>
   </div>
 </div>
 
-<div id="phoneModal" class="modal hidden" role="dialog" aria-modal="true">
+<div id="phoneModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
   <div class="modal-card">
-    <div class="section-title" style="margin-bottom:6px"><h3 style="margin:0">Steuerung aufs Handy</h3><button class="modal-close" id="closePhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:6px"><h3 id="phoneTitle" style="margin:0">Steuerung aufs Handy</h3><button class="modal-close" id="closePhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <div class="qr-box" id="phoneQr"></div>
     <p class="small"><strong>Nicht auf dem Beamer zeigen.</strong></p>
     <div class="toolbar"><button class="btn primary" id="switchToScreen" type="button">Hier Beamer-Ansicht zeigen</button><button class="btn ghost" id="copyControlLink" type="button">Link kopieren</button></div>

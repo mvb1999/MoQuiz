@@ -1311,3 +1311,63 @@ button.qcell.used:hover:not(:disabled){background:transparent;transform:none;box
 .is-invalid{box-shadow:0 0 0 2px #c42b1c!important}
 /* Farbfrage: Abstand zwischen Reglern und «Farbe abgeben», damit ein Fehlgriff nichts abschickt */
 #colorSubmit{margin-top:clamp(16px,3vh,24px)}
+
+/* =====================================================================
+   Handy und Zugänglichkeit
+   ===================================================================== */
+/* Fokus: kräftiger schwarzer Ring (gut sichtbar auf Creme, Weiss und Farbe), Felder mit Rahmen */
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+input:focus,textarea:focus,select:focus{border-color:var(--ink)!important;box-shadow:0 0 0 1px var(--ink)}
+input[type=range]:focus,input[type=radio]:focus,input[type=checkbox]:focus{box-shadow:none}
+input::placeholder,textarea::placeholder{color:#71695d}
+#joinCode::placeholder{color:#8a8276}
+/* Handy: Antwort angekommen (Häkchen), nach der Bewertung grün oder orange */
+.rcv{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--fill2);color:var(--ink);flex:none}
+.rcv svg{width:16px;height:16px}
+.rcv.is-good{background:var(--green2);color:#fff}
+.rcv.is-bad{background:var(--orange);color:var(--ink)}
+.submitted{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+.submitted.is-good .ans{color:#1f6b33}
+.submitted.is-bad .ans{color:#9a3412}
+.submitted>.lchips,.submitted>strong{flex-basis:100%}
+.mc-opt .rcv{margin-left:auto;width:26px;height:26px}
+.mc-opt.is-chosen.is-good{background:var(--green)}
+.mc-opt.is-chosen.is-bad{background:var(--orange-soft)}
+/* Zeitbalken oben auf dem Handy */
+.ph-time{position:fixed;top:0;left:0;right:0;height:4px;z-index:20;pointer-events:none}
+.ph-time i{display:block;height:100%;width:100%;background:var(--ink);transition:width 1s linear}
+.ph-time.urgent i{background:var(--orange)}
+.ph-time.idle,.ph-time.done{display:none}
+@media (prefers-reduced-motion:reduce){.ph-time i{transition:none}}
+/* Während der Frage keine Nebenlinks unter den Antworten; sonst 44 px Trefferfläche */
+#player.in-question .player-foot{display:none}
+.player-foot .linkbtn{min-height:44px;padding:10px 8px}
+/* Finalrunde: Einsatz-Knöpfe gross genug für den Daumen */
+.wager-quick .btn{min-height:44px;padding:10px 16px;font-size:15px}
+/* Startseite über QR-Code: «Quiz hosten» tritt als Textlink zurück */
+#home.has-code #createRoom{background:transparent;color:var(--muted);font-size:15px;padding:10px 14px;text-decoration:underline;text-underline-offset:3px}
+#home.has-code #createRoom:hover{color:var(--ink);background:transparent}
+/* Startseite auf kleinen Handys: Das Logo bleibt schmaler als der Raum zwischen den Ecken, damit es nie unter «Anmelden» rutscht */
+@media (max-width:600px){.home-logo img{max-width:calc(100vw - 200px)}}
+
+/* Steuerung aufs Handy: Board mit fünf schmalen Spalten, Aktionsleiste unten fest, grössere Wertungsknöpfe */
+@media (max-width:950px){
+  #host{position:relative}
+  #host>.sound-btn{position:absolute;top:0;right:0;bottom:auto;width:40px;height:40px}
+  #host .roomhead{padding-right:48px}
+  #hostQuestion .question-controls{position:sticky;bottom:0;z-index:6;background:#fff;margin:0 -2px;padding:10px 2px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--hair)}
+  #hostQuestion .grade .btn{min-height:40px;min-width:52px;font-size:15px}
+  #hostTeams{max-height:34vh;overflow-y:auto}
+}
+@media (max-width:600px){
+  #host .board-wrap{overflow:visible;padding:0}
+  #host .board{grid-auto-columns:minmax(0,1fr);min-width:0;gap:6px}
+  #host .category-col{gap:6px}
+  #host .category-title{font-size:11px;min-height:42px;padding:4px 2px;border-radius:8px;line-height:1.1;overflow-wrap:anywhere}
+  #host .category-type,#host .qcell .type-dot{display:none}
+  #host .qcell{height:clamp(40px,8.5vh,58px);font-size:17px;border-radius:8px;box-shadow:2px 2px 0 var(--ink)}
+  #host .board-tools .btn{padding:7px 12px;font-size:13px}
+  #hostQuestion .submission-list{grid-template-columns:1fr}
+  #hostQuestion .question-controls .toolbar{gap:8px}
+  #hostQuestion .question-controls .toolbar .btn{flex:1 1 auto}
+}

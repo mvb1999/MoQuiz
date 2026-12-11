@@ -1398,10 +1398,21 @@ function updateTimers() {
     const bar = el.firstElementChild; if (bar && !idle && total) bar.style.width = Math.max(0, Math.min(100, rem / total * 100)) + '%';
   });
 }
-function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false } = {}) {
+/* Handy: wortlose Rückmeldung. Häkchen = Antwort angekommen; nach der Bewertung grün (richtig) oder orange (nicht richtig) */
+const ICON_CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 10.4l3.6 3.6 7.2-7.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+function myGrade() {
+  const g = lastGrade?.rk === activeRoundKey ? lastGrade.delta : mySubmission?.points_awarded ? mySubmission.points_awarded : undefined;
+  return g === undefined ? '' : g > 0 ? 'is-good' : 'is-bad';
+}
+function receivedMark(cls = myGrade()) {
+  const label = cls === 'is-good' ? 'Richtig' : cls === 'is-bad' ? 'Nicht richtig' : 'Antwort angekommen';
+  return `<span class="rcv ${cls}" role="img" aria-label="${label}">${cls === 'is-bad' ? ICON_CROSS : ICON_CHECK}</span>`;
+}
+function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false, mark = null } = {}) {
   return `<div class="mc-grid">${mc.options.map((o, i) => {
-    const cls = ['mc-opt', correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : '', correctLetter && chosen === o.letter && correctLetter !== o.letter ? 'is-wrong' : ''].filter(Boolean).join(' ');
-    const inner = `<span class="mc-letter">${o.letter}</span><span>${safe(o.text)}</span>`;
+    const cls = ['mc-opt', mark && chosen === o.letter ? mark : '', correctLetter === o.letter ? 'is-correct' : '', dimOthers && correctLetter && correctLetter !== o.letter && chosen !== o.letter ? 'is-dim' : '', chosen === o.letter ? 'is-chosen' : '', correctLetter && chosen === o.letter && correctLetter !== o.letter ? 'is-wrong' : ''].filter(Boolean).join(' ');
+    const inner = `<span class="mc-letter">${o.letter}</span><span>${safe(o.text)}</span>${mark != null && chosen === o.letter ? receivedMark(mark) : ''}`;
     return buttons ? `<button type="button" class="${cls}" data-mc="${o.letter}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   }).join('')}</div>`;
 }
@@ -1870,6 +1881,11 @@ function renderPlayer() {
   else if (ui.final?.stage === 'wager') { html = playerWager(); cls = 'is-final'; }
   else if (!roomState.quiz_set_id) html = playerLobby();
   else html = playerBoardWait();
+  const inQuestion = !!(roomState?.active_question_id && activeQuestion);
+  /* Dünner Zeitbalken ganz oben, ohne Zahlen (wer den Beamer nicht sieht, merkt so, wie viel Zeit bleibt) */
+  if (inQuestion && !isChain(activeQuestion) && !introPending(activeQuestion) && !roomState.question_revealed) html = `<div class="ph-time" data-tbar aria-hidden="true"><i></i></div>` + html;
+  $('player').classList.toggle('in-question', inQuestion);
+  announcePlayer();
   const body = $('playerBody'); body.className = 'player-card ' + cls;
   $('leavePlayer').textContent = current.extra ? 'Dieses Handy abmelden' : 'Raum verlassen';
   $('extraNote').classList.toggle('hidden', !current.extra);
@@ -1879,6 +1895,17 @@ function renderPlayer() {
     if (focusId === 'listInput') $('listInput')?.focus();
     const ci = $('chainInput'); if (ci) { ci.value = chainDraft; if (focusId === 'chainInput' || chainFocusNext) { ci.focus(); chainFocusNext = false; } }
   }
+}
+/* Kurze Ansage für Screenreader, nur wenn sich etwas Wesentliches ändert */
+let lastAnnounce = '';
+function announcePlayer() {
+  const q = roomState?.active_question_id ? activeQuestion : null;
+  let text = '';
+  if (ui.podium) text = 'Siegerehrung';
+  else if (q && qType(q) === 'buzzer' && !roomState.buzzer_winner_team_id && roomState.buzzer_open) text = 'Buzzer offen';
+  else if (q && roomState.question_revealed) text = 'Antworten aufgedeckt';
+  else if (q) text = 'Neue Frage: ' + promptText(q);
+  if (text && text !== lastAnnounce) { lastAnnounce = text; const el = $('playerLive'); if (el) el.textContent = text; }
 }
 function miniBoard() {
   return `<div class="mini-board">${sortedTeams().map(t => `<div class="wager-row ${t.id === current.teamId ? 'me' : ''}"><span><b>${rankOf(t.id)}.</b> ${teamBadge(t)}</span><span class="score">${t.score}</span></div>`).join('')}</div>`;
@@ -1945,16 +1972,17 @@ function playerQuestion() {
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
     const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null;
-    return body + `<div class="submitted">${r && solShown ? `<strong>${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt</strong>${listChips(r)}` : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>`;
+    return body + `<div class="submitted ${myGrade()}">${r && solShown ? `<strong>${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt</strong>${listChips(r)}` : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>`;
   }
   if (mySubmission) {
     /* Nach der Abgabe: nur die eigene Antwort, ohne «abgegeben» und ohne Punkte */
     const mine = answerOnly(mySubmission.answer_text);
     /* Multiple Choice: Bis zum Aufdecken lässt sich die Wahl ändern (antippen) */
-    if (mc && mcChangeable()) return body + mcGrid(mc, { buttons: true, chosen: mcLetter(mine) });
-    if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true });
-    if (ct) return body + solution;
-    body += tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div></div>`;
+    const gm = myGrade();
+    if (mc && mcChangeable()) return body + mcGrid(mc, { buttons: true, chosen: mcLetter(mine), mark: '' });
+    if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, mark: solShown ? null : gm });
+    if (ct) return body + `<div class="submitted ${gm}">${receivedMark(gm)}</div>` + solution;
+    body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
@@ -2031,9 +2059,9 @@ function tempoGameHtml() {
     <div class="tg-actions"><button class="btn ghost" id="tempoRedo" type="button">Nochmals tippen</button><button class="btn primary big" id="tempoSubmit" type="button">Tempo abgeben</button></div>
   </div>`;
 }
-function tempoSubmittedHtml(mine, solShown) {
+function tempoSubmittedHtml(mine, solShown, gm = '') {
   const bpm = parseNumber(mine), target = solShown ? tempoTarget(ui.solution.text) : null, fo = target ? tempoFold(bpm, target) : null;
-  return `<div class="submitted"><div class="ans">${bpm ? safe(fmtBpm(bpm)) : '(leer)'}</div>${fo ? `<div class="tg-dev">${fmtDev(fo.d)}${foldNote(fo.f)} neben der Lösung</div>` : ''}</div>`;
+  return `<div class="submitted ${gm}"><div class="ans">${bpm ? safe(fmtBpm(bpm)) : '(leer)'}</div>${receivedMark(gm)}${fo ? `<div class="tg-dev">${fmtDev(fo.d)}${foldNote(fo.f)} neben der Lösung</div>` : ''}</div>`;
 }
 function bindTempoGame() {
   const pad = $('tempoPad'), q = activeQuestion; if (!pad || !q) return;
@@ -3417,6 +3445,7 @@ function bindStatic() {
   $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) { Sfx.unlock(); setTimeout(render, 80); } else setSound(!Sfx.enabled); };
   window.addEventListener('storage', e => { if (e.key === 'moquizSound' && e.newValue) { Sfx.sync(e.newValue !== 'off'); render(); } });
   $('scrFull').onclick = toggleFullscreen;
+  watchModals();
   /* Beamer-Werkzeuge (Ton, Vollbild) nur zeigen, solange jemand die Maus bewegt */
   const wake = () => { if (current.mode !== 'screen') return; $('scrTools').classList.add('is-awake'); clearTimeout(wake.t); wake.t = setTimeout(() => $('scrTools').classList.remove('is-awake'), 2500); };
   ['mousemove', 'pointerdown', 'focusin'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
@@ -3460,6 +3489,33 @@ function onHostKey(e) {
   else if (k === '?') act = openKeys;
   if (act) { e.preventDefault(); act(); }
 }
+/* Dialoge: Beim Öffnen springt der Fokus hinein, Tab bleibt im Dialog, beim Schliessen geht er zurück */
+function watchModals() {
+  let back = null;
+  new MutationObserver(muts => {
+    for (const m of muts) {
+      const el = m.target; if (!el.classList?.contains('modal')) continue;
+      const open = !el.classList.contains('hidden');
+      if (open && !el.dataset.shown) {
+        el.dataset.shown = '1'; if (!document.querySelector('.modal[data-shown]:not(#' + el.id + ')')) back = document.activeElement;
+        setTimeout(() => { if (!el.contains(document.activeElement)) (el.querySelector('[autofocus]') || el.querySelector('input:not([type=hidden]), textarea, .team-picker button, button:not(.modal-close)') || el.querySelector('button'))?.focus(); }, 60);
+      } else if (!open && el.dataset.shown) {
+        delete el.dataset.shown;
+        if (!document.querySelector('.modal[data-shown]') && back && document.contains(back)) { back.focus({ preventScroll: true }); back = null; }
+      }
+    }
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const m = [...document.querySelectorAll('.modal:not(.hidden)')].pop(); if (!m) return;
+    const f = [...m.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.getClientRects().length);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!m.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+}
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => {});
   Sfx.unlock();
@@ -3476,7 +3532,7 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   const wantsScreen = url.searchParams.has('beamer');
   const wantsControl = url.searchParams.has('steuerung');
   const wantsTeam = url.searchParams.has('team');
-  if (joinCode) $('joinCode').value = joinCode;
+  if (joinCode) { $('joinCode').value = joinCode; $('home').classList.add('has-code'); }
   show(wantsScreen ? 'screen' : 'home'); updateAuthUI();
 
   try {

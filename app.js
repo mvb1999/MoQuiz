@@ -198,7 +198,7 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt) || parseAngle(q?.prompt) || parsePin(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
 /* =========================================================
    Aufzählfrage: In 45 Sekunden so viele Antworten wie möglich nennen
    Die letzte Zeile der Frage lautet «Aufzählen: so viele wie möglich». Die Lösung ist
@@ -501,7 +501,9 @@ function parseEstimate(prompt) {
 const composeEstimate = (text, unit) => String(text || '').trim() + '\n\n' + (String(unit || '').trim() ? 'Angabe in ' + String(unit).trim() : 'Angabe als Zahl');
 const estimateHint = est => est.unit ? 'Angabe in ' + est.unit : 'Angabe als Zahl';
 /* Antwort mit Einheit anzeigen, z.B. "5500 kg" */
-function answerWithUnit(q, raw) { const est = parseEstimate(q?.prompt), t = String(raw ?? '').trim(); return est && est.unit && t && parseNumber(t) != null && !t.toLowerCase().endsWith(est.unit.toLowerCase()) ? t + ' ' + est.unit : t; }
+function answerWithUnit(q, raw) {
+  if (isAngle(q)) return angleSolutionLabel(raw);
+  if (isPin(q)) return pinSolutionLabel(raw); const est = parseEstimate(q?.prompt), t = String(raw ?? '').trim(); return est && est.unit && t && parseNumber(t) != null && !t.toLowerCase().endsWith(est.unit.toLowerCase()) ? t + ' ' + est.unit : t; }
 
 /* Tempofrage: wird wie Multiple Choice ohne eigene Datenbankspalte gespeichert.
    Die letzte Zeile der Frage ist «[Tempo]», die Lösung das Tempo, z.B. «128 BPM».
@@ -517,6 +519,72 @@ function parseTempo(prompt) {
 }
 const composeTempo = text => (String(text || '').trim() + '\n\n' + TEMPO_MARK).trim();
 const isTempo = q => !!parseTempo(q?.prompt);
+
+/* Winkelfrage: Die Teams legen das Handy flach hin und heben es an einer Kante an. Gemessen wird gegen die
+   Schwerkraft: 0° = flach, 90° = senkrecht, egal welche Kante und ob der Tisch schief ist.
+   Letzte Zeile «[Winkel]», Lösung in Grad («37») oder als Steigung («12 %»). */
+const ANGLE_MARK = '[Winkel]';
+const ANGLE_PASS = 3;            // Ein-Team- und Buzzer-Fragen: bis ±3° gilt als richtig
+/* Kartenfrage: Pin auf der Schweizer Karte. Letzte Zeile «[Karte]», Lösung «46.6242, 8.0414 | Grindelwald». */
+const PIN_MARK = '[Karte]';
+const PIN_PASS_KM = 10;          // Ein-Team- und Buzzer-Fragen: bis 10 km gilt als richtig
+function parseMarked(prompt, mark) {
+  const lines = String(prompt ?? '').replace(/\r/g, '').split('\n');
+  let i = lines.length - 1; while (i >= 0 && !lines[i].trim()) i--;
+  if (i < 0 || lines[i].trim().toLowerCase() !== mark.toLowerCase()) return null;
+  return { text: lines.slice(0, i).join('\n').trim() };
+}
+const composeMarked = (text, mark) => (String(text || '').trim() + '\n\n' + mark).trim();
+const parseAngle = p => parseMarked(p, ANGLE_MARK), parsePin = p => parseMarked(p, PIN_MARK);
+const isAngle = q => !!parseAngle(q?.prompt), isPin = q => !!parsePin(q?.prompt);
+function angleTarget(correct) {
+  const t = String(correct ?? '').trim(), n = parseNumber(t); if (n == null) return null;
+  const deg = /%/.test(t) && !/°/.test(t) ? Math.atan(n / 100) * 180 / Math.PI : n;
+  return deg >= 0 && deg <= 180 ? deg : null;
+}
+const fmtDeg = d => (Math.round(d * 10) / 10).toLocaleString('de-CH', { maximumFractionDigits: 1 }) + '°';
+const fmtDegDiff = d => (Math.abs(d) < 0.05 ? '±0' : (d > 0 ? '+' : '−') + (Math.round(Math.abs(d) * 10) / 10).toLocaleString('de-CH', { maximumFractionDigits: 1 })) + '°';
+function angleSolutionLabel(correct) {
+  const t = String(correct ?? '').trim(), d = angleTarget(t); if (d == null) return t;
+  return /%/.test(t) && !/°/.test(t) ? `${(parseNumber(t)).toLocaleString('de-CH')} % Steigung (${fmtDeg(d)})` : fmtDeg(d);
+}
+function parseGeo(s) {
+  const [pos, ...rest] = String(s ?? '').split('|'); const m = pos.match(/(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return null; const lat = +m[1], lon = +m[2];
+  return lat > 44 && lat < 49 && lon > 4 && lon < 12 ? { lat, lon, label: rest.join('|').trim() } : null;
+}
+const geoText = (lat, lon, label = '') => `${lat.toFixed(4)}, ${lon.toFixed(4)}${label ? ' | ' + label : ''}`;
+function geoKm(a, b) {
+  const r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLon = r(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+const fmtKm = km => km < 1 ? Math.round(km * 1000) + ' m' : (km < 10 ? (Math.round(km * 10) / 10).toLocaleString('de-CH') : Math.round(km).toLocaleString('de-CH')) + ' km';
+const pinSolutionLabel = correct => { const g = parseGeo(correct); return g ? (g.label || 'Punkt auf der Karte') : String(correct ?? ''); };
+/* Lösung so, wie sie Teams und Host lesen (die Kartenlösung trägt intern die Koordinaten) */
+const solutionDisplay = (q, text) => isPin(q) ? pinSolutionLabel(text) : text;
+/* Schweizer Karte (karten/schweiz.svg, Quelle BFS GEOSTAT): dieselbe Projektion wie in brand/quelle/build_map.py */
+const MAP_GEO = (() => { const k = Math.cos(46.8 * Math.PI / 180); return { lon0: 5.9559, latMax: 47.8084, k, s: 1000 / ((10.4921 - 5.9559) * k), pad: 12, w: 1024, h: 665 }; })();
+const geoToMap = (lat, lon) => ({ x: (lon - MAP_GEO.lon0) * MAP_GEO.k * MAP_GEO.s + MAP_GEO.pad, y: (MAP_GEO.latMax - lat) * MAP_GEO.s + MAP_GEO.pad });
+const mapToGeo = (x, y) => ({ lat: MAP_GEO.latMax - (y - MAP_GEO.pad) / MAP_GEO.s, lon: (x - MAP_GEO.pad) / (MAP_GEO.s * MAP_GEO.k) + MAP_GEO.lon0 });
+let mapSvgInner = null, mapLoading = null;
+function loadMap() {
+  if (mapSvgInner != null || mapLoading) return mapLoading;
+  mapLoading = fetch('/karten/schweiz.svg').then(r => { if (!r.ok) throw new Error('Karte'); return r.text(); }).then(t => {
+    mapSvgInner = t.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+    document.querySelectorAll('svg.ch-map[data-empty]').forEach(el => { el.insertAdjacentHTML('afterbegin', mapSvgInner); el.removeAttribute('data-empty'); });
+  }).catch(() => { mapLoading = null; });
+  return mapLoading;
+}
+function mapSvg(overlay = '', { cls = '', attrs = '' } = {}) {
+  if (mapSvgInner == null) loadMap();
+  return `<svg class="ch-map ${cls}" viewBox="0 0 ${MAP_GEO.w} ${MAP_GEO.h}" ${mapSvgInner == null ? 'data-empty' : ''} ${attrs} role="img" aria-label="Karte der Schweiz">${mapSvgInner || ''}${overlay}</svg>`;
+}
+/* Kartennadel: Spitze genau auf dem Punkt, oben ein Kreis mit Emoji oder Punkt */
+function pinMarker(lat, lon, { label = '', cls = '', size = 1, color = '' } = {}) {
+  const p = geoToMap(lat, lon);
+  return `<g class="map-pin ${cls}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${size})"${color ? ` style="--pin:${color}"` : ''}><path d="M0 0C-3-12-16-20-16-33a16 16 0 1 1 32 0C16-20 3-12 0 0Z"/>${label ? `<text x="0" y="-32" text-anchor="middle" dominant-baseline="central">${safe(label)}</text>` : '<circle cx="0" cy="-33" r="6"/>'}</g>`;
+}
 
 function normAnswer(s) {
   return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
@@ -611,6 +679,17 @@ function suggestionsFor(q, correct, rows) {
       const d = Math.abs(x.n - target), lbl = d === 0 ? 'Exakt richtig' : fmtNum(d) + unit + ' daneben';
       if (qType(q) === 'all') out[x.r.team.id] = d === best ? { kind: 'nearest', label: (d === 0 ? lbl : 'Am nächsten, ' + lbl) } : { kind: 'wrong', label: lbl };
       else out[x.r.team.id] = d === 0 ? { kind: 'match', label: lbl } : { kind: 'info', label: lbl };
+    }
+    return out;
+  }
+  if (isAngle(q) || isPin(q)) {
+    const ang = isAngle(q), target = ang ? angleTarget(correct) : parseGeo(correct); if (target == null) return out;
+    const err = a => { if (ang) { const n = parseNumber(a); return n == null ? null : Math.abs(n - target); } const g = parseGeo(a); return g ? geoKm(g, target) : null; };
+    const scored = answered.map(r => ({ r, e: err(answerOnly(r.sub.answer_text)) })).filter(x => x.e != null);
+    const single = q.question_type !== 'all', best = Math.min(...scored.map(x => x.e)), pass = ang ? ANGLE_PASS : PIN_PASS_KM;
+    for (const x of scored) {
+      const lbl = (ang ? fmtDeg(x.e) : fmtKm(x.e)) + ' daneben', win = single ? x.e <= pass : x.e === best;
+      out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug, ' : 'Am nächsten, ') + lbl } : { kind: 'wrong', label: lbl };
     }
     return out;
   }
@@ -1520,7 +1599,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte${used ? ', gespielt' : ''}"${used ? ' title="Gespielt. Klicken, um die Frage nochmals zu öffnen."' : ''}>${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -1563,7 +1642,7 @@ function renderHostQuestion() {
     const oral = !submitted && qType(q) === 'buzzer' && roomState.buzzer_winner_team_id === team.id;
     const shown = (submitted && visible) || oral;
     const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
-    const ans = oral ? `<div class="submission-answer"><span class="muted">Antwortet mündlich</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const ans = oral ? `<div class="submission-answer"><span class="muted">Antwortet mündlich</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : isAngle(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtDeg(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isPin(q) ? `<span class="a">${parseGeo(answerOnly(sub.answer_text)) ? 'Pin gesetzt' : '(leer)'}</span>` : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
 ` : '';
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
@@ -1760,6 +1839,8 @@ function screenQuestion() {
   if (introPending(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}<p class="scr-intro-howto">${safe(introText(q))}</p><div class="scr-status">Gleich geht es los</div></div></div>`;
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
+  if (isAngle(q)) return screenAngleQuestion(q, rows, showAnswers, solShown, status, winner);
+  if (isPin(q)) return screenPinQuestion(q, rows, showAnswers, solShown, status, winner);
   const est = parseEstimate(q.prompt), target = est && solShown ? parseNumber(hostQuestionDetails?.correct_answer ?? ui.solution.text) : null;
   let shown = rows.filter(r => r.sub?.submitted_at);
   const dist = r => { const n = parseNumber(answerOnly(r.sub.answer_text)); return n == null ? Infinity : Math.abs(n - target); };
@@ -1954,13 +2035,14 @@ function playerQuestion() {
   if (isChain(q) && !introPending(q)) return playerChain(q);
   /* Schätzfrage mit Lösung: nur noch euer Tipp und die Lösung, ohne Frage und ohne Punkte */
   if (est && solShown) return estResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
+  if ((isAngle(q) || isPin(q)) && solShown) return `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>` + geoResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
   /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht; danach folgt die Erklärung */
   let body = tp && !tOpen && !mySubmission
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
       ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
       : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
     : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></button>` : ''}`;
-  const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(ui.solution.text || '')}</div>` : '';
+  const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(solutionDisplay(q, ui.solution.text || ''))}</div>` : '';
   const me = getTeam(current.teamId);
   if (isRebound() && roomState.active_team_id === current.teamId) {
     const mine = mySubmission ? `<div class="submitted"><div class="ans">${ct ? hexChip(mineText) : safe(answerOnly(mySubmission.answer_text) || '(leer)')}</div></div>` : '';
@@ -1988,15 +2070,187 @@ function playerQuestion() {
     if (mc && mcChangeable()) return body + mcGrid(mc, { buttons: true, chosen: mcLetter(mine), mark: '' });
     if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, mark: solShown ? null : gm });
     if (ct) return body + `<div class="submitted ${gm}">${receivedMark(gm)}</div>` + solution;
+    if (isAngle(q) || isPin(q)) return body + geoSubmittedHtml(q, mine, gm) + solution;
     body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
+  else if (isAngle(q)) body += angleGameHtml();
+  else if (isPin(q)) body += pinGameHtml();
   else if (mc) body += mcGrid(mc, { buttons: true });
   else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen"><svg class="ico-plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:12px">Fertig, abgeben</button></div>`;
   else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
   else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
   return body + solution;
+}
+/* =========================================================
+   Winkel und Karte: Darstellung auf Beamer und Handy
+   ========================================================= */
+const ANGLE_ILLU = '<svg class="ag-illu" viewBox="0 0 220 120" aria-hidden="true"><line class="ag-illu-table" x1="8" y1="100" x2="212" y2="100"/><g transform="rotate(-28 44 100)"><rect class="ag-illu-phone" x="44" y="86" width="140" height="14" rx="5"/></g><path class="ag-illu-arc" d="M100 100 A56 56 0 0 0 93.4 73.7"/><text class="ag-illu-q" x="112" y="88">?</text></svg>';
+const ANGLE_HOWTO = 'Handy flach hinlegen und an einer Kante anheben, bis die Neigung stimmt. Dann abgeben.';
+/* Winkelmesser mit einem Strahl pro Team und der Lösung als dicke Linie */
+function angleArcSvg(rays, target = null, { cls = '' } = {}) {
+  const half = Math.max(0, target ?? 0, ...rays.map(r => r.deg)) > 90;
+  const R = 440, ox = half ? 500 : 40, oy = 490, W = half ? 1000 : 560, H = 540;
+  const pt = (deg, r = R) => [ox + r * Math.cos(deg * Math.PI / 180), oy - r * Math.sin(deg * Math.PI / 180)].map(v => v.toFixed(1));
+  const max = half ? 180 : 90, parts = [];
+  parts.push(`<path class="ag-face" d="M${ox} ${oy} L${pt(0).join(' ')} A${R} ${R} 0 0 0 ${pt(max).join(' ')} Z"/>`);
+  for (let d = 0; d <= max; d += 5) {
+    const long = d % 30 === 0, mid = d % 10 === 0, [x1, y1] = pt(d, R), [x2, y2] = pt(d, R - (long ? 30 : mid ? 18 : 9));
+    parts.push(`<line class="ag-tick ${long ? 'long' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+    if (long) { const [tx, ty] = pt(d === 0 ? 5 : d === max ? max - 5 : d, R - 58); parts.push(`<text class="ag-lbl" x="${tx}" y="${ty}" text-anchor="middle" dominant-baseline="central">${d}°</text>`); }
+  }
+  for (const r of rays) {
+    const [x, y] = pt(r.deg, R + 4), [ex, ey] = pt(r.deg, R + 34);
+    parts.push(`<g class="ag-ray ${r.cls || ''}" style="--c:${r.color}"><line x1="${ox}" y1="${oy}" x2="${x}" y2="${y}"/>${r.label != null ? `<circle cx="${ex}" cy="${ey}" r="25"/><text x="${ex}" y="${ey}" text-anchor="middle" dominant-baseline="central">${safe(r.label)}</text>` : ''}</g>`);
+  }
+  if (target != null) { const [x, y] = pt(target, R + 12); parts.push(`<line class="ag-target" x1="${ox}" y1="${oy}" x2="${x}" y2="${y}"/>`); }
+  parts.push(`<circle class="ag-origin" cx="${ox}" cy="${oy}" r="9"/>`);
+  return `<svg class="ag-arc ${cls}" viewBox="-40 -30 ${W + 80} ${H + 40}" role="img" aria-label="Winkelmesser">${parts.join('')}</svg>`;
+}
+/* Rangliste neben Winkelmesser oder Karte: sortiert nach Abweichung, sobald die Lösung da ist */
+function geoListHtml(items, solShown) {
+  const best = solShown && items[0]?.e != null ? items[0].e : null;
+  return `<div class="geo-list">${items.map((it, i) => {
+    const g = gradeOf(it.team.id, it.sub), cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
+    return `<div class="geo-row ${cls} ${best != null && it.e === best ? 'is-best' : ''}">${solShown ? `<b class="gr-rank">${i + 1}.</b>` : ''}<span class="gr-dot" style="--c:${it.color}"></span><span class="gr-team">${teamBadge(it.team)}</span><span class="gr-val"><b>${safe(it.main)}</b>${it.sub2 ? `<span>${safe(it.sub2)}</span>` : ''}</span>${g > 0 || g < 0 ? `<span class="mark">${g > 0 ? '✓' : '✕'}</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+function geoItems(q, rows, showAnswers, target) {
+  const ang = isAngle(q);
+  const items = (showAnswers ? rows.filter(r => r.sub?.submitted_at) : []).map(({ team, sub }, i) => {
+    const raw = answerOnly(sub.answer_text), color = LINE_COLORS[i % LINE_COLORS.length];
+    if (ang) {
+      const deg = parseNumber(raw), e = deg != null && target != null ? deg - target : null;
+      return { team, sub, color, deg, e: e == null ? null : Math.abs(e), main: e != null ? fmtDegDiff(e) : deg != null ? fmtDeg(deg) : '(leer)', sub2: e != null ? fmtDeg(deg) : '' };
+    }
+    const g = parseGeo(raw), e = g && target ? geoKm(g, target) : null;
+    return { team, sub, color, g, e, main: e != null ? fmtKm(e) : g ? 'Pin gesetzt' : '(leer)', sub2: e != null ? 'daneben' : '' };
+  });
+  if (target != null) items.sort((a, b) => (a.e ?? 1e9) - (b.e ?? 1e9));
+  return items;
+}
+function screenAngleQuestion(q, rows, showAnswers, solShown, status, winner) {
+  const target = solShown ? angleTarget(ui.solution.text) : null;
+  const items = geoItems(q, rows, showAnswers, target);
+  const rays = items.filter(it => it.deg != null).map(it => ({ deg: Math.max(0, Math.min(180, it.deg)), color: it.color, label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1) }));
+  const clock = target != null || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
+  return `<div class="scr-q scr-q-geo ${items.length ? 'has-answers is-revealed' : ''} ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
+    <div class="scr-prompt">${safe(promptText(q))}</div>
+    ${target != null ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
+    ${items.length ? `<div class="geo-stage">${angleArcSvg(rays, target)}${geoListHtml(items, target != null)}</div>`
+      : `<div class="ag-explain">${ANGLE_ILLU}<p>${ANGLE_HOWTO}</p></div>`}
+    ${clock}
+    ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
+    ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
+  </div>`;
+}
+function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
+  const target = solShown ? parseGeo(ui.solution.text) : null;
+  const items = geoItems(q, rows, showAnswers, target);
+  const pins = items.filter(it => it.g).map(it => (target ? `<line class="map-dist" x1="${geoToMap(it.g.lat, it.g.lon).x.toFixed(1)}" y1="${geoToMap(it.g.lat, it.g.lon).y.toFixed(1)}" x2="${geoToMap(target.lat, target.lon).x.toFixed(1)}" y2="${geoToMap(target.lat, target.lon).y.toFixed(1)}" style="--c:${it.color}"/>` : '')
+    + pinMarker(it.g.lat, it.g.lon, { label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1), color: it.color, size: 1.15 })).join('');
+  const sol = target ? pinMarker(target.lat, target.lon, { cls: 'is-solution', size: 1.4 }) : '';
+  const clock = target || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
+  return `<div class="scr-q scr-q-geo ${items.length ? 'has-answers is-revealed' : ''} ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
+    <div class="scr-prompt">${safe(promptText(q))}</div>
+    ${target ? `<div class="scr-solution"><small>Lösung</small>${safe(pinSolutionLabel(ui.solution.text))}</div>` : ''}
+    <div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol)}<span class="map-credit">Karte: BFS GEOSTAT</span></div>${items.length ? geoListHtml(items, !!target) : ''}</div>
+    ${clock}
+    ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
+    ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
+  </div>`;
+}
+
+/* Handy: Winkel. Der Sensor läuft nach der Freigabe dauerhaft mit; gezählt wird der Wert kurz vor dem Tippen */
+const tilt = { state: 'off', samples: [], live: false };   // off | need | on | denied | none
+let angleSnap = null;
+function tiltOf(e) {
+  if (e.beta == null || e.gamma == null) return null;
+  const r = Math.PI / 180, c = Math.cos(e.beta * r) * Math.cos(e.gamma * r);
+  return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
+}
+const tiltNeedsPermission = () => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+function tiltListen() {
+  if (tilt.state === 'on') return; tilt.state = 'on';
+  window.addEventListener('deviceorientation', e => {
+    const a = tiltOf(e); if (a == null) return;
+    const t = performance.now(); tilt.samples.push({ t, a }); if (tilt.samples.length > 200) tilt.samples.splice(0, 80);
+    if (!tilt.live) { tilt.live = true; render(); }
+  });
+  setTimeout(() => { if (!tilt.live && tilt.state === 'on') { tilt.state = 'none'; render(); } }, 2500);
+}
+async function tiltAllow() {
+  try { const r = await DeviceOrientationEvent.requestPermission(); if (r === 'granted') tiltListen(); else tilt.state = 'denied'; }
+  catch { tilt.state = 'denied'; }
+  render();
+}
+/* Median der Messwerte im Fenster kurz vor dem Zeitpunkt (das Antippen selbst verwackelt nichts) */
+function tiltAt(until = performance.now() - 80) {
+  const s = tilt.samples.filter(x => x.t <= until && x.t >= until - 450).map(x => x.a).sort((a, b) => a - b);
+  if (s.length) return s[s.length >> 1];
+  const last = tilt.samples.filter(x => x.t <= until).at(-1) || tilt.samples.at(-1); return last ? last.a : null;
+}
+function angleGameHtml() {
+  if (tilt.state === 'off') { if (tiltNeedsPermission()) tilt.state = 'need'; else tiltListen(); }
+  if (tilt.state === 'need') return `<div class="angle-game">${ANGLE_ILLU}<p class="ag-help">Für diese Frage braucht MOQUIZ den Bewegungssensor eures Handys.</p><button id="angleAllow" class="btn primary big full" type="button">Bewegungssensor freigeben</button></div>`;
+  if (tilt.state === 'none' || tilt.state === 'denied') return `<div class="angle-game"><p class="ag-help">${tilt.state === 'denied' ? 'Ohne Bewegungssensor geht es auch: Schätzt den Winkel in Grad.' : 'Dieses Gerät liefert keine Neigung. Schätzt den Winkel in Grad.'}</p><div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Grad" enterkeyhint="send" aria-label="Winkel in Grad"></div><button id="submitAnswer" class="btn primary big">Abschicken</button></div></div>`;
+  return `<div class="angle-game">${ANGLE_ILLU}<p class="ag-help">${ANGLE_HOWTO}</p><div class="ag-status ${tilt.live ? 'is-live' : ''}" aria-live="polite">${tilt.live ? 'Sensor bereit' : 'Sensor startet …'}</div><button id="angleSubmit" class="btn primary big full" type="button" ${tilt.live ? '' : 'disabled'}>Winkel abgeben</button></div>`;
+}
+function bindAngleGame() {
+  const allow = $('angleAllow'); if (allow) allow.onclick = tiltAllow;
+  const btn = $('angleSubmit'); if (!btn) return;
+  btn.onpointerdown = () => { angleSnap = tiltAt(); };
+  btn.onclick = () => {
+    const a = angleSnap ?? tiltAt(); angleSnap = null; if (a == null) return;
+    btn.disabled = true; submitCurrentAnswer(false, (Math.round(a * 10) / 10).toFixed(1));
+  };
+}
+
+/* Handy: Pin auf der Karte. Tippen setzt den Pin, Ziehen verschiebt ihn */
+let pinDraft = null;           // { qid, lat, lon }
+function pinGameHtml() {
+  const d = pinDraft?.qid === activeQuestion?.id ? pinDraft : null, me = getTeam(current.teamId);
+  return `<div class="pin-game"><div class="pin-map">${mapSvg(d ? pinMarker(d.lat, d.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '', { attrs: 'id="pinSvg"' })}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
+    <p class="pin-help" id="pinHelp">${d ? 'Ziehen verschiebt den Pin.' : 'Tippt auf die Karte, um euren Pin zu setzen.'}</p>
+    <button id="pinSubmit" class="btn primary big full" type="button" ${d ? '' : 'disabled'}>Pin abgeben</button></div>`;
+}
+function svgPoint(svg, e) { const m = svg.getScreenCTM(); if (!m) return null; const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(m.inverse()); }
+function bindPinGame() {
+  const svg = $('pinSvg'), q = activeQuestion; if (!svg || !q) return;
+  let down = false;
+  const place = e => {
+    const v = svgPoint(svg, e); if (!v) return;
+    const g = mapToGeo(Math.max(0, Math.min(MAP_GEO.w, v.x)), Math.max(0, Math.min(MAP_GEO.h, v.y)));
+    pinDraft = { qid: q.id, lat: g.lat, lon: g.lon };
+    svg.querySelector('.map-pin.is-mine')?.remove();
+    svg.insertAdjacentHTML('beforeend', pinMarker(g.lat, g.lon, { label: teamEmoji(getTeam(current.teamId)) || '', size: 1.6, cls: 'is-mine' }));
+    $('pinSubmit').disabled = false; $('pinHelp').textContent = 'Ziehen verschiebt den Pin.';
+  };
+  svg.onpointerdown = e => { e.preventDefault(); down = true; try { svg.setPointerCapture(e.pointerId); } catch { /* egal */ } place(e); };
+  svg.onpointermove = e => { if (down) place(e); };
+  svg.onpointerup = svg.onpointercancel = () => { down = false; };
+  $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; $('pinSubmit').disabled = true; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
+}
+/* Handy nach der Abgabe und mit Lösung */
+function geoSubmittedHtml(q, mine, gm) {
+  if (isAngle(q)) { const n = parseNumber(mine); return `<div class="submitted ${gm}"><div class="ans">${n == null ? '(leer)' : fmtDeg(n)}</div>${receivedMark(gm)}</div>`; }
+  const g = parseGeo(mine), me = getTeam(current.teamId);
+  return `<div class="pin-map is-small">${mapSvg(g ? pinMarker(g.lat, g.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '')}</div><div class="submitted ${gm}">${receivedMark(gm)}</div>`;
+}
+function geoResultHtml(q, mine) {
+  const me = getTeam(current.teamId);
+  if (isAngle(q)) {
+    const t = angleTarget(ui.solution.text), n = parseNumber(mine);
+    return `<div class="geo-result">${angleArcSvg(n != null ? [{ deg: Math.max(0, Math.min(180, n)), color: '#d63fa5', label: teamEmoji(me) || '' }] : [], t, { cls: 'is-small' })}
+      <div class="est-row"><span>Euer Winkel</span><b>${n == null ? 'keiner' : fmtDeg(n)}</b></div>
+      <div class="est-row sol"><span>Lösung</span><b>${safe(ui.solution.text || '')}</b></div>${n != null && t != null ? `<p class="geo-off">${fmtDeg(Math.abs(n - t))} daneben</p>` : ''}</div>`;
+  }
+  const t = parseGeo(ui.solution.text), g = parseGeo(mine);
+  return `<div class="geo-result"><div class="pin-map is-small">${mapSvg((g ? pinMarker(g.lat, g.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '') + (t ? pinMarker(t.lat, t.lon, { cls: 'is-solution', size: 1.6 }) : ''))}</div>
+    <div class="est-row sol"><span>Lösung</span><b>${safe(pinSolutionLabel(ui.solution.text))}</b></div>${g && t ? `<p class="geo-off">Euer Pin: ${fmtKm(geoKm(g, t))} daneben</p>` : '<p class="geo-off">Kein Pin abgegeben</p>'}</div>`;
 }
 function estResultHtml(q, mine) {
   const t = String(mine || '').trim();
@@ -2129,6 +2383,8 @@ function bindPlayerBody() {
   }
   bindColorGame();
   bindTempoGame();
+  bindAngleGame();
+  bindPinGame();
   const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; if (!buzz.disabled) noteBuzzShown(); }
   const ans = $('playerAnswer');
   if (ans) {
@@ -2344,7 +2600,7 @@ function toggleSolution() {
   if (ui.solution?.qid === q.id) setUi({ solution: null });
   else if (!hasSolution(q)) return;
   else if (parseList(q.prompt)) setUi({ solution: { qid: q.id, text: '', list: true } });
-  else setUi({ solution: { qid: q.id, text: answerWithUnit(q, hostQuestionDetails?.correct_answer || '') || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
+  else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
 async function showPodium() { if (await askConfirm('Spiel beenden und Siegerehrung zeigen?', { ok: 'Spiel beenden' })) setUi({ podium: true, ranking: false, showJoin: false }); }
@@ -2779,7 +3035,8 @@ function scheduleSettle(ms = 0, tries = 0) {
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;
   autoSubmitBusy = true;
-  let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : isTempo(activeQuestion) ? tempoDraftAnswer() : draftAnswer);
+  let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : isTempo(activeQuestion) ? tempoDraftAnswer()
+    : isPin(activeQuestion) ? (pinDraft?.qid === activeQuestion.id ? geoText(pinDraft.lat, pinDraft.lon) : '') : draftAnswer);
   if (isFinalActive()) answer = `Einsatz ${myWager ?? 0} | ${answer}`;
   const btn = $('submitAnswer'); if (btn) btn.disabled = true;
   try {
@@ -2841,6 +3098,10 @@ function fromStoredQuestion(q) {
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
   const tp = parseTempo(q.prompt);
   if (tp) { const bpm = tempoTarget(q.correct_answer); Object.assign(base, { format: 'tempo', prompt: tp.text, correct_answer: bpm ? String(Math.round(bpm * 10) / 10) : '' }); return base; }
+  const an = parseAngle(q.prompt);
+  if (an) { Object.assign(base, { format: 'angle', prompt: an.text }); return base; }
+  const pn = parsePin(q.prompt);
+  if (pn) { const g = parseGeo(q.correct_answer); Object.assign(base, { format: 'pin', prompt: pn.text, pinLat: g?.lat ?? null, pinLon: g?.lon ?? null, pinLabel: g?.label || '' }); return base; }
   const mc = parseMC(q.prompt);
   if (mc) {
     const opts = mc.options.map(o => o.text); while (opts.length < 4) opts.push('');
@@ -2930,8 +3191,8 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'audio', 'tempo']]];
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
+const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'audio', 'tempo']], ['Mit dem Handy', ['angle', 'pin']]];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo'], ['angle', 'Winkel'], ['pin', 'Karte']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -2966,7 +3227,7 @@ function moveCategory(from, to) {
   movedCat = to; markDirty(); renderCategoryEditors();
 }
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo', angle: 'Winkel', pin: 'Karte' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -2987,6 +3248,10 @@ function questionEditorHtml(q, ci, qi) {
   const showImg = q.format === 'image' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
+    : q.format === 'angle' ? `<label for="ang-${key}">Lösung</label><input id="ang-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 37 (Grad) oder 12 % (Steigung)"><p class="est-note" data-ang-note="${key}">${angleTarget(q.correct_answer) != null ? `Die Teams treffen ${safe(angleSolutionLabel(q.correct_answer))}. ` : ''}0° ist flach, 90° senkrecht. Die Teams legen das Handy hin und heben es an einer Kante an. Eine Steigung in % wird in Grad umgerechnet.</p>`
+    : q.format === 'pin' ? `<label>Lösung auf der Karte</label><div class="pin-edit">${mapSvg(q.pinLat != null ? pinMarker(q.pinLat, q.pinLon, { cls: 'is-solution', size: 1.2 }) : '', { attrs: `data-pinmap="${key}"` })}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
+      <p class="est-note" data-pin-note="${key}">${q.pinLat != null ? 'Tippe erneut auf die Karte, um den Punkt zu verschieben.' : 'Tippe auf die Karte, um die Lösung zu setzen.'}</p>
+      <div class="est-fields"><div><label for="pl-${key}">Name des Orts <span class="label-opt">erscheint mit der Lösung</span></label><input id="pl-${key}" data-q="${key}:pinLabel" value="${safe(q.pinLabel || '')}" placeholder="z.B. Grindelwald"></div><div><label for="pc-${key}">Koordinaten <span class="label-opt">genauer</span></label><input id="pc-${key}" data-pincoords="${key}" value="${q.pinLat != null ? geoText(q.pinLat, q.pinLon) : ''}" placeholder="z.B. 46.6242, 8.0414"></div></div>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : q.format === 'list' || q.format === 'chain' ? `<label>Gültige Antworten</label>
       <div class="segmented" role="group" aria-label="Gültige Antworten">${[['ch', 'Ortschaften der Schweiz'], ['custom', 'Eigene Liste']].map(([v, l]) => `<button type="button" data-list-src="${key}:${v}" aria-pressed="${q.listSource === v}">${l}</button>`).join('')}</div>
@@ -2998,7 +3263,7 @@ function questionEditorHtml(q, ci, qi) {
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
-    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
     ${answer}
@@ -3057,10 +3322,26 @@ function renderCategoryEditors() {
       if (f === 'points') v = Number(v) || 0;
       const q = builderState.categories[+ci].questions[+qi]; q[f] = v; markDirty();
       if (f === 'listText') { const n = root.querySelector(`[data-list-note="${ci}:${qi}"]`); if (n) n.textContent = plural(listEntries(v).length, 'Antwort', 'Antworten'); }
+      if (f === 'correct_answer' && q.format === 'angle') { const n = root.querySelector(`[data-ang-note="${ci}:${qi}"]`); if (n) n.textContent = (angleTarget(v) != null ? `Die Teams treffen ${angleSolutionLabel(v)}. ` : '') + '0° ist flach, 90° senkrecht. Die Teams legen das Handy hin und heben es an einer Kante an. Eine Steigung in % wird in Grad umgerechnet.'; }
       if (f === 'unit') { const n = root.querySelector(`[data-est-note="${ci}:${qi}"]`); if (n) n.textContent = `Die Teams sehen: «${estimateHint({ unit: String(v).trim() })}»`; }
       const sum = e.target.closest('details')?.querySelector('summary'); if (sum) { const mv = sum.querySelector('.q-move'); sum.innerHTML = questionSummary(q); if (mv) sum.prepend(mv); }
     };
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
+  });
+  root.querySelectorAll('[data-pinmap]').forEach(svg => {
+    const [ci, qi] = svg.dataset.pinmap.split(':').map(Number);
+    const setPin = (lat, lon) => {
+      const q = builderState.categories[ci].questions[qi]; q.pinLat = lat; q.pinLon = lon; markDirty();
+      svg.querySelector('.map-pin')?.remove(); svg.insertAdjacentHTML('beforeend', pinMarker(lat, lon, { cls: 'is-solution', size: 1.2 }));
+      const n = root.querySelector(`[data-pin-note="${ci}:${qi}"]`); if (n) n.textContent = 'Tippe erneut auf die Karte, um den Punkt zu verschieben.';
+      const f = root.querySelector(`[data-pincoords="${ci}:${qi}"]`); if (f && document.activeElement !== f) f.value = geoText(lat, lon);
+    };
+    svg.onpointerdown = e => { const v = svgPoint(svg, e); if (!v) return; const g = mapToGeo(v.x, v.y); setPin(g.lat, g.lon); };
+    svg._setPin = setPin;
+  });
+  root.querySelectorAll('[data-pincoords]').forEach(el => el.oninput = () => {
+    const g = parseGeo(el.value); if (!g) return;
+    const svg = root.querySelector(`[data-pinmap="${el.dataset.pincoords}"]`); svg?._setPin?.(g.lat, g.lon);
   });
   root.querySelectorAll('[data-opt]').forEach(el => el.oninput = e => { const [ci, qi, oi] = e.target.dataset.opt.split(':').map(Number); builderState.categories[ci].questions[qi].options[oi] = e.target.value; markDirty(); });
   root.querySelectorAll('[data-correct]').forEach(el => el.onchange = e => { const [ci, qi, oi] = e.target.dataset.correct.split(':').map(Number); builderState.categories[ci].questions[qi].correctLetter = MC_LETTERS[oi]; markDirty(); });
@@ -3336,6 +3617,17 @@ function cleanBoard() {
         if (!isNumericSolution(correct)) fail('Die Lösung einer Schätzfrage muss eine Zahl sein.', 'correct_answer');
         if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
         prompt = composeEstimate(prompt, q.unit); correct = correct.trim();
+      }
+      if (q.format === 'angle') {
+        if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
+        if (angleTarget(correct) == null) fail('Die Lösung muss ein Winkel zwischen 0 und 180 Grad sein oder eine Steigung in %.', 'correct_answer');
+        prompt = composeMarked(prompt, ANGLE_MARK); correct = correct.trim();
+      }
+      if (q.format === 'pin') {
+        if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
+        if (q.pinLat == null) fail('Tippe auf die Karte, um die Lösung zu setzen.');
+        prompt = composeMarked(prompt, PIN_MARK);
+        correct = q.pinLat != null ? geoText(q.pinLat, q.pinLon, String(q.pinLabel || '').trim().replace(/\|/g, '/')) : '';
       }
       if (q.format === 'mc') {
         const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);

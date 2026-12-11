@@ -62,7 +62,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await step('Editor: Formate in Gruppen, Board-Vorschau öffnet die Frage', async () => {
     await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(500);
     const labels = await host.$$eval('.question-editor[data-open="0:0"] .fmt-label', els => els.map(e => e.textContent));
-    expect(labels.join('|') === 'Text|Listen|Bild und Ton', 'Gruppen: ' + labels.join('|'));
+    expect(labels.join('|') === 'Text|Listen|Bild und Ton|Mit dem Handy', 'Gruppen: ' + labels.join('|'));
     expect(await host.locator('#boardPreview .bp-col').count() === 5 && await host.locator('#boardPreview .bp-cell').count() === 25, 'Vorschau unvollständig');
     await host.click('#boardPreview [data-bp="3:2"]'); await sleep(500);
     expect(await host.isVisible('.question-editor[data-open="3:2"] [data-q="3:2:prompt"]'), 'Frage nicht geöffnet');

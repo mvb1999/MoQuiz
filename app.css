@@ -1435,3 +1435,82 @@ body.beamer-dark[data-mode=screen] .scr-q .chip.yellow{color:#f3eee5}
 body.beamer-dark[data-mode=screen] .scr-q .chip.pink,body.beamer-dark[data-mode=screen] .scr-q .chip.ink{color:#ff8fd0}
 /* Projektor-Hinweis unten links, ausserhalb des Layouts (nimmt der Lobby keinen Platz weg) */
 .scr-hint{position:fixed;left:16px;bottom:18px;margin:0;text-align:left;max-width:60vw}
+
+/* =====================================================================
+   Winkel und Karte
+   ===================================================================== */
+/* Schweizer Karte (Quelle BFS GEOSTAT) */
+.ch-map{display:block;width:100%;height:auto;overflow:visible}
+.ch-map .ch-land{fill:#fff;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}
+.ch-map .ch-kantone{fill:none;stroke:#cdc4b5;stroke-width:1.1;stroke-linejoin:round}
+.ch-map .ch-seen{fill:#bcd8fb;stroke:#86ade0;stroke-width:.8}
+.map-pin path{fill:var(--pin,var(--pink));stroke:var(--ink);stroke-width:2.4;stroke-linejoin:round}
+.map-pin circle{fill:#fff;stroke:var(--ink);stroke-width:2}
+.map-pin text{font-size:22px}
+.map-pin.is-solution path{fill:var(--yellow)}
+.map-pin.is-mine path{fill:var(--pink)}
+.map-dist{stroke:var(--c);stroke-width:3;stroke-dasharray:8 7;opacity:.85}
+.map-credit{display:block;text-align:right;font-size:11px;color:var(--muted);margin-top:2px}
+/* Winkelmesser */
+.ag-arc{display:block;width:100%;height:auto;max-height:100%;overflow:visible}
+.ag-face{fill:#fff;stroke:var(--ink);stroke-width:3}
+.ag-tick{stroke:#9b9284;stroke-width:2}
+.ag-tick.long{stroke:var(--ink);stroke-width:3}
+.ag-lbl{font-size:26px;font-weight:700;fill:var(--muted)}
+.ag-ray line{stroke:var(--c);stroke-width:6;stroke-linecap:round}
+.ag-ray circle{fill:#fff;stroke:var(--c);stroke-width:5}
+.ag-ray text{font-size:26px}
+.ag-target{stroke:var(--ink);stroke-width:12;stroke-linecap:round}
+.ag-origin{fill:var(--ink)}
+.ag-illu{display:block;width:min(240px,62vw);height:auto;margin:6px auto 2px}
+.ag-illu-table{stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+.ag-illu-phone{fill:var(--ink)}
+.ag-illu-arc{fill:none;stroke:var(--pink);stroke-width:4;stroke-linecap:round}
+.ag-illu-q{font-size:22px;font-weight:700;fill:var(--ink)}
+/* Handy: Winkel und Pin */
+.angle-game,.pin-game{display:flex;flex-direction:column;gap:12px;margin-top:6px}
+.ag-help,.pin-help{margin:0;text-align:center;color:var(--muted);font-size:15px;line-height:1.4}
+.ag-status{align-self:center;display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--muted)}
+.ag-status::before{content:"";width:10px;height:10px;border-radius:50%;background:#c9c1b3}
+.ag-status.is-live{color:#1f6b33}
+.ag-status.is-live::before{background:var(--green2);animation:agLive 1.6s ease-in-out infinite}
+@keyframes agLive{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.ag-status.is-live::before{animation:none}}
+.pin-map{position:relative;background:var(--bg);border-radius:16px;padding:6px}
+.pin-map svg{touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.pin-map.is-small svg{cursor:default}
+.geo-result{display:flex;flex-direction:column;gap:8px}
+.geo-result .ag-arc{max-height:38vh}
+.geo-off{margin:0;text-align:center;font-weight:700}
+/* Beamer: Winkelmesser oder Karte links, Rangliste rechts */
+.geo-stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,30%);gap:clamp(16px,2.4vw,48px);align-items:center;width:100%;margin-top:clamp(6px,1.4vh,18px)}
+.geo-stage.is-map-only{grid-template-columns:minmax(0,1fr);justify-items:center}
+.geo-stage>.ag-arc{height:min(54vh,600px);width:auto;max-width:100%;justify-self:center}
+.geo-map{justify-self:center;max-width:100%}
+.geo-map .ch-map{height:min(50vh,640px);width:auto;max-width:100%}
+.geo-stage.is-map-only .geo-map .ch-map{height:min(54vh,680px)}
+.scr-q-geo{justify-content:flex-start}
+.ag-explain{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.ag-explain .ag-illu{width:min(34vw,52vh)}
+.ag-explain p{margin:0;font-size:clamp(18px,1.8vw,34px);color:var(--muted);text-align:center;max-width:36ch}
+.geo-list{display:flex;flex-direction:column;gap:clamp(4px,.8vh,10px);align-self:center;min-width:0}
+.geo-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:.5em;padding:.35em .5em;border-radius:14px;background:var(--field);font-size:clamp(15px,min(1.4vw,2.6vh),28px)}
+.geo-row.is-best{background:var(--yellow)}
+.geo-row.good{box-shadow:inset 0 0 0 3px var(--green2)}
+.geo-row.bad{opacity:.75}
+.gr-rank{min-width:1.6em;color:var(--muted)}
+.gr-dot{width:.8em;height:.8em;border-radius:50%;background:var(--c)}
+.gr-team{min-width:0}
+.gr-team .tb{display:flex;max-width:100%}
+.gr-val{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1;font-variant-numeric:tabular-nums}
+.gr-val span{font-size:.62em;color:var(--muted)}
+.geo-row .mark{font-weight:700}
+.geo-row.good .mark{color:#1f6b33}
+.geo-row.bad .mark{color:#b3261e}
+.scr-q-geo .map-pin text{font-size:20px}
+/* Editor */
+.pin-edit{max-width:680px;background:var(--bg);border-radius:16px;padding:8px}
+.pin-edit svg{cursor:crosshair;touch-action:none}
+/* Dunkler Beamer */
+body.beamer-dark[data-mode=screen] .geo-row{background:#2a2620;color:#f3eee5}
+body.beamer-dark[data-mode=screen] .geo-row.is-best{background:var(--yellow);color:#111}

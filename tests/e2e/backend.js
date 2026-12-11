@@ -267,6 +267,15 @@ function createWorld() {
       }
       notify('rooms', r.id); return ok(null);
     },
+    // Version 10: Antwort ändern, bis aufgedeckt, die Zeit um oder bewertet ist
+    change_answer: (a) => {
+      const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const s = W.subs[subKey(r, t.id)];
+      if (r.question_revealed) return err('Die Antworten wurden bereits aufgedeckt.');
+      if (!r.question_paused && r.question_ends_at && new Date() > new Date(r.question_ends_at)) return err('Die Zeit ist abgelaufen.');
+      if (!s?.submitted_at || s.graded) return err('Die Antwort lässt sich nicht mehr ändern.');
+      s.answer_text = a.p_answer; s.submitted_at = new Date().toISOString(); W.log.push(['change', t.name, a.p_answer]);
+      notify('rooms', r.id); return ok(null);
+    },
     host_close_room: (a) => {
       const r = hostRoom(a); if (!r) return err('Kein Zugriff auf diesen Raum.');
       for (const [id, t] of Object.entries(W.teams)) if (t.room_id === r.id) { delete W.teams[id]; delete W.avatars?.[id]; }
@@ -283,7 +292,7 @@ function createWorld() {
     },
     host_grade_submission: (a) => {
       const r = hostRoom(a); const k = subKey(r, a.p_team_id); const s = W.subs[k] || (W.subs[k] = { team_id: a.p_team_id, answer_text: null, submitted_at: null, points_awarded: 0 });
-      W.teams[a.p_team_id].score += a.p_delta - (s.points_awarded || 0); s.points_awarded = a.p_delta;
+      W.teams[a.p_team_id].score += a.p_delta - (s.points_awarded || 0); s.points_awarded = a.p_delta; s.graded = true;
       W.log.push(['grade', W.teams[a.p_team_id].name, a.p_delta]);
       notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },

@@ -110,6 +110,7 @@ const NAMES = ['Anna', 'Ben', 'Carla', 'Dario', 'Eva', 'Fabio', 'Gina', 'Hugo', 
     expect(left.length === 3 && left.every(t => t.claimed !== false), 'Teams nach dem Start: ' + left.map(t => t.name).join(', '));
     expect(await host.locator('#hostTeams .teamrow').count() === 3, 'Host zeigt nicht drei Teams');
   });
-  await done();
+  const failed = done();
   await browser.close(); server.close();
+  process.exit(failed ? 1 : 0);
 })();

@@ -456,8 +456,8 @@ function hostChainHtml(q) {
   const turn = getTeam(c.turn), w = getTeam(c.winner);
   const order = c.order.map(id => getTeam(id)).filter(Boolean).map(t => `<span class="chain-team ${c.out.includes(t.id) ? 'is-out' : ''} ${t.id === c.turn ? 'is-turn' : ''} ${t.id === c.winner ? 'is-win' : ''}">${teamBadge(t)}</span>`).join('');
   const tries = !c.over ? c.tries.filter(t => t.t === c.turn).map(t => `<div class="chain-try"><span><s>${safe(t.text)}</s> <small>${t.why === 'doppelt' ? 'schon genannt' : 'nicht in der Liste'}</small></span><button class="btn smallbtn" onclick="chainAllow('${t.id}')">Gelten lassen</button></div>`).join('') : '';
-  const tools = c.over ? `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`
-    : `<button class="btn ${c.paused ? 'primary' : ''}" onclick="chainTogglePause()">${c.paused ? 'Weiter' : 'Pause'}</button><button class="btn" onclick="finishQuestion()">Zurück zum Board</button>`;
+  const tools = c.over ? `<button class="btn primary" onclick="backToBoard()">Zurück zum Board</button>`
+    : `<button class="btn ${c.paused ? 'primary' : ''}" onclick="chainTogglePause()">${c.paused ? 'Weiter' : 'Pause'}</button><button class="btn" onclick="backToBoard()">Zurück zum Board</button>`;
   return `<div class="question-stage chain-stage">${head}
     ${c.over ? `<div class="winner">${w ? `${teamBadge(w)} ist das letzte Team und erhält ${c.points} Punkte.` : 'Kein Team ist übrig.'}</div>` : `<div class="chain-now">${turn ? teamBadge(turn) : ''}<span>ist dran</span>${chainClock()}</div>`}
     <div class="chain-order">${order}</div>
@@ -887,10 +887,11 @@ function askConfirm(text, { ok = 'OK', cancel = 'Abbrechen', danger = false, val
     dlgResolve = resolve;
     $('dlgText').textContent = text;
     const inp = $('dlgInput'); inp.classList.toggle('hidden', value == null); inp.value = value ?? '';
-    $('dlgOk').textContent = ok; $('dlgOk').className = 'btn ' + (danger ? 'red' : 'primary');
+    $('dlgOk').textContent = ok; $('dlgOk').className = 'btn ' + (danger ? 'danger' : 'primary');
     $('dlgCancel').textContent = cancel || ''; $('dlgCancel').classList.toggle('hidden', !cancel);
     $('dlgModal').classList.remove('hidden');
-    setTimeout(() => { if (value != null) { inp.focus(); inp.select(); } else $('dlgOk').focus(); }, 30);
+    /* Bei gefährlichen Aktionen liegt der Fokus auf «Abbrechen», damit Enter nichts zerstört */
+    setTimeout(() => { if (value != null) { inp.focus(); inp.select(); } else (danger && cancel ? $('dlgCancel') : $('dlgOk')).focus(); }, 30);
   });
 }
 function closeDlg(result) { $('dlgModal').classList.add('hidden'); const r = dlgResolve; dlgResolve = null; r?.(result); }
@@ -936,6 +937,7 @@ async function signupAccount() {
   finally { setAuthBusy(false); }
 }
 async function signOutAccount() {
+  if (current.mode === 'host' && current.roomId && !(await askConfirm('Abmelden beendet deine Steuerung dieses Raums. Teams und Beamer bleiben im Raum, bis du ihn schliesst. Trotzdem abmelden?', { ok: 'Abmelden', danger: true }))) return;
   try { await ensureDb(); } catch { toast(connectionErrorText()); return; }
   if (current.mode === 'host') { leaveRoom(); show('home'); }
   await db.auth.signOut(); authUser = null; quizSets = []; updateAuthUI(); toast('Abgemeldet');
@@ -1506,7 +1508,7 @@ function boardGridHtml({ interactive }) {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
-      return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" ${used ? 'disabled' : ''} onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte">${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
+      return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte${used ? ', gespielt' : ''}"${used ? ' title="Gespielt. Klicken, um die Frage nochmals zu öffnen."' : ''}>${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
 }
@@ -1544,9 +1546,11 @@ function renderHostQuestion() {
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    const shown = submitted && visible;
+    /* Wer zuerst gebuzzert hat, antwortet oft mündlich: Wertung sofort möglich */
+    const oral = !submitted && qType(q) === 'buzzer' && roomState.buzzer_winner_team_id === team.id;
+    const shown = (submitted && visible) || oral;
     const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
-    const ans = shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const ans = oral ? `<div class="submission-answer"><span class="muted">Antwortet mündlich</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
 ` : '';
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
@@ -1576,7 +1580,9 @@ function renderHostQuestion() {
   if (timerActive && !introPending(q)) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
   if (hasSolution(q, correct)) tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
-  tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
+  /* Solange bewertet werden muss, ist «Zurück zum Board» nur ein Nebenknopf */
+  const openGrades = rows.filter(({ team, sub }) => sub?.submitted_at && visible && gradeOf(team.id, sub) === undefined).length;
+  tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="backToBoard()">Zurück zum Board</button>` : `<button class="btn ${openGrades ? 'secondary' : 'primary'}" onclick="backToBoard()">Zurück zum Board</button>`);
 
   const revealedHost = visible && rows.some(r => r.sub?.submitted_at);
   setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''} ${revealedHost ? 'is-revealed' : ''}" style="--n:${rows.length}">
@@ -1944,6 +1950,8 @@ function playerQuestion() {
   if (mySubmission) {
     /* Nach der Abgabe: nur die eigene Antwort, ohne «abgegeben» und ohne Punkte */
     const mine = answerOnly(mySubmission.answer_text);
+    /* Multiple Choice: Bis zum Aufdecken lässt sich die Wahl ändern (antippen) */
+    if (mc && mcChangeable()) return body + mcGrid(mc, { buttons: true, chosen: mcLetter(mine) });
     if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true });
     if (ct) return body + solution;
     body += tp ? tempoSubmittedHtml(mine, solShown) : `<div class="submitted"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div></div>`;
@@ -2101,6 +2109,7 @@ function bindPlayerBody() {
   }
   document.querySelectorAll('#playerBody [data-mc]').forEach(b => b.onclick = () => {
     const mc = parseMC(activeQuestion?.prompt); const o = mc?.options.find(x => x.letter === b.dataset.mc); if (!o) return;
+    if (mySubmission) { if (!b.classList.contains('is-chosen')) changeMcAnswer(b, `${o.letter}) ${o.text}`); return; }
     document.querySelectorAll('#playerBody [data-mc]').forEach(x => { x.disabled = true; x.classList.toggle('is-chosen', x === b); });
     submitCurrentAnswer(false, `${o.letter}) ${o.text}`);
   });
@@ -2149,7 +2158,8 @@ async function changeQuiz() {
   await refreshState();
 }
 async function chooseQuestion(id) {
-  const q = boardQuestions.find(x => x.id === id); if (!q || usedQuestionIds.has(id)) return; setMsg('hostError');
+  const q = boardQuestions.find(x => x.id === id); if (!q) return; setMsg('hostError');
+  if (usedQuestionIds.has(id) && !(await askConfirm('Diese Frage wurde schon gespielt. Nochmals öffnen? Die bisherigen Antworten werden gelöscht, vergebene Punkte bleiben.', { ok: 'Nochmals öffnen' }))) return;
   if (!hasContent(q)) { setMsg('hostError', 'Diese Frage ist noch leer. Ergänze sie im Editor.'); return; }
   if (q.question_type === 'team') { pendingTeamQuestion = id; openTeamPicker(); } else await startQuestion(id, null);
 }
@@ -2188,6 +2198,23 @@ async function advanceTempo() {
     playFx('start');
     if (roomState.question_paused && qType(q) !== 'buzzer') { await hostCall('host_toggle_pause'); await refreshState(); }
   } finally { tempoBusy = false; }
+}
+/* «Zurück zum Board» beendet die Frage. Sind noch Antworten unbewertet oder läuft die Zeit,
+   fragt MOQUIZ zuerst nach (Knopf und Taste B). */
+function ungradedCount(q = activeQuestion) {
+  if (!q || isChain(q) || !roomState) return 0;
+  const visible = answersVisible(q, remainingSeconds());
+  return visible ? rowsForQuestion(q).filter(({ team, sub }) => sub?.submitted_at && gradeOf(team.id, sub) === undefined).length : 0;
+}
+async function backToBoard() {
+  const q = activeQuestion; if (!q || !roomState?.active_question_id) return;
+  const open = ungradedCount(q), rem = remainingSeconds();
+  const running = !isChain(q) && rem != null && rem > 0 && !roomState.question_revealed && !roomState.question_paused && !introPending(q) && (qType(q) !== 'buzzer' || roomState.buzzer_winner_team_id);
+  if (open || running) {
+    const text = open ? `${plural(open, 'Antwort ist', 'Antworten sind')} noch nicht bewertet. Trotzdem zurück zum Board?` : 'Die Zeit läuft noch. Frage trotzdem beenden?';
+    if (!(await askConfirm(text, { ok: 'Zurück zum Board', cancel: open ? 'Weiter bewerten' : 'Weiterspielen' }))) return;
+  }
+  await finishQuestion();
 }
 async function finishQuestion() {
   const qid = roomState?.active_question_id;
@@ -2727,6 +2754,21 @@ async function submitCurrentAnswer(auto = false, text = null) {
   } finally { autoSubmitBusy = false; }
   await refreshState();
 }
+/* Multiple Choice ändern: nur solange nicht aufgedeckt, die Zeit läuft und noch nicht bewertet ist */
+function mcChangeable() {
+  const q = activeQuestion, rem = remainingSeconds();
+  return !!(q && mySubmission && parseMC(q.prompt) && !isFinalActive() && !roomState?.question_revealed && ui.solution?.qid !== q.id
+    && rem != null && rem > 0 && lastGrade?.rk !== activeRoundKey);
+}
+let mcChangeBusy = false;
+async function changeMcAnswer(btn, answer) {
+  if (mcChangeBusy) return; mcChangeBusy = true;
+  document.querySelectorAll('#playerBody [data-mc]').forEach(x => x.classList.toggle('is-chosen', x === btn));
+  try { await rpc('change_answer', teamArgs({ p_answer: answer })); vibrate(20); }
+  catch (e) { toast(errText(e)); }
+  finally { mcChangeBusy = false; }
+  await refreshState();
+}
 function setWager(amount) {
   if (!ui.final) return;
   const me = getTeam(current.teamId); const maxW = Math.max(0, me?.score || 0);
@@ -2775,7 +2817,35 @@ function fromStoredQuestion(q) {
   else if (q.image_url) base.format = 'image';
   return base;
 }
-function markDirty(v = true) { builderDirty = v; $('dirtyNote').classList.toggle('hidden', !v); }
+function markDirty(v = true) { builderDirty = v; $('dirtyNote').classList.toggle('hidden', !v); if (v) saveDraftSoon(); else dropDraft(); }
+function resetDirty() { builderDirty = false; $('dirtyNote').classList.add('hidden'); }
+/* Entwurf: Änderungen im Editor landen laufend im Browser, damit ein Absturz oder ein versehentliches
+   Schliessen nichts kostet. Neue, noch nicht hochgeladene Bild- und Audiodateien gehören nicht dazu. */
+const draftKey = () => `moquizDraft:${authUser?.id || 'gast'}:${builderState?.id || 'neu'}`;
+function saveDraftSoon() {
+  clearTimeout(saveDraftSoon.t);
+  saveDraftSoon.t = setTimeout(() => {
+    if (!builderState || !builderDirty) return;
+    try { localStorage.setItem(draftKey(), JSON.stringify({ t: Date.now(), state: builderState }, (k, v) => k.startsWith('_') ? undefined : v)); } catch { /* voll oder gesperrt */ }
+  }, 500);
+}
+function dropDraft(key = builderState ? draftKey() : null) { clearTimeout(saveDraftSoon.t); try { if (key) localStorage.removeItem(key); } catch { /* egal */ } }
+async function offerDraft() {
+  let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { /* egal */ }
+  if (!d?.state?.categories?.length || Date.now() - d.t > 14 * 864e5) return;
+  const when = new Date(d.t).toLocaleString('de-CH', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (await askConfirm(`Es gibt einen ungespeicherten Entwurf vom ${when}. Wiederherstellen?`, { ok: 'Wiederherstellen', cancel: 'Verwerfen' })) {
+    builderState = { ...d.state, id: builderState.id }; builderOpen = new Set(); builderCatOpen = new Set([0]);
+    openBuilderEditor(); markDirty(true);
+  } else dropDraft();
+}
+/* Meldung mit «Rückgängig» (z.B. nach dem Löschen einer Frage) */
+function undoToast(text, onUndo, ms = 6000) {
+  const el = $('toast'); el.innerHTML = `<span>${safe(text)}</span><button type="button" class="toast-undo">Rückgängig</button>`;
+  el.classList.remove('hidden'); clearTimeout(toast.t);
+  el.querySelector('button').onclick = () => { el.classList.add('hidden'); onUndo(); };
+  toast.t = setTimeout(() => el.classList.add('hidden'), ms);
+}
 window.addEventListener('beforeunload', e => { if (builderDirty && !$('builder').classList.contains('hidden')) { e.preventDefault(); e.returnValue = ''; } });
 function openBuilder(returnTo = current.mode === 'host' ? 'host' : 'home') {
   if (!requireAccount(() => openBuilder(returnTo))) return;
@@ -2796,14 +2866,14 @@ async function renderQuizLibrary() {
 }
 function startNewQuiz() {
   if (!requireAccount(startNewQuiz)) return;
-  builderState = { id: null, title: '', categories: templateBoard5x5() }; builderOpen = new Set(['0:0']); builderCatOpen = new Set([0]); openBuilderEditor(); markDirty(false);
+  builderState = { id: null, title: '', categories: templateBoard5x5() }; builderOpen = new Set(['0:0']); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); offerDraft();
 }
 async function editQuiz(id) {
   if (!requireAccount(() => editQuiz(id))) return;
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
     builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
-    builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); markDirty(false);
+    builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); offerDraft();
   } catch (e) { setMsg('libraryError', errText(e)); }
 }
 async function duplicateQuiz(id) {
@@ -3030,9 +3100,14 @@ async function removeCategory(ci) {
 }
 function addQuestion(ci) { const qs = builderState.categories[ci].questions; const last = qs.at(-1)?.points || 0; qs.push(newQuestion(last ? last + 100 : 100)); builderOpen.add(ci + ':' + (qs.length - 1)); markDirty(); renderCategoryEditors(); }
 function removeQuestion(ci, qi) {
-  builderState.categories[ci].questions.splice(qi, 1);
-  if (!builderState.categories[ci].questions.length) builderState.categories[ci].questions.push(newQuestion(100));
+  const cat = builderState.categories[ci], [removed] = cat.questions.splice(qi, 1), filler = !cat.questions.length;
+  if (filler) cat.questions.push(newQuestion(100));
   builderOpen = new Set(); markDirty(); renderCategoryEditors();
+  undoToast('Frage gelöscht', () => {
+    if (!builderState?.categories.includes(cat)) return;
+    if (filler) cat.questions.splice(0, 1);
+    cat.questions.splice(qi, 0, removed); builderOpen = new Set([ci + ':' + qi]); markDirty(); renderCategoryEditors();
+  });
 }
 function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
 
@@ -3169,68 +3244,82 @@ async function uploadPendingQuestionImages() {
   await Promise.all(jobs);
 }
 function cleanBoard() {
-  const errors = [];
+  const errors = [], at = [];
   const board = builderState.categories.map((c, ci) => ({
     title: c.title.trim(),
     questions: c.questions.map((q, qi) => {
       let prompt = q.prompt || '', correct = q.correct_answer || '';
       const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
-      if (q.format === 'image' && !(q.image_url || q._imageFile)) errors.push(where + ': Bitte ein Bild wählen.');
-      if (q.format === 'audio' && !(q.audio_url || q._audioFile)) errors.push(where + ': Bitte eine Audiodatei wählen.');
+      const fail = (msg, field = null) => { errors.push(where + ': ' + msg); at.push({ ci, qi, field }); };
+      if (q.format === 'image' && !(q.image_url || q._imageFile)) fail('Bitte ein Bild wählen.');
+      if (q.format === 'audio' && !(q.audio_url || q._audioFile)) fail('Bitte eine Audiodatei wählen.');
       if (q.format === 'tempo') {
         const bpm = parseNumber(correct);
-        if (!(q.audio_url || q._audioFile)) errors.push(where + ': Eine Tempofrage braucht eine Audiodatei.');
-        else if (!(bpm >= 20 && bpm <= 400)) errors.push(where + ': Das Tempo muss zwischen 20 und 400 BPM liegen.');
+        if (!(q.audio_url || q._audioFile)) fail('Eine Tempofrage braucht eine Audiodatei.');
+        else if (!(bpm >= 20 && bpm <= 400)) fail('Das Tempo muss zwischen 20 und 400 BPM liegen.', 'correct_answer');
         prompt = composeTempo(prompt.trim() || 'Tippt das Tempo nach!');
         correct = bpm ? (Math.round(bpm * 10) / 10) + ' BPM' : '';
       }
       if (q.format === 'color') {
-        if (!(q.image_url || q._imageFile)) errors.push(where + ': Eine Farbfrage braucht ein Bild.');
-        else if (!q.colorPick) errors.push(where + ': Tippe im Bild auf die Farbe, die erraten werden soll.');
-        else if (!isHexColor(correct)) errors.push(where + ': Die Lösung muss ein Farbcode wie #E30613 sein.');
+        if (!(q.image_url || q._imageFile)) fail('Eine Farbfrage braucht ein Bild.');
+        else if (!q.colorPick) fail('Tippe im Bild auf die Farbe, die erraten werden soll.');
+        else if (!isHexColor(correct)) fail('Die Lösung muss ein Farbcode wie #E30613 sein.');
         if (!prompt.trim()) prompt = 'Welche Farbe fehlt im Logo?';
         correct = correct.trim().toUpperCase();
       }
       if (q.format === 'list' || q.format === 'chain') {
-        if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
+        if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
         prompt = q.format === 'chain' ? composeChain(prompt) : composeList(prompt);
         if (q.listSource === 'custom') {
           const lines = listEntries(q.listText);
-          if (lines.length < 2) errors.push(where + ': Die eigene Liste braucht mindestens zwei Antworten.');
+          if (lines.length < 2) fail('Die eigene Liste braucht mindestens zwei Antworten.', 'listText');
           correct = lines.join('\n');
-          if (correct.length > 20000) errors.push(where + ': Die Liste ist zu lang (höchstens 20 000 Zeichen).');
+          if (correct.length > 20000) fail('Die Liste ist zu lang (höchstens 20 000 Zeichen).', 'listText');
         } else correct = '@ortschaften-ch';
       }
       if (q.format === 'estimate') {
-        if (!isNumericSolution(correct)) errors.push(where + ': Die Lösung einer Schätzfrage muss eine Zahl sein.');
-        if (!prompt.trim()) errors.push(where + ': Bitte die Frage eingeben.');
+        if (!isNumericSolution(correct)) fail('Die Lösung einer Schätzfrage muss eine Zahl sein.', 'correct_answer');
+        if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
         prompt = composeEstimate(prompt, q.unit); correct = correct.trim();
       }
       if (q.format === 'mc') {
         const filled = q.options.map((o, oi) => ({ o: o.trim(), oi })).filter(x => x.o);
-        if (filled.length < 2) errors.push(where + ': Multiple Choice braucht mindestens zwei Optionen.');
+        if (filled.length < 2) fail('Multiple Choice braucht mindestens zwei Optionen.');
         const ci2 = filled.findIndex(x => MC_LETTERS[x.oi] === q.correctLetter);
-        if (filled.length >= 2 && ci2 < 0) errors.push(where + ': Die als richtig markierte Option ist leer.');
+        if (filled.length >= 2 && ci2 < 0) fail('Die als richtig markierte Option ist leer.');
         if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
       }
       return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.format === 'chain' ? 'all' : c.question_type || 'all', duration_seconds: 45 };
     }),
   }));
-  return { board, errors };
+  return { board, errors, at };
+}
+/* Fehler im Editor: Frage aufklappen, hinscrollen, Feld markieren und die Meldung direkt dort zeigen */
+function showBuilderError(msg, at) {
+  setMsg('builderError', msg);
+  if (!at) return;
+  builderCatOpen.add(at.ci); builderOpen.add(at.ci + ':' + at.qi); renderCategoryEditors();
+  const el = document.querySelector(`.question-editor[data-open="${at.ci}:${at.qi}"]`); if (!el) return;
+  el.classList.add('has-error');
+  el.querySelector('.question-editor-body')?.insertAdjacentHTML('afterbegin', `<p class="q-error" role="alert">${safe(msg.replace(/^Kategorie \d+, Frage \d+: /, ''))}</p>`);
+  el.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  const f = at.field && el.querySelector(`[data-q="${at.ci}:${at.qi}:${at.field}"]`);
+  if (f) { f.classList.add('is-invalid'); f.setAttribute('aria-invalid', 'true'); f.focus({ preventScroll: true }); }
 }
 async function saveQuiz() {
   if (!requireAccount(saveQuiz)) return;
   builderState.title = $('quizTitle').value.trim(); setMsg('builderError');
   if (!builderState.title) { setMsg('builderError', 'Bitte einen Titel eingeben.'); $('quizTitle').focus(); return; }
   if (builderState.categories.some(c => !c.title.trim())) { setMsg('builderError', 'Bitte jeder Kategorie einen Namen geben.'); return; }
-  const { errors } = cleanBoard(); if (errors.length) { setMsg('builderError', errors[0]); return; }
+  const { errors, at } = cleanBoard(); if (errors.length) { showBuilderError(errors[0], at[0]); return; }
   $('saveQuiz').disabled = $('saveQuizBottom').disabled = true;
+  const draftBefore = draftKey();
   try {
     if (!builderState.id) { const data = await rpc('create_quiz_set', { p_title: builderState.title }); builderState.id = data[0].quiz_set_id; }
     await uploadPendingQuestionImages();
     const { board } = cleanBoard();
     await rpc('save_quiz_set', { p_quiz_set_id: builderState.id, p_owner_secret: '', p_title: builderState.title, p_board: board });
-    boardQuizId = null; markDirty(false); toast('Quiz gespeichert');
+    boardQuizId = null; markDirty(false); dropDraft(draftBefore); toast('Quiz gespeichert');
     await renderQuizLibrary(); $('builderEditor').classList.add('hidden'); $('builderLibrary').classList.remove('hidden');
   } catch (e) { setMsg('builderError', errText(e)); }
   finally { $('saveQuiz').disabled = $('saveQuizBottom').disabled = false; }
@@ -3366,7 +3455,7 @@ function onHostKey(e) {
   if (k === ' ' && q && introPending(q) && tag !== 'BUTTON') act = startIntro;
   else if (k === '+' && q && rem != null) act = () => addTime(10);
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
-  else if (k === 'b' && q) act = finishQuestion;
+  else if (k === 'b' && q) act = backToBoard;
   else if (k === 'r' && !q && !ui.podium && roomState.quiz_set_id) act = toggleRanking;
   else if (k === '?') act = openKeys;
   if (act) { e.preventDefault(); act(); }
@@ -3408,7 +3497,10 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   /* Beamer-Ansicht */
   if (wantsScreen) {
     const saved = readSavedSession();
-    const src = token?.r ? { roomId: token.r, code: token.c, hostSecret: token.s } : saved?.mode === 'host' ? saved : null;
+    let stored = null; try { stored = JSON.parse(sessionStorage.getItem('moquizBeamer') || 'null'); } catch { /* egal */ }
+    const src = token?.r ? { roomId: token.r, code: token.c, hostSecret: token.s } : stored?.roomId ? stored : saved?.mode === 'host' ? saved : null;
+    /* Der Schlüssel verschwindet aus der Adresszeile, damit er nicht auf der Leinwand steht; ein Neuladen findet ihn im Fenster wieder */
+    if (src && token?.r) { try { sessionStorage.setItem('moquizBeamer', JSON.stringify(src)); } catch { /* egal */ } history.replaceState(null, '', '/?beamer'); }
     if (!src) { setHtml('screenBody', screenMessage('Öffne die Beamer-Ansicht über die Host-Steuerung («Beamer-Ansicht öffnen»).')); return; }
     current = { mode: 'screen', roomId: src.roomId, code: src.code, hostSecret: src.hostSecret, teamId: null, teamToken: null };
     document.title = 'MOQUIZ Beamer · ' + src.code;

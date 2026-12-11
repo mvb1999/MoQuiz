@@ -15,6 +15,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
       await p.click('#accountButton'); await p.fill('#authUsername', 'Neuer User'); await p.fill('#authPassword', 'geheim123');
       await p.click('#authSignup');
       await p.waitForFunction(() => (window.__authCalls || []).length > 0, null, { timeout: 8000 }).catch(() => {}); await sleep(300);
+      for (let i = 0; i < 50 && !calls.length; i++) await sleep(100);   // langsame Rechner: Aufruf der Edge Function abwarten
       const ac = await p.evaluate(() => window.__authCalls || []);
       expect(calls.length === 1 && calls[0].username === 'Neuer User', 'Edge Function nicht aufgerufen');
       expect(ac.some(c => c[0] === (status === 200 ? 'signIn' : 'signUp')), 'falscher Anmeldeweg: ' + JSON.stringify(ac));

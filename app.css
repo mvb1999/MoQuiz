@@ -1291,3 +1291,23 @@ body[data-mode=host] .toast{top:16px;bottom:auto}
 #playerTeam{flex:1 1 auto;min-width:0;overflow:hidden}
 .player-head .tb{display:flex;max-width:100%}
 .player-head .ph-right{flex:none}
+
+/* =====================================================================
+   Schutz vor Fehlklicks
+   ===================================================================== */
+/* Gefährliche Aktion in Bestätigungsfenstern: klar rot, Fokus liegt auf «Abbrechen» */
+.btn.danger,.btn.danger:hover:not(:disabled){background:#c42b1c;color:#fff}
+.btn.danger:hover:not(:disabled){background:#a82417}
+/* Gespielte Felder lassen sich nach Rückfrage nochmals öffnen */
+button.qcell.used{cursor:pointer}
+button.qcell.used:hover:not(:disabled){background:transparent;transform:none;box-shadow:none;border-color:rgba(17,17,17,.45)}
+/* Meldung mit «Rückgängig» */
+.toast{display:flex;align-items:center;gap:14px}
+.toast.hidden{display:none}
+.toast-undo{appearance:none;border:0;background:transparent;color:var(--yellow);font:inherit;font-weight:700;padding:6px 4px;margin:-6px -4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+/* Editor: Fehler direkt bei der Frage */
+.question-editor.has-error>summary{color:#b3261e}
+.q-error{margin:0 0 10px;padding:8px 12px;border-radius:12px;background:#fde7e4;color:#8c1d13;font-weight:700;font-size:14px}
+.is-invalid{box-shadow:0 0 0 2px #c42b1c!important}
+/* Farbfrage: Abstand zwischen Reglern und «Farbe abgeben», damit ein Fehlgriff nichts abschickt */
+#colorSubmit{margin-top:clamp(16px,3vh,24px)}

@@ -464,4 +464,21 @@ call('anon', "select public.host_select_quiz(%s, %s, null)", (code9, sec9))
 call('anon', "select public.host_set_drawn_teams(%s, %s, '[]'::jsonb)", (code9, sec9))
 check(call('anon', "select count(*) from public.teams where room_id = %s and members is not null", (rid9,))[0][0] == 0, 'leere Auslosung hebt sie auf')
 
+# ---------- Version 10: Antwort ändern ----------
+room10 = call('authenticated', "select * from public.create_room()", uid=U1)[0]; rid10, code10, sec10 = room10
+a10 = call('anon', "select * from public.join_room(%s, 'Alpha')", (code10,))[0]; b10 = call('anon', "select * from public.join_room(%s, 'Beta')", (code10,))[0]
+call('anon', "select public.host_select_quiz(%s, %s, %s)", (code10, sec10, qidR))
+q10 = call('anon', "select public.host_get_board(%s, %s)", (code10, sec10))[0][0]['categories'][0]['questions'][0]['id']
+call('anon', "select public.host_start_question(%s, %s, %s, null)", (code10, sec10, q10))
+call('anon', "select public.change_answer(%s, %s, 'B) Zwei')", (code10, a10[2]), expect_error='nicht mehr ändern')
+call('anon', "select public.submit_answer(%s, %s, 'A) Eins')", (code10, a10[2]))
+call('anon', "select public.change_answer(%s, %s, 'B) Zwei')", (code10, a10[2]))
+s10 = call('anon', "select answer_text from public.get_my_submission(%s, %s)", (code10, a10[2]))[0][0]
+check(s10 == 'B) Zwei', f'Antwort geändert ({s10})')
+call('anon', "select public.change_answer(%s, 'falsch', 'C) Drei')", (code10,), expect_error='nicht mehr in diesem Raum')
+call('anon', "select public.host_grade_submission(%s, %s, %s, 100)", (code10, sec10, str(a10[1])))
+call('anon', "select public.change_answer(%s, %s, 'C) Drei')", (code10, a10[2]), expect_error='nicht mehr ändern')
+call('anon', "select public.submit_answer(%s, %s, 'A) Eins')", (code10, b10[2]))
+call('anon', "select public.change_answer(%s, %s, 'B) Zwei')", (code10, b10[2]), expect_error='aufgedeckt')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

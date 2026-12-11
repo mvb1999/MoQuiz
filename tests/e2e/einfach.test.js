@@ -8,6 +8,8 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   const W = createWorld();
   const browser = await chromium.launch();
   const { step, shot, done } = runner('Schlichte Oberfläche');
+  /* «Zurück zum Board» fragt nach, solange Zeit läuft oder Antworten offen sind */
+  const back = async () => { await host.click('text=Zurück zum Board'); await sleep(250); if (await host.isVisible('#dlgOk')) await host.click('#dlgOk'); await sleep(400); };
   const phone = devices['iPhone 13'];
   let nativeDialogs = 0;
 
@@ -63,11 +65,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(!(await p.isVisible('#playerBody .player-badges')), 'Kategorie und Punkte auf dem Handy');
     expect(await p.isVisible('#playerAnswer') && (await p.textContent('.player-prompt')).includes('Bielersee'), 'Frage oder Eingabefeld fehlt');
     await shot(p, 'e05-handy-frage', true);
-    await host.click('text=Zurück zum Board'); await sleep(500);
+    await back();
     await host.click('button.qcell[aria-label="Geografie 200 Punkte"]'); await sleep(1000);
     expect(!(await p.isVisible('text=Tippe auf eure Antwort')), 'MC-Hinweis noch da');
     await shot(p, 'e06-handy-mc', true);
-    await host.click('text=Zurück zum Board'); await sleep(500);
+    await back();
   });
   await step('Zeit endet sofort, sobald alle geantwortet haben', async () => {
     const p = W.pages.find(x => x.url().includes('localhost') && x !== host && !x.isClosed() && x.viewportSize()?.width < 500);
@@ -76,12 +78,12 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p.fill('#playerAnswer', '4500'); await p.click('#submitAnswer'); await sleep(900);
     expect((await host.textContent('#hostQuestion [data-timer]')).trim() === '00:00', 'Timer läuft weiter: ' + await host.textContent('#hostQuestion [data-timer]'));
     expect(await host.isVisible('#hostQuestion .submission-answer'), 'Antworten nicht aufgedeckt');
-    await host.click('text=Zurück zum Board'); await sleep(500);
+    await back();
     await host.click('button.qcell[aria-label="Film & Serien 100 Punkte"]'); await sleep(300);
     await host.click('#teamPicker button:first-child'); await sleep(900);
     await p.fill('#playerAnswer', 'Albuquerque'); await p.click('#submitAnswer'); await sleep(900);
     expect((await host.textContent('#hostQuestion [data-timer]')).trim() === '00:00', 'Ein-Team-Frage: Timer läuft weiter');
-    await host.click('text=Zurück zum Board'); await sleep(500);
+    await back();
   });
   await step('Editor: Kategorien zum Ausklappen, Formate, Papierkorb', async () => {
     await host.click('#openBuilder'); await sleep(500);

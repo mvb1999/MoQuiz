@@ -108,6 +108,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(!(await screen.isVisible('.scr-solution')) && !(await host.evaluate(() => ui.solution)), 'leere Lösung landet auf dem Beamer');
     await host.click('text=Zurück zum Board'); await sleep(600);
   });
-  await done();
+  const failed = done();
   await browser.close(); server.close();
+  process.exit(failed ? 1 : 0);
 })();

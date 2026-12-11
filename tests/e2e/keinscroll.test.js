@@ -115,7 +115,8 @@ const AUDIT = !!process.env.MOQUIZ_AUDIT;
     await host.click('text=Rückblick zeigen'); await sleep(900);
     await check('Rückblick', [[host, 'laptop', 'Host'], [screen, 'beamer', 'Beamer'], [p1, 'phone', 'Handy']]);
   });
-  await done();
+  const failed = done();
   await browser.close(); server.close();
   if (AUDIT) { console.log('\n' + problems.length + ' Stellen zu gross'); }
+  process.exit(failed ? 1 : 0);
 })();

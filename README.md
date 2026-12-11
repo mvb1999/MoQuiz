@@ -69,7 +69,11 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 - Auf dem Board ist der Quizname der grösste Text (Host und Beamer). Der Raum erscheint nur noch als Link «Mitspielen auf moquiz.ch/CODE», ohne den Code zusätzlich einzeln.
 - Die Startseite ist zentriert: Logo, Überschrift «Mitspielen», eine kompakte Karte und darunter der gelbe Knopf «Quiz hosten» (erstellt den Raum). Quizze erstellt man über «Meine Quizzes».
 - Auf dem Handy sehen die Teams nur die Frage und das Eingabefeld, ohne Rahmen um den Bildschirm. Multiple-Choice-Optionen sind weiss, die gewählte Option färbt sich ein. Timer, Kategorie und Punkte erscheinen nur auf dem Beamer, Besonderes (Finalrunde, Nachbuzzern) bleibt als Hinweis sichtbar.
-- Die Host-Steuerung kommt ohne Scrollen aus: Antworten erscheinen als kompakte Kacheln, die Teamliste zeigt eine Zeile pro Team (±100 beim Darüberfahren).
+- Die Host-Steuerung kommt ohne Scrollen aus: Auf dem Laptop ist der Host-Bildschirm eine feste Fläche mit den Aktionsknöpfen immer unten in der Fragekarte. Antworten erscheinen als kompakte Kacheln (Team oben, darunter Antwort und Wertung «+100», «0», «−100»); werden es zu viele, scrollt nur das Antwortfeld. Die Teamliste zeigt eine Zeile pro Team, ab 9 Teams dichter; ±100 legt sich beim Darüberfahren über den Namen, statt ihn abzuschneiden.
+- Viele Teams: Mit 12 Teams und langen Fragen passen Lobby, Board, Frage, Lösung, Rangliste, Siegerehrung und Rückblick ins Bild (geprüft von `viele.test.js`). Auf dem Beamer wird die Frage nach dem Aufdecken kleiner, die Lösung steht als gelbes Feld direkt darunter, und das Antwortraster richtet Spalten und Schrift nach der Anzahl. Die Rangliste wird ab 9 Teams zweispaltig, die Siegerehrung zeigt die Plätze ab 4 in einem Raster, und das Podest schrumpft mit. In der Beamer-Lobby macht der QR-Code Platz, wenn viele Teams da sind.
+- Beamer als Bühne: Das Board hat dieselben 3D-Felder wie beim Host, die Frage trägt die Kategorie als Farbetikett in der Board-Farbe, der Status («Wer buzzert zuerst?», «6 / 12 Antworten») steht in Schwarz, und bei Buzzerfragen erscheint die orange Buzzer-Scheibe des Handys (pulsiert, solange der Buzzer offen ist). Ton und Vollbild erscheinen nur, wenn jemand die Maus bewegt.
+- Gleichstände: Podest und Rangliste zeigen geteilte Plätze. Auf dem Handy erscheint «Platz 2 von 12» erst, wenn es Punkte gibt, und die Siegerehrung lobt nur Teams mit Punkten («Geteilter Sieg!», «Unentschieden»).
+- Konfetti fliegt hinter Text und Karten, damit Namen lesbar bleiben. Meldungen (Toasts) erscheinen beim Host oben statt über den Aktionsknöpfen.
 - Kopfzeile: abgemeldet nur «Anmelden», angemeldet «Meine Quizzes» und «Abmelden».
 - Rückfragen (z.B. «Spiel beenden?») erscheinen in einem eigenen Fenster im MOQUIZ-Stil statt im Browser-Pop-up.
 
@@ -117,6 +121,7 @@ Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein
   cd tests && npm ci && npx playwright install chromium && npm test
   ```
   Mit `MOQUIZ_SHOTS=ordner npm test` werden zusätzlich Screenshots gespeichert.
+  `viele.test.js` spielt mit 12 Teams, langen Teamnamen und einer langen Frage und prüft, dass Lösung, jedes Team und die Aktionsknöpfe im Bild bleiben.
   `keinscroll.test.js` prüft jede Spielsituation auf kleinen Handys (Safari mit Leisten), Laptops und Beamern: Keine Seite darf höher oder breiter als der Bildschirm sein. Mit `MOQUIZ_AUDIT=1` gibt der Test jede Messung aus.
 - **Datenbank** (`tests/sql/`): Spielt alle Migrationen in eine leere PostgreSQL-Datenbank ein und prüft Rechte und Funktionen mit den Rollen `anon` und `authenticated`.
   ```

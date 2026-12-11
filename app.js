@@ -1403,6 +1403,9 @@ function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimO
     return buttons ? `<button type="button" class="${cls}" data-mc="${o.letter}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   }).join('')}</div>`;
 }
+/* Kategoriefarbe wie im Board (Spalte 1 pink, 2 gelb, 3 grün, 4 blau, dann von vorne) */
+const CAT_COLORS = ['var(--pink)', 'var(--yellow)', 'var(--green)', 'var(--blue)'];
+function catColor(catId) { const i = boardCategories.findIndex(c => c.id === catId); return CAT_COLORS[Math.max(0, i) % CAT_COLORS.length]; }
 function questionBadges(q, { forHost = false } = {}) {
   const chips = [];
   const me = current.mode === 'player' ? getTeam(current.teamId) : null;
@@ -1411,7 +1414,7 @@ function questionBadges(q, { forHost = false } = {}) {
     if (isRebound()) return me.id === roomState.active_team_id ? '' : `<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`;
     return '';
   }
-  if (activeCategory?.title) chips.push(`<span class="chip">${safe(activeCategory.title)}</span>`);
+  if (activeCategory?.title) chips.push(`<span class="chip catchip" style="--cat:${catColor(activeCategory.id)}">${safe(activeCategory.title)}</span>`);
   if (isFinalActive()) chips.push(`<span class="chip ink">Finalrunde</span>`);
   else chips.push(`<span class="chip yellow">${q.points} Punkte</span>`);
   if (q.audio_url || q.has_audio) chips.push(`<span class="chip">🎵 Hörfrage</span>`);
@@ -1421,10 +1424,12 @@ function questionBadges(q, { forHost = false } = {}) {
   return chips.join(' ');
 }
 function podiumHtml() {
-  const teams = sortedTeams(); const top = teams.slice(0, 3);
-  const col = (t, place) => t ? `<div class="podium-col p${place}">${teamBadge(t)}<div class="podium-score">${t.score} Punkte</div><div class="podium-block">${place}</div></div>` : `<div class="podium-col p${place}"></div>`;
-  const rest = teams.slice(3).map(t => `<div class="wager-row"><span><b>${rankOf(t.id)}.</b> ${teamBadge(t)}</span><span class="score">${t.score}</span></div>`).join('');
-  return `<div class="podium">${col(top[1], 2)}${col(top[0], 1)}${col(top[2], 3)}</div>${rest ? `<div class="podium-rest">${rest}</div>` : ''}`;
+  const teams = sortedTeams(); const top = teams.slice(0, 3), restN = Math.max(0, teams.length - 3);
+  /* Bei Gleichstand zeigt der Block den geteilten Platz (z. B. zweimal 2) */
+  const col = (t, place) => t ? `<div class="podium-col p${place}">${teamBadge(t)}<div class="podium-score">${t.score} Punkte</div><div class="podium-block">${rankOf(t.id)}</div></div>` : `<div class="podium-col p${place}"></div>`;
+  const rest = teams.slice(3).map(t => `<div class="pr-row"><b class="pr-rank">${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('');
+  const k = restN <= 0 ? 1 : restN <= 3 ? .85 : restN <= 8 ? .7 : .58;
+  return `<div class="podium" style="--k:${k}">${col(top[1], 2)}${col(top[0], 1)}${col(top[2], 3)}</div>${rest ? `<div class="podium-rest" style="--n:${restN}">${rest}</div>` : ''}`;
 }
 function rowsForQuestion(q) {
   if (isRebound()) {   /* ausgewähltes Team zuerst, dann alle, die nachgebuzzert haben */
@@ -1468,6 +1473,7 @@ function renderTeamList() {
   const teams = sortedTeams();
   $('teamCount').textContent = plural(teams.length, 'Team', 'Teams');
   const q = activeQuestion, turnId = q && roomState?.active_question_id === q.id && qType(q) === 'team' ? roomState.active_team_id : null;
+  $('hostTeams').classList.toggle('is-dense', teams.length > 8);
   setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
 function joinPanelHtml() {
@@ -1541,13 +1547,14 @@ function renderHostQuestion() {
     const shown = submitted && visible;
     const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
     const ans = shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
-      <div class="grade">
-        <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig ${signed(pts)}">Richtig ${signed(pts)}</button>
-        <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="0 Punkte">0</button>
-        <button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch ${signed(-pts)}">Falsch ${signed(-pts)}</button>
+` : '';
+    const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
+        <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
+        <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="Keine Punkte" title="Keine Punkte">0</button>
+        <button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>
       </div>` : '';
     const state = shown ? '' : `<span class="sub-state ${submitted ? 'ok' : ''}">${submitted ? '✓' : '…'}</span>`;
-    return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}</div>`;
+    return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}${grade}</div>`;
   }).join('');
 
   const tools = [];
@@ -1571,7 +1578,8 @@ function renderHostQuestion() {
   if (hasSolution(q, correct)) tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="finishQuestion()">Zurück zum Board</button>` : `<button class="btn primary" onclick="finishQuestion()">Zurück zum Board</button>`);
 
-  setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''}">
+  const revealedHost = visible && rows.some(r => r.sub?.submitted_at);
+  setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''} ${revealedHost ? 'is-revealed' : ''}" style="--n:${rows.length}">
     <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div>${timerBlock('inline')}</div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
@@ -1692,8 +1700,9 @@ function renderScreen() {
 function screenLobby() {
   const teams = teamsState;
   if (drawnState.length) return screenDrawLobby();
+  const size = teams.length > 14 ? 'is-lots' : teams.length > 6 ? 'is-many' : '';
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
-  <div class="scr-lobby">
+  <div class="scr-lobby ${size}">
     <div>
       <h1>Mitspielen!</h1>
       <div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div>
@@ -1709,7 +1718,8 @@ function screenBoard() {
 }
 function screenRanking() {
   const teams = sortedTeams(); const max = Math.max(1, ...teams.map(t => t.score));
-  return `<div class="scr-rank"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
+  const two = teams.length > 8, rows = two ? Math.ceil(teams.length / 2) : Math.max(1, teams.length);
+  return `<div class="scr-rank ${two ? 'is-two' : ''}" style="--rows:${rows}"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
 function screenQuestion() {
   const q = activeQuestion, mc = parseMC(q.prompt), lq = parseList(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
@@ -1742,7 +1752,16 @@ function screenQuestion() {
     const w = isFinalActive() ? parseWager(sub.answer_text).wager : null;
     return `<div class="scr-ans ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</div>${target != null && Number.isFinite(dist({ sub })) ? `<div class="d">${dist({ sub }) === 0 ? 'exakt' : fmtNum(dist({ sub })) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
   }).join('') : '';
-  return `<div class="scr-q ${isFinalActive() ? 'is-final' : ''}">
+  /* Nach dem Aufdecken rückt die Lösung direkt unter die Frage, die Frage wird kleiner und
+     das Antwortraster richtet Spalten und Schrift nach der Anzahl, damit alles ins Bild passt. */
+  const n = showAnswers ? shown.length : 0, revealed = n > 0 || solShown;
+  const cols = n <= 4 ? Math.max(1, n) : n <= 8 ? 4 : n <= 15 ? 5 : 6, rowsN = Math.max(1, Math.ceil(n / cols));
+  const timerDone = q.question_type === 'all' && visible;
+  const buzzWait = qType(q) === 'buzzer' && !winner;
+  const solution = solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : '';
+  const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}" aria-hidden="true"><span>Buzz</span></div>`
+    : timerDone ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
+  return `<div class="scr-q ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
@@ -1751,11 +1770,11 @@ function screenQuestion() {
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
-    <div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>
+    ${solution}
+    ${clock}
     ${winner ? `<div class="scr-winner">${teamBadge(winner)} war zuerst!</div>` : ''}
     ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
     ${answers ? `<div class="scr-answers">${answers}</div>` : ''}
-    ${solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : ''}
     </div>
   </div>`;
 }
@@ -1836,7 +1855,7 @@ function renderPlayer() {
   if (me) {
     setHtml('playerTeam', teamBadge(me));
     $('playerScore').textContent = me.score + ' Punkte';
-    const r = rankOf(me.id); $('playerRank').textContent = teamsState.length > 1 ? `Platz ${r} von ${teamsState.length}` : '';
+    const r = rankOf(me.id); $('playerRank').textContent = teamsState.length > 1 && teamsState.some(t => t.score !== 0) ? `Platz ${r} von ${teamsState.length}` : '';
   }
   let html, cls = '';
   if (!roomState) html = `<div class="waiting">Verbinde …</div>`;
@@ -1866,11 +1885,13 @@ function playerBoardWait() {
   return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${ui.ranking ? miniBoard() : ''}`;
 }
 function playerPodium() {
-  const r = rankOf(current.teamId);
-  const title = r === 1 ? 'Ihr habt gewonnen!' : r <= 3 ? `Platz ${r}! Stark!` : `Platz ${r}`;
+  const r = rankOf(current.teamId), me = getTeam(current.teamId);
+  const anyPoints = teamsState.some(t => t.score !== 0), shared = teamsState.filter(t => t.score === me?.score).length > 1;
+  /* Ohne Punkte gibt es kein Lob; bei Gleichstand steht der geteilte Platz */
+  const title = !anyPoints ? 'Unentschieden' : r === 1 ? (shared ? 'Geteilter Sieg!' : 'Ihr habt gewonnen!') : r <= 3 && me?.score > 0 ? `${shared ? 'Geteilter ' : ''}Platz ${r}! Stark!` : `Platz ${r}`;
   const rc = ui.recap, mine = rc ? rc.awards.filter(a => a.teams.includes(current.teamId)) : [];
   const recap = rc ? `<div class="player-recap"><div><b>${plural(rc.correct?.[current.teamId] || 0, 'richtige Antwort', 'richtige Antworten')}</b> bei ${plural(rc.n, 'Frage', 'Fragen')}</div>${mine.length ? `<div class="chips" style="justify-content:center">${mine.map(a => `<span class="chip ink">${a.icon} ${safe(a.title)}</span>`).join('')}</div>` : ''}</div>` : '';
-  return `<div class="waiting"><div class="big-emoji">${r === 1 ? '🏆' : r === 2 ? '🥈' : r === 3 ? '🥉' : '👏'}</div><div class="status-big">${title}</div><div>Danke fürs Mitspielen.</div>${recap}${miniBoard()}</div>`;
+  return `<div class="waiting"><div class="big-emoji">${!anyPoints ? '👏' : r === 1 ? '🏆' : r === 2 ? '🥈' : r === 3 ? '🥉' : '👏'}</div><div class="status-big">${title}</div><div>Danke fürs Mitspielen.</div>${recap}${miniBoard()}</div>`;
 }
 function playerWager() {
   const me = getTeam(current.teamId), maxW = Math.max(0, me?.score || 0);
@@ -3307,6 +3328,9 @@ function bindStatic() {
   $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) { Sfx.unlock(); setTimeout(render, 80); } else setSound(!Sfx.enabled); };
   window.addEventListener('storage', e => { if (e.key === 'moquizSound' && e.newValue) { Sfx.sync(e.newValue !== 'off'); render(); } });
   $('scrFull').onclick = toggleFullscreen;
+  /* Beamer-Werkzeuge (Ton, Vollbild) nur zeigen, solange jemand die Maus bewegt */
+  const wake = () => { if (current.mode !== 'screen') return; $('scrTools').classList.add('is-awake'); clearTimeout(wake.t); wake.t = setTimeout(() => $('scrTools').classList.remove('is-awake'), 2500); };
+  ['mousemove', 'pointerdown', 'focusin'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
   document.addEventListener('keydown', e => {
     if (current.mode === 'screen' && (e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) toggleFullscreen();
     if (e.key === 'Escape') {

@@ -1174,3 +1174,120 @@ body[data-mode=host] .topbar,body[data-mode=builder] .topbar{margin-bottom:clamp
 /* Teamnamen: genug Zeilenhöhe, damit g, p, y nicht unten abgeschnitten werden */
 .tb-name{padding-bottom:.14em;margin-bottom:-.14em}
 .label-opt{font-weight:500;color:var(--muted);margin-left:4px}
+
+/* =====================================================================
+   Viele Teams: Host und Beamer passen auch mit 12 Teams und langen Fragen
+   ins Bild. Der Host-Bildschirm ist eine feste Fläche: Kopf oben, Aktionen
+   unten, dazwischen schrumpfen Antwortkacheln und Teamliste.
+   ===================================================================== */
+@media (min-width:951px){
+  body[data-mode=host] .wrap{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:12px}
+  body[data-mode=host] #host:not(.hidden){flex:1;min-height:0;display:flex;flex-direction:column}
+  #host .host-layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
+  #host .host-main{min-height:0;display:flex;flex-direction:column}
+  #hostQuestion:not(.hidden),#hostPodium:not(.hidden){flex:1;min-height:0;display:flex;flex-direction:column}
+  #hostQuestion>.question-stage{flex:1;min-height:0}
+  #hostQuestion .submission-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;align-content:start}
+  #hostQuestion .question-controls{flex:none;margin-top:auto}
+  #host .sticky-side{position:static;min-height:0;display:flex;flex-direction:column}
+  #host .side-teams{flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+  #host .side-tools,#host .leave-room{flex:none}
+  #hostTeams{flex:1 1 auto;min-height:0;max-height:none}
+  #hostPodium>.card{flex:1;min-height:0;display:flex;flex-direction:column;padding:clamp(14px,2.4vh,28px)}
+  #hostPodium>.card>h2{margin:0}
+  #hostPodium .toolbar{margin-top:auto!important;padding-top:clamp(8px,1.6vh,18px)}
+  #hostPodium .recap{flex:1;min-height:0}
+  #hostPodium .recap-chart{max-height:calc(100dvh - 380px)}
+}
+/* Teamliste: dichter ab 9 Teams; ±100 legt sich beim Darüberfahren über den Namen statt ihn abzuschneiden */
+#hostTeams.is-dense .teamrow{padding:3px 0}
+#hostTeams.is-dense .tr-name .tb,#hostTeams.is-dense .teamrow .score{font-size:14px}
+.tr-name .tb{display:flex;max-width:100%}
+.teamrow{position:relative;--row-bg:var(--bg)}
+.teamrow.is-turn{--row-bg:var(--yellow)}
+@media (hover:hover){
+  .teamrow .score-actions{position:absolute;right:calc(3ch + 12px);top:50%;transform:translateY(-50%);padding-left:24px;background:linear-gradient(90deg,transparent,var(--row-bg) 20px)}
+}
+/* Antwortkacheln beim Host: Team und Wertung in einer Zeile, darunter die Antwort */
+#hostQuestion .submission-head{flex-wrap:nowrap}
+#hostQuestion .submission-head>.tb{flex:1 1 auto;display:flex}
+#hostQuestion .submission .grade{flex:none;margin:0 0 0 auto;flex-wrap:nowrap;gap:4px}
+#hostQuestion .grade .btn{min-width:44px;padding:5px 10px;font-size:13px;justify-content:center;font-variant-numeric:tabular-nums}
+#hostQuestion .submission-answer{margin-top:2px}
+.question-stage.is-revealed .question-prompt{font-size:clamp(18px,min(2vw,3.6vh),30px)}
+body[data-mode=host] .toast{top:16px;bottom:auto}
+
+/* Kategorie als Farbetikett wie im Board */
+.question-stage .chip.catchip,.scr-q .chip.catchip{background:var(--cat);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:.16em .7em}
+
+/* Beamer: Board mit 3D-Feldern wie beim Host */
+.screen .qcell{box-shadow:clamp(3px,.3vw,6px) clamp(3px,.3vw,6px) 0 var(--ink)}
+.screen .qcell.used{box-shadow:none}
+
+/* Beamer-Frage: Status in Tinte, Lösung als Höhepunkt direkt unter der Frage */
+.scr-status{color:var(--ink)}
+.scr-q.is-revealed .scr-q-main{justify-content:flex-start}
+.scr-q.is-revealed .scr-prompt{font-size:clamp(24px,min(2.9vw,5.2vh),62px);margin:clamp(6px,1.6vh,20px) auto clamp(8px,1.6vh,20px)}
+.scr-solution{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:0 .45em;width:fit-content;max-width:100%;margin:0 auto clamp(10px,2vh,24px);background:var(--yellow);border:0;border-radius:clamp(14px,1.4vw,24px);padding:.2em .8em;font-size:clamp(26px,min(3.4vw,6.4vh),72px);line-height:1.1;text-align:center}
+.scr-solution small{display:inline;font-size:.45em;margin:0;color:#5c5340}
+.scr-answers{display:grid;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));gap:clamp(4px,.9vh,12px) clamp(12px,1.4vw,28px);max-width:min(1700px,calc(var(--cols,4) * 420px))}
+.scr-answers .scr-ans{flex:none;min-width:0;padding:clamp(5px,.9vh,14px) 2px}
+.scr-answers .scr-ans .tb{font-size:clamp(13px,min(1.2vw,calc(8vh / var(--rows,1))),22px);max-width:100%;display:flex}
+.scr-answers .scr-ans .a{font-size:clamp(16px,min(2vw,calc(14vh / var(--rows,1))),38px)}
+.scr-q.is-revealed .scr-status{margin:0 0 clamp(4px,1vh,12px);font-size:clamp(16px,min(1.6vw,3vh),32px)}
+/* Buzzer auf dem Beamer: dieselbe Scheibe wie auf dem Handy */
+.scr-buzz{width:clamp(130px,26vh,300px);aspect-ratio:1;border-radius:50%;margin:clamp(8px,2vh,26px) auto;display:grid;place-items:center;background:#d8d2c8;color:#6f685d;border:clamp(5px,.7vh,9px) solid var(--ink);box-shadow:clamp(5px,.7vh,9px) clamp(5px,.7vh,9px) 0 var(--ink);font-weight:700;font-size:clamp(34px,6vh,76px);letter-spacing:-.04em}
+.scr-buzz.is-open{background:var(--orange);color:var(--ink);animation:scrBuzz 1.8s ease-in-out infinite}
+.scr-buzz.is-hit{animation:none;background:var(--yellow);transform:scale(1.06)}
+@keyframes scrBuzz{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@media (prefers-reduced-motion:reduce){.scr-buzz.is-open{animation:none}}
+.scr-winner{font-size:clamp(30px,min(4.2vw,8vh),92px)}
+.scr-winner .tb{gap:.35em}
+
+/* Beamer-Rangliste: oben nie abgeschnitten, ab 9 Teams zweispaltig, Schrift nach Zeilenzahl */
+.scr-rank{justify-content:safe center;padding:clamp(16px,3vh,48px) 4vw}
+.scr-rank h2{font-size:clamp(30px,min(5vw,8vh),90px);margin:0 0 clamp(6px,1.6vh,22px)}
+.scr-rank-list{grid-auto-flow:column;grid-template-rows:repeat(var(--rows,1),auto);gap:clamp(4px,.9vh,14px) clamp(16px,2vw,44px)}
+.scr-rank.is-two .scr-rank-list{width:min(1700px,100%);grid-template-columns:repeat(2,minmax(0,1fr))}
+.scr-rank-row{font-size:clamp(15px,min(2.2vw,calc(70vh / var(--rows,1) / 2.05)),40px)}
+
+/* Siegerehrung: Podest schrumpft mit der Zahl der übrigen Teams, die übrigen stehen im Raster */
+.podium-rest{max-width:none;width:100%;margin:clamp(8px,1.6vh,18px) auto 0;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 22px}
+.pr-row{display:grid;grid-template-columns:2.1em minmax(0,1fr) auto;align-items:center;gap:.5em;padding:.3em .1em;border-top:1px solid var(--hair);font-size:15px;text-align:left;min-width:0}
+.pr-row .tb{display:flex;min-width:0}
+.pr-row .score{font-weight:700;font-variant-numeric:tabular-nums}
+.pr-rank{color:var(--muted)}
+#hostPodium .podium-col.p1 .podium-block{height:calc(clamp(110px,24vh,190px) * var(--k,1))}
+#hostPodium .podium-col.p2 .podium-block{height:calc(clamp(80px,17.5vh,140px) * var(--k,1))}
+#hostPodium .podium-col.p3 .podium-block{height:calc(clamp(56px,12.5vh,100px) * var(--k,1))}
+.screen .scr-big-center>h1{font-size:clamp(48px,min(8vw,12vh),180px)}
+.screen .podium{margin:clamp(6px,1.6vh,26px) auto 0}
+.screen .podium-col.p1 .podium-block{height:calc(clamp(110px,30vh,340px) * var(--k,1))}
+.screen .podium-col.p2 .podium-block{height:calc(clamp(80px,22vh,250px) * var(--k,1))}
+.screen .podium-col.p3 .podium-block{height:calc(clamp(60px,15vh,170px) * var(--k,1))}
+.screen .podium-rest{max-width:min(1700px,100%);grid-template-columns:repeat(auto-fill,minmax(clamp(260px,26vw,420px),1fr));gap:clamp(2px,.6vh,8px) clamp(14px,2vw,40px)}
+.screen .pr-row{font-size:clamp(16px,min(1.6vw,3vh),32px);border-top-width:2px}
+
+/* Konfetti fliegt hinter dem Inhalt, Texte bleiben lesbar */
+.confetti{z-index:0}
+.wrap{z-index:1}
+
+/* Beamer-Werkzeuge erscheinen nur, wenn die Maus bewegt wird */
+.scr-tools{opacity:0}
+.scr-tools.is-awake,.scr-tools:hover,.scr-tools:focus-within,.scr-tools.attn{opacity:1}
+/* Antwortkachel: Team oben, darunter Antwort links und Wertung rechts */
+#hostQuestion .submission:not(.is-mini){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px}
+#hostQuestion .submission:not(.is-mini) .submission-head{grid-column:1/-1}
+#hostQuestion .submission .grade{margin:0}
+/* Podest-Zahlen schrumpfen mit den Blöcken */
+#hostPodium .podium-block{font-size:calc(clamp(32px,5.8vh,46px) * var(--k,1));padding-top:calc(12px * var(--k,1))}
+.screen .podium-block{font-size:calc(clamp(46px,5vw,100px) * var(--k,1));padding-top:calc(12px * var(--k,1))}
+/* Beamer-Lobby: der QR-Code macht Platz, wenn viele Teams da sind */
+.scr-lobby.is-many .scr-qr{width:min(100%,44vh)}
+.scr-lobby.is-lots .scr-qr{width:min(100%,34vh)}
+.scr-lobby.is-many h1,.scr-lobby.is-lots h1{font-size:clamp(56px,min(8.4vw,13vh),160px)}
+.scr-lobby.is-lots~.scr-teams .tchip{font-size:clamp(14px,min(1.2vw,2.4vh),22px);padding:3px 12px 3px 3px}
+/* Handy-Kopf: langer Teamname kürzt sich, statt Punkte und Platz zu überdecken */
+#playerTeam{flex:1 1 auto;min-width:0;overflow:hidden}
+.player-head .tb{display:flex;max-width:100%}
+.player-head .ph-right{flex:none}

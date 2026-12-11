@@ -171,11 +171,6 @@ function confetti(ms = 4000) {
     if (t - t0 < ms) requestAnimationFrame(frame); else cv.remove();
   })(t0);
 }
-function splash(text) {
-  if (reducedMotion()) { toast(text); return; }
-  const el = document.createElement('div'); el.className = 'splash'; el.innerHTML = `<div>${text}</div>`;
-  document.body.appendChild(el); setTimeout(() => el.remove(), 2700);
-}
 
 /* =========================================================
    QR-Code
@@ -1108,14 +1103,6 @@ function onGradeEvent(p) {
     render();
   }
 }
-function showFeedback(delta) {
-  const el = $('feedback');
-  const cls = delta > 0 ? 'good' : delta < 0 ? 'bad' : 'neutral';
-  const title = delta > 0 ? 'Richtig!' : delta < 0 ? 'Leider falsch' : 'Keine Punkte';
-  el.className = 'feedback ' + cls; el.innerHTML = `<div class="t">${title}</div><div class="p">${signed(delta)}</div>`;
-  clearTimeout(showFeedback.t); showFeedback.t = setTimeout(() => el.classList.add('hidden'), 2300);
-  el.onclick = () => el.classList.add('hidden');
-}
 /* Bild vergrössern: antippen öffnet die Vollansicht, zwei Finger oder Doppeltippen zoomen */
 let zoom = { s: 1 };
 function openZoom() {
@@ -1318,10 +1305,25 @@ const errorTarget = () => ({ host: 'hostError', player: 'playerError', screen: '
 let closingRoom = false;
 function roomGone(text = 'Dieser Raum existiert nicht mehr.') {
   if (closingRoom || !current.roomId) return;
-  const mode = current.mode; leaveRoom(); show('home');
+  const mode = current.mode, closed = /geschlossen/.test(text);
+  /* Schlussrang merken, bevor der Raum weg ist */
+  const me = mode === 'player' ? getTeam(current.teamId) : null, anyPoints = teamsState.some(t => t.score !== 0);
+  const place = me && anyPoints && teamsState.length > 1 ? `Ihr seid auf Platz ${rankOf(me.id)} von ${teamsState.length} gelandet.` : '';
+  leaveRoom(); show('home');
+  if (mode === 'player' && closed) { showFarewell(me, place); return; }
   ['teamModal', 'teamPhoneModal', 'emojiModal', 'phoneModal', 'finalModal', 'keysModal'].forEach(id => $(id)?.classList.add('hidden'));
   setMsg(mode === 'host' ? 'hostHomeError' : 'joinError', text);
-  if (mode === 'screen') { show('screen'); setHtml('screenBody', screenMessage(text)); }
+  if (mode === 'screen') { show('screen'); setHtml('screenBody', closed ? screenFarewell() : screenMessage(text)); }
+}
+/* Handy nach dem Schliessen: Abschied mit Teambild und Schlussrang statt roter Fehlermeldung */
+function showFarewell(me, place) {
+  const em = me ? (teamEmoji(me) || '👏') : '👏';
+  setHtml('farewell', `<div class="fw-emoji">${safe(em)}</div><h2>Danke fürs Mitspielen!</h2><p>Der Raum wurde geschlossen.${place ? ' ' + safe(place) : ''}</p><button type="button" class="btn primary big" onclick="hideFarewell()">Neuem Spiel beitreten</button>`);
+  $('farewell').classList.remove('hidden'); $('home').classList.add('is-farewell');
+}
+function hideFarewell() { $('farewell').classList.add('hidden'); $('home').classList.remove('is-farewell'); $('joinCode').value = ''; $('joinCode').focus(); }
+function screenFarewell() {
+  return `<div class="scr-farewell"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"><h1>Danke fürs Mitspielen!</h1><p>Der Raum wurde geschlossen.</p></div>`;
 }
 async function loadBoard(quizSetId) {
   const data = await rpc('host_get_board', hostArgs());
@@ -1337,7 +1339,7 @@ function syncQuizTitle() {
 }
 function onRoundChange(was, rk) {
   draftAnswer = ''; listDraft = []; listPeers = {}; clearListStore(rk && current.mode === 'player' ? listStoreKey() : null); mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
-  if (current.mode === 'player') { lastGrade = null; $('feedback').classList.add('hidden'); }
+  if (current.mode === 'player') lastGrade = null;
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
   if (!rk || isNew) stopAudio();
   if (isNew) {
@@ -1496,12 +1498,12 @@ function joinPanelHtml() {
       <div class="qr-box">${qrSvg(joinUrl())}</div>
       <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
     </div>
-    <div class="toolbar" style="margin-top:16px"><button class="btn primary" onclick="openScreen()">Beamer-Ansicht öffnen</button><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
+    <div class="toolbar" style="margin-top:16px"><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
   </div>`;
 }
 function renderHostLobby() {
   const list = quizSets.length
-    ? `<div class="quiz-list">${quizSets.map(q => `<div class="quiz-row"><strong>${safe(q.title)}</strong><button class="btn primary smallbtn" onclick="selectQuiz('${q.id}')">Dieses Quiz spielen</button></div>`).join('')}</div>`
+    ? `<div class="quiz-list">${quizSets.map(q => `<div class="quiz-row"><strong>${safe(q.title)}</strong><button class="btn yellow smallbtn" onclick="selectQuiz('${q.id}')">Dieses Quiz spielen</button></div>`).join('')}</div>`
     : `<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>`;
   setHtml('hostLobby', `<div class="lobby-grid">${joinPanelHtml()}
     <div class="card"><div class="eyebrow">Quiz auswählen</div>${list}
@@ -1529,7 +1531,7 @@ function renderHostBoard() {
       <div class="toolbar">
         <button class="btn smallbtn ${ui.ranking ? 'is-on' : ''}" onclick="toggleRanking()">${ui.ranking ? 'Rangliste ausblenden' : 'Rangliste zeigen'}</button>
         <button class="btn secondary smallbtn" onclick="openFinalPicker()">Finalrunde</button>
-        <button class="btn pink smallbtn" onclick="showPodium()">Spiel beenden</button>
+        <button class="btn secondary smallbtn" onclick="showPodium()">Spiel beenden</button>
       </div>
     </div>${strip}${boardGridHtml({ interactive: true })}
 `);
@@ -1637,7 +1639,8 @@ function renderHostPodium() {
 }
 
 /* Rückblick: Punkteverlauf und Auszeichnungen (vom Host berechnet und an alle verteilt) */
-const LINE_COLORS = ['#d63fa5', '#2f9a4a', '#5b63e0', '#e2552a', '#1f9e96', '#b08800', '#8a4fd1', '#555'];
+const LINE_COLORS = ['#d63fa5', '#2f9a4a', '#5b63e0', '#e2552a', '#1f9e96', '#b08800', '#8a4fd1', '#555', '#c2185b', '#2e7dd7', '#7a8f00', '#a0522d'];
+const lineDash = i => i >= LINE_COLORS.length ? ' stroke-dasharray="10 7"' : '';
 function buildRecap(stats) {
   const teams = sortedTeams(), qs = [...(stats.questions || [])].sort((a, b) => String(a.used_at).localeCompare(String(b.used_at))), res = stats.results || [];
   const get = (tid, qid) => res.find(r => r.team_id === tid && r.question_id === qid);
@@ -1671,7 +1674,7 @@ function recapChart(r, big) {
   const x = i => px + (W - px - 16) * (len <= 1 ? 0 : i / (len - 1));
   const y = v => H - py - (H - 2 * py) * (v - min) / ((max - min) || 1);
   const grid = [min, 0, max].filter((v, i, a) => a.indexOf(v) === i).map(v => `<line x1="${px}" x2="${W - 16}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#111" stroke-opacity="${v === 0 ? .35 : .12}" ${v === 0 ? '' : 'stroke-dasharray="4 5"'}/><text x="${px - 8}" y="${(y(v) + 5).toFixed(1)}" text-anchor="end" font-size="14" fill="#6b645a">${v}</text>`).join('');
-  const lines = r.series.map((s, i) => `<polyline fill="none" stroke="${LINE_COLORS[i % LINE_COLORS.length]}" stroke-width="${big ? 5 : 4}" stroke-linejoin="round" stroke-linecap="round" points="${s.pts.map((v, k) => x(k).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/>`).join('');
+  const lines = r.series.map((s, i) => `<polyline fill="none" stroke="${LINE_COLORS[i % LINE_COLORS.length]}"${lineDash(i)} stroke-width="${big ? 5 : 4}" stroke-linejoin="round" stroke-linecap="round" points="${s.pts.map((v, k) => x(k).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/>`).join('');
   return `<svg class="recap-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Punkteverlauf aller Teams">${grid}${lines}</svg>`;
 }
 function awardHtml(a) {
@@ -1727,7 +1730,8 @@ function screenLobby() {
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
   <div class="scr-teams"><div class="scr-count">${teams.length ? plural(teams.length, 'Team ist', 'Teams sind') + ' dabei' : 'Noch keine Teams. Los geht’s!'}</div>
-  <div class="chips">${teams.map(t => `<span class="tchip">${teamBadge(t)}</span>`).join('')}</div></div>`;
+  <div class="chips">${teams.map(t => `<span class="tchip">${teamBadge(t)}</span>`).join('')}</div></div>
+  ${document.fullscreenElement ? '' : '<p class="scr-hint">Zieh dieses Fenster auf den Projektor und drück F für Vollbild.</p>'}`;
 }
 function screenBoard() {
   const rank = ui.ranking ? screenRanking() : '';
@@ -1738,7 +1742,9 @@ function screenRanking() {
   const two = teams.length > 8, rows = two ? Math.ceil(teams.length / 2) : Math.max(1, teams.length);
   return `<div class="scr-rank ${two ? 'is-two' : ''}" style="--rows:${rows}"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
+let screenEnterQ = null;
 function screenQuestion() {
+  const enter = activeQuestion?.id !== screenEnterQ; screenEnterQ = activeQuestion?.id;
   const q = activeQuestion, mc = parseMC(q.prompt), lq = parseList(q.prompt), rem = remainingSeconds(), winner = getTeam(roomState.buzzer_winner_team_id);
   const rows = rowsForQuestion(q), visible = answersVisible(q, rem);
   const solShown = ui.solution?.qid === q.id;
@@ -1761,8 +1767,8 @@ function screenQuestion() {
   const L = lq && ui.list?.qid === q.id ? ui.list.res : null;
   if (L) shown = [...shown].sort((a, b) => (L[b.team.id]?.n ?? -1) - (L[a.team.id]?.n ?? -1));
   const answers = showAnswers && lq ? shown.map(({ team, sub }) => {
-    const g = gradeOf(team.id, sub), r = L?.[team.id], cls = g > 0 ? 'good' : g !== undefined ? 'bad' : '';
-    return `<div class="scr-ans scr-list ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : '✕'}</span>` : ''}${teamBadge(team)}<div class="a">${r ? r.n : '…'}<small> ${r && r.n === 1 ? 'Antwort' : 'Antworten'}</small></div>${r && solShown ? listChips(r) : ''}</div>`;
+    const g = gradeOf(team.id, sub), r = L?.[team.id], cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
+    return `<div class="scr-ans scr-list ${cls}">${g > 0 || g < 0 ? `<span class="mark">${g > 0 ? '✓' : '✕'}</span>` : ''}${teamBadge(team)}<div class="a">${r ? r.n : '…'}<small> ${r && r.n === 1 ? 'Antwort' : 'Antworten'}</small></div>${r && solShown ? listChips(r) : ''}</div>`;
   }).join('') : showAnswers ? shown.map(({ team, sub }) => {
     const g = gradeOf(team.id, sub);
     const cls = g > 0 ? 'good' : g < 0 || (g === 0 && localGrades[activeRoundKey]?.[team.id] === 0) ? 'bad' : '';
@@ -1778,12 +1784,12 @@ function screenQuestion() {
   const solution = solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : '';
   const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}" aria-hidden="true"><span>Buzz</span></div>`
     : timerDone ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
-  return `<div class="scr-q ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
+  return `<div class="scr-q ${enter ? 'is-enter' : ''} ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
-    ${lq ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
+    ${lq && !/wie möglich/i.test(promptText(q)) ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
@@ -2191,13 +2197,17 @@ async function chooseQuestion(id) {
   if (!hasContent(q)) { setMsg('hostError', 'Diese Frage ist noch leer. Ergänze sie im Editor.'); return; }
   if (q.question_type === 'team') { pendingTeamQuestion = id; openTeamPicker(); } else await startQuestion(id, null);
 }
+/* Wie oft ein Team schon eine Frage «Ein Team» bekommen hat (pro Raum im Browser des Hosts) */
+const turnsKey = () => 'moquizTurns:' + current.roomId;
+function teamTurns() { try { return JSON.parse(localStorage.getItem(turnsKey()) || '{}'); } catch { return {}; } }
+function countTurn(teamId) { const t = teamTurns(); t[teamId] = (t[teamId] || 0) + 1; try { localStorage.setItem(turnsKey(), JSON.stringify(t)); } catch { /* egal */ } }
 function openTeamPicker() {
-  const teams = sortedTeams();
-  $('teamPicker').innerHTML = teams.length ? teams.map(t => `<button class="btn secondary" onclick="pickTeamForQuestion('${t.id}')">${teamBadge(t)}</button>`).join('') : '<p class="muted">Noch keine Teams im Raum.</p>';
+  const teams = sortedTeams(), turns = teamTurns();
+  $('teamPicker').innerHTML = teams.length ? teams.map(t => `<button class="btn secondary" onclick="pickTeamForQuestion('${t.id}')">${teamBadge(t)}${turns[t.id] ? `<span class="tp-turns">${turns[t.id]}× dran</span>` : ''}</button>`).join('') : '<p class="muted">Noch keine Teams im Raum.</p>';
   $('teamModal').classList.remove('hidden');
 }
 function closeTeamPicker() { $('teamModal').classList.add('hidden'); pendingTeamQuestion = null; }
-async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; closeTeamPicker(); if (qid) await startQuestion(qid, teamId); }
+async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; closeTeamPicker(); if (qid) { countTurn(teamId); await startQuestion(qid, teamId); } }
 async function startQuestion(qid, teamId) {
   setUi({ solution: null, ranking: false, showJoin: false });
   if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) return;
@@ -2496,7 +2506,7 @@ function renderTeamsCard() {
       <div class="draw-opts">
         <label for="drawCount">Aufteilen in</label><input type="number" id="drawCount" min="1" max="30" inputmode="numeric">
         <div class="segmented" role="group" aria-label="Aufteilen in"><button type="button" onclick="setDrawSplit('teams')" aria-pressed="${d.split === 'teams'}">Teams</button><button type="button" onclick="setDrawSplit('size')" aria-pressed="${d.split === 'size'}">Personen pro Team</button></div>
-        <button type="button" class="btn primary" id="drawGo" onclick="runDraw()">Auslosen</button>${drawn.length ? '<button type="button" class="btn" onclick="cancelDrawEdit()">Abbrechen</button>' : ''}
+        <button type="button" class="btn yellow" id="drawGo" onclick="runDraw()">Auslosen</button>${drawn.length ? '<button type="button" class="btn" onclick="cancelDrawEdit()">Abbrechen</button>' : ''}
       </div>
       <div class="draw-n" id="drawN"></div></div>`;
   } else if (mode === 'draw') {
@@ -2504,7 +2514,7 @@ function renderTeamsCard() {
     body = `<div class="draw-grid">${drawn.map(drawTeamCard).join('')}</div>
       <div class="toolbar draw-tools"><button type="button" class="btn" onclick="runDraw(true)">Neu auslosen</button><button type="button" class="btn" onclick="editDrawNames()">Namen ändern</button><span class="draw-sum">${inCount} von ${drawn.length} Teams dabei</span></div>`;
   }
-  const html = `<div class="teams-head"><div class="eyebrow">Teams</div>${seg}</div>${body}<div class="error" id="drawError" role="alert"></div>`;
+  const html = `<div class="teams-head"><div class="eyebrow">Teams einteilen</div>${seg}</div>${body}<div class="error" id="drawError" role="alert"></div>`;
   if (!setHtml('teamsCard', html)) return;
   const ta = $('drawNames'), cnt = $('drawCount');
   if (ta) {
@@ -2920,6 +2930,7 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
+const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'audio', 'tempo']]];
 const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -2986,7 +2997,7 @@ function questionEditorHtml(q, ci, qi) {
   const n = builderState.categories[ci].questions.length;
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
-    <div class="segmented fmt" role="group" aria-label="Format">${FORMATS.map(([f, l]) => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${l}</button>`).join('')}</div>
+    <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
     <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
@@ -2997,7 +3008,23 @@ function questionEditorHtml(q, ci, qi) {
     </div>
   </div></details>`;
 }
+/* Editor: kleine Board-Vorschau wie im Spiel (Spalten = Kategorien); ein Klick öffnet die Frage */
+function renderBoardPreview() {
+  const el = $('boardPreview'); if (!el || !builderState) return;
+  el.style.setProperty('--cols', builderState.categories.length);
+  el.innerHTML = builderState.categories.map((c, ci) => `<div class="bp-col"><div class="bp-title">${safe(c.title || 'Kategorie ' + (ci + 1))}</div>${c.questions.map((q, qi) => {
+    const filled = String(q.prompt || '').trim() || q.image_url || q._imageFile || q.audio_url || q._audioFile;
+    return `<button type="button" class="bp-cell ${filled ? '' : 'is-empty'}" data-bp="${ci}:${qi}" aria-label="${safe(c.title || 'Kategorie ' + (ci + 1))}, ${q.points} Punkte${filled ? '' : ', noch leer'}">${q.points}</button>`;
+  }).join('')}</div>`).join('');
+  el.querySelectorAll('[data-bp]').forEach(b => b.onclick = () => {
+    const [ci, qi] = b.dataset.bp.split(':').map(Number);
+    builderCatOpen.add(ci); builderOpen.add(ci + ':' + qi); renderCategoryEditors();
+    const q = document.querySelector(`.question-editor[data-open="${ci}:${qi}"]`);
+    q?.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' }); q?.querySelector('summary')?.focus({ preventScroll: true });
+  });
+}
 function renderCategoryEditors() {
+  renderBoardPreview();
   $('categoryEditors').innerHTML = builderState.categories.map((c, ci) => {
     const open = builderCatOpen.has(ci), nc = builderState.categories.length;
     const moves = nc > 1 ? `<span class="q-move cat-move"><span class="q-grip" draggable="true" data-cat-drag="${ci}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-cat-move="${ci}:-1" ${ci === 0 ? 'disabled' : ''} aria-label="Kategorie nach oben (weiter links auf dem Board)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-cat-move="${ci}:1" ${ci === nc - 1 ? 'disabled' : ''} aria-label="Kategorie nach unten (weiter rechts auf dem Board)" title="Nach unten">${ICON_UP}</button></span>` : '';
@@ -3440,6 +3467,10 @@ function bindStatic() {
   $('closeTeamPhone').onclick = () => $('teamPhoneModal').classList.add('hidden');
   $('copyTeamLink').onclick = () => copyText(teamLink(), 'Link fürs Team kopiert');
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
+  $('openKeysLink').onclick = openKeys;
+  $('scrTheme').onclick = () => setBeamerDark(!document.body.classList.contains('beamer-dark'));
+  setBeamerDark(storageGet('moquizBeamerDark') === '1', false);
+  document.addEventListener('fullscreenchange', () => { if (current.mode === 'screen') render(); });
   $('cancelTeamPicker').onclick = closeTeamPicker;
   $('cancelFinal').onclick = () => $('finalModal').classList.add('hidden');
   $('scrSound').onclick = () => { if (Sfx.enabled && !Sfx.running) { Sfx.unlock(); setTimeout(render, 80); } else setSound(!Sfx.enabled); };
@@ -3464,6 +3495,12 @@ const SHORTCUTS = [
   ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
   ['T', 'Tempofrage: Aufgabe zeigen, dann Timer starten'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
 ];
+/* Beamer im dunklen Saal: dunkles Thema, im Browser gemerkt */
+function setBeamerDark(on, save = true) {
+  document.body.classList.toggle('beamer-dark', on);
+  $('scrTheme').setAttribute('aria-pressed', String(on)); $('scrTheme').textContent = on ? 'Hell' : 'Dunkel';
+  if (save) storageSet('moquizBeamerDark', on ? '1' : '0');
+}
 function openKeys() {
   $('keysList').innerHTML = SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${safe(k)}</kbd><span>${safe(d)}</span></div>`).join('');
   $('keysModal').classList.remove('hidden');

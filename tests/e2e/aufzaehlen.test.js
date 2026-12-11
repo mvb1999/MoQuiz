@@ -59,7 +59,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     const left = await p2.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k.startsWith('moquizList:')));
     expect(left.length === 1 && !left[0].includes('ALT') && left[0].split(':').length === 5, 'alte Speicher nicht gelöscht: ' + left.join(', '));
     expect((await p1.textContent('.player-prompt')).trim() === 'Nenne so viele Ortschaften der Schweiz wie möglich.', 'Frage falsch');
-    expect((await screen.textContent('.scr-unit')).includes('So viele wie möglich'), 'Hinweis auf dem Beamer fehlt');
+    expect(!(await screen.isVisible('.scr-unit')), 'doppelte Aufforderung auf dem Beamer');
     await add(p1, 'Zürich', 'Zürch', 'Bern', 'Hund', 'zürich', 'Genf');
     expect((await chips(p1)).join('|') === 'Genf|Hund|Bern|Zürch|Zürich', 'Liste: ' + (await chips(p1)).join('|'));
     await p1.click('#listChips [aria-label="Hund entfernen"]'); await sleep(150);

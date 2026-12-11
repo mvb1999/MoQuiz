@@ -380,15 +380,6 @@ body[data-mode=screen] .wrap{max-width:none;padding:0}
 .team-picker{display:grid;gap:8px;margin:14px 0}
 .team-picker .btn{justify-content:flex-start}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:999px;padding:10px 16px;font-size:14px;font-weight:700;z-index:95;max-width:calc(100vw - 30px);text-align:center}
-.feedback{position:fixed;inset:0;z-index:85;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:10px solid var(--ink);animation:fbIn .25s ease-out;text-align:center;padding:20px}
-.feedback.good{background:var(--green)}.feedback.bad{background:var(--orange)}.feedback.neutral{background:#fff}
-.feedback .t{font-size:clamp(48px,14vw,110px);font-weight:700;letter-spacing:-.05em;line-height:.9}
-.feedback .p{font-size:clamp(34px,10vw,70px);font-weight:700;font-variant-numeric:tabular-nums}
-@keyframes fbIn{from{transform:scale(1.15);opacity:0}to{transform:scale(1);opacity:1}}
-.splash{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:var(--yellow);animation:splash 2.6s ease forwards;pointer-events:none}
-.splash div{font-size:clamp(70px,12vw,240px);font-weight:700;letter-spacing:-.05em;text-transform:uppercase;text-align:center;line-height:.85;text-shadow:8px 8px 0 var(--pink);animation:wobble .6s ease-in-out 3}
-@keyframes splash{0%{opacity:0}10%{opacity:1}80%{opacity:1}100%{opacity:0;visibility:hidden}}
-@keyframes wobble{0%,100%{transform:rotate(-3deg) scale(1)}50%{transform:rotate(3deg) scale(1.06)}}
 .confetti{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:70}
 
 /* ---------- Responsive ---------- */
@@ -1371,3 +1362,76 @@ input::placeholder,textarea::placeholder{color:#71695d}
   #hostQuestion .question-controls .toolbar{gap:8px}
   #hostQuestion .question-controls .toolbar .btn{flex:1 1 auto}
 }
+
+/* =====================================================================
+   Texte, Erst-Hosts und Feinschliff
+   ===================================================================== */
+/* Umschalter «an» ist weiss mit schwarzer Kontur, nicht schwarz wie die Hauptaktion */
+.btn.is-on,.btn.is-on:hover:not(:disabled){background:#fff!important;color:var(--ink)!important;box-shadow:inset 0 0 0 2px var(--ink)}
+/* Lobby: «Beamer-Ansicht öffnen» ist hier die Hauptaktion; Ränge und ±100 erst im Spiel */
+#host.in-lobby #openScreen{background:var(--ink);color:#fff}
+#host.in-lobby .teamrow{grid-template-columns:minmax(0,1fr)}
+#host.in-lobby .teamrow .rank,#host.in-lobby .teamrow .score,#host.in-lobby .teamrow .score-actions{display:none}
+/* Hilfe: Tastenkürzel dauerhaft auffindbar */
+.keys-link{align-self:center;font-size:14px;color:var(--muted);min-height:36px}
+.keys-link kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-left:4px;border-radius:6px;background:var(--fill2);color:var(--ink);font:700 13px/1 inherit}
+/* Editor: Formate in drei Gruppen */
+.fmt-groups{display:flex;flex-wrap:wrap;gap:8px 16px;margin:2px 0 4px}
+.fmt-group{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fmt-label{font-size:12px;font-weight:700;color:var(--muted);padding-left:6px}
+/* Editor: Board-Vorschau */
+.board-preview{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:6px;margin:0 0 16px;padding:12px;background:#fff;border-radius:20px}
+.bp-col{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bp-title{font-size:12px;font-weight:700;padding:5px 6px;border-radius:7px;border:1.5px solid var(--ink);background:var(--pink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.bp-col:nth-child(4n+2) .bp-title{background:var(--yellow)}
+.bp-col:nth-child(4n+3) .bp-title{background:var(--green)}
+.bp-col:nth-child(4n+4) .bp-title{background:var(--blue)}
+.bp-cell{appearance:none;font:inherit;font-weight:700;font-size:13px;height:28px;border:1.5px solid var(--ink);border-radius:7px;background:#fff;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
+.bp-cell:hover{background:var(--yellow-soft)}
+.bp-cell.is-empty{border-style:dashed;border-color:#a59d90;color:#7d756a;background:transparent}
+/* Teamwahl: wer schon dran war */
+.team-picker .btn{justify-content:space-between}
+.tp-turns{margin-left:auto;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+/* Anmeldung: wozu ein Konto, und was beim Passwort gilt */
+.auth-why{margin:0 0 14px;color:var(--muted);font-size:15px;line-height:1.4}
+.auth-note{margin:12px 0 0;color:var(--muted);font-size:13px;line-height:1.4}
+/* Abschied auf dem Handy */
+.farewell{max-width:440px;margin:clamp(12px,4vh,40px) auto 0;text-align:center;background:#fff;border-radius:28px;padding:clamp(22px,5vh,40px) 24px}
+.farewell h2{margin:6px 0 8px;font-size:clamp(26px,7vw,36px)}
+.farewell p{margin:0 0 20px;color:var(--muted)}
+.fw-emoji{font-size:64px;line-height:1}
+#home.is-farewell .home-grid{display:none}
+/* Beamer: Abschied, Projektor-Hinweis, Übergang vom Board zur Frage */
+.scr-farewell{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:clamp(8px,2vh,24px)}
+.scr-farewell img{width:min(34vw,460px);height:auto}
+.scr-farewell h1{margin:0;font-size:clamp(48px,min(7vw,12vh),150px)}
+.scr-farewell p{margin:0;color:var(--muted);font-size:clamp(18px,1.8vw,34px)}
+.scr-hint{margin:clamp(6px,1.4vh,16px) 0 0;text-align:center;color:var(--muted);font-size:clamp(13px,1vw,18px)}
+.scr-q.is-enter{animation:scrEnter .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes scrEnter{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.scr-q.is-enter{animation:none}}
+
+/* Beamer im dunklen Saal: dunkles Thema (Werkzeug «Dunkel») */
+body.beamer-dark[data-mode=screen]{--bg:#15130f;--muted:#b9b0a2;--hair:rgba(243,238,229,.16);--field:#2a2620;--fill2:#3a352d;--line:rgba(243,238,229,.2);background:#15130f;color:#f3eee5}
+body.beamer-dark[data-mode=screen] .screen,body.beamer-dark[data-mode=screen] .screen h1,body.beamer-dark[data-mode=screen] .screen h2,body.beamer-dark[data-mode=screen] .scr-prompt,body.beamer-dark[data-mode=screen] .scr-status{color:#f3eee5}
+body.beamer-dark[data-mode=screen] .scr-q{background:#1f1c17;border-color:#1f1c17}
+body.beamer-dark[data-mode=screen] .scr-q.is-final{background:#1f2440}
+body.beamer-dark[data-mode=screen] .qcell{background:#24211b;color:#f3eee5;border-color:#f3eee5;box-shadow:clamp(3px,.3vw,6px) clamp(3px,.3vw,6px) 0 #f3eee5}
+body.beamer-dark[data-mode=screen] .qcell.used{background:transparent;border-color:rgba(243,238,229,.22);box-shadow:none;color:rgba(243,238,229,.3)}
+body.beamer-dark[data-mode=screen] .category-title{color:#111;border-color:#f3eee5}
+body.beamer-dark[data-mode=screen] .scr-rank{background:rgba(21,19,15,.97)}
+body.beamer-dark[data-mode=screen] .scr-solution,body.beamer-dark[data-mode=screen] .scr-tempo-sol,body.beamer-dark[data-mode=screen] .podium-block,body.beamer-dark[data-mode=screen] .sd-team.is-in,body.beamer-dark[data-mode=screen] .chip.catchip,body.beamer-dark[data-mode=screen] .mc-opt.is-correct,body.beamer-dark[data-mode=screen] .mc-opt.is-chosen,body.beamer-dark[data-mode=screen] .mc-opt.is-wrong{color:#111}
+body.beamer-dark[data-mode=screen] .scr-solution small{color:#5c5340}
+body.beamer-dark[data-mode=screen] .mc-opt{color:#f3eee5;border-color:transparent}
+body.beamer-dark[data-mode=screen] .scr-winner{color:var(--green)}
+body.beamer-dark[data-mode=screen] .sd-team,body.beamer-dark[data-mode=screen] .recap-chart{background:#1f1c17}
+body.beamer-dark[data-mode=screen] .scr-qr{border-color:#f3eee5;box-shadow:8px 8px 0 #f3eee5}
+body.beamer-dark[data-mode=screen] .scr-buzz{border-color:#f3eee5;box-shadow:clamp(5px,.7vh,9px) clamp(5px,.7vh,9px) 0 #f3eee5}
+/* Segmentierte Auswahl wie bei Apple: gewählter Teil hell auf der Spur, nicht schwarz */
+.segmented button:hover{background:rgba(255,255,255,.5)}
+.segmented button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(17,17,17,.18)}
+body.beamer-dark[data-mode=screen] .scr-q .chip:not(.catchip){color:var(--muted)}
+body.beamer-dark[data-mode=screen] .scr-q .chip.yellow{color:#f3eee5}
+body.beamer-dark[data-mode=screen] .scr-q .chip.pink,body.beamer-dark[data-mode=screen] .scr-q .chip.ink{color:#ff8fd0}
+/* Projektor-Hinweis unten links, ausserhalb des Layouts (nimmt der Lobby keinen Platz weg) */
+.scr-hint{position:fixed;left:16px;bottom:18px;margin:0;text-align:left;max-width:60vw}

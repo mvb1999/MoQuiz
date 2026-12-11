@@ -29,6 +29,7 @@
   <!-- ============ Startseite ============ -->
   <section id="home">
     <h1 class="home-logo"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></h1>
+    <div id="farewell" class="farewell hidden" role="status"></div>
     <div class="home-grid">
       <h2 class="home-title">Mitspielen</h2>
       <form class="card join-card" id="joinForm" autocomplete="off" novalidate aria-label="Mitspielen">
@@ -71,9 +72,10 @@
         <h2 id="builderHeading">Quiz erstellen</h2>
         <span id="dirtyNote" class="dirty-note hidden">Nicht gespeichert</span>
         <button class="btn ghost" id="editorCancel" type="button">Zurück</button>
-        <button class="btn primary" id="saveQuiz" type="button">Speichern</button>
+        <button class="btn primary" id="saveQuiz" type="button">Quiz speichern</button>
       </div>
       <input id="quizTitle" class="title-input" placeholder="Titel des Quiz" aria-label="Titel des Quiz">
+      <div id="boardPreview" class="board-preview" aria-label="Vorschau des Boards"></div>
       <div id="categoryEditors" class="cat-list"></div>
       <div class="builder-bottom"><button class="btn secondary" id="addCategory" type="button">+ Kategorie</button><button class="btn primary" id="saveQuizBottom" type="button">Quiz speichern</button></div>
       <div class="error" id="builderError" role="alert"></div>
@@ -109,6 +111,7 @@
             <button class="btn ghost full" id="phoneControl" type="button">Steuerung aufs Handy</button>
           </div>
         </div>
+        <button class="linkbtn keys-link" id="openKeysLink" type="button">Tastenkürzel <kbd>?</kbd></button>
         <button class="btn full leave-room" id="leaveHost" type="button">Raum schliessen</button>
       </aside>
     </div>
@@ -132,6 +135,7 @@
     <div id="screenBody" class="screen-body"><div class="scr-msg">Verbinde …</div></div>
     <div class="scr-tools" id="scrTools">
       <button class="sound-btn" id="scrSound" type="button"></button>
+      <button class="btn smallbtn" id="scrTheme" type="button" aria-pressed="false">Dunkel</button>
       <button class="btn smallbtn" id="scrFull" type="button">Vollbild (F)</button>
     </div>
   </section>
@@ -144,6 +148,7 @@
       <h3 id="authTitle" style="margin:0">Anmelden</h3>
       <button class="modal-close" id="closeAuth" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
+    <p class="auth-why">Mit einem Konto speicherst du deine Quizze und hostest sie von jedem Gerät aus. Zum Mitspielen braucht es kein Konto.</p>
     <label for="authUsername">Benutzername</label>
     <input id="authUsername" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="authPassword">Passwort</label>
@@ -152,6 +157,7 @@
       <button class="btn primary" id="authLogin" type="submit">Anmelden</button>
       <button class="btn secondary" id="authSignup" type="button">Konto erstellen</button>
     </div>
+    <p class="auth-note">Es gibt keine E-Mail-Adresse zum Konto. Ein vergessenes Passwort lässt sich darum nicht zurücksetzen: Notier es dir gut.</p>
     <div class="error" id="authError" role="alert"></div>
   </form>
 </div>
@@ -211,7 +217,6 @@
 </div>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-<div id="feedback" class="feedback hidden" aria-live="assertive"></div>
 
 <div id="zoomModal" class="zoom-modal hidden" role="dialog" aria-modal="true" aria-label="Bild vergrössert">
   <div class="zoom-stage" id="zoomStage"><img id="zoomImg" alt="Bild zur Frage, vergrössert"></div>

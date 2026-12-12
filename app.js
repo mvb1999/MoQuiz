@@ -954,6 +954,18 @@ function remainingSeconds() {
   if (!roomState.question_ends_at) return null;
   return Math.max(0, Math.ceil((new Date(roomState.question_ends_at).getTime() - Date.now()) / 1000));
 }
+/* Millisekunden seit Ablauf der Zeit (null, solange kein Timer läuft oder er pausiert ist) */
+function msSinceEnd() {
+  if (!roomState?.active_question_id || roomState.question_paused || !roomState.question_ends_at) return null;
+  return Date.now() - new Date(roomState.question_ends_at).getTime();
+}
+/* Der Server nimmt Antworten bis 5 Sekunden nach Ablauf an; danach ist Abgeben vorbei */
+const AUTO_SUBMIT_MS = 5000;
+const answerClosed = () => (msSinceEnd() ?? -1) > AUTO_SUBMIT_MS + 1000;
+/* Raum ohne Bewegung (Host weg): Handys sollen ihn trotzdem verlassen können */
+const roomStale = () => !!roomState?.updated_at && Date.now() - new Date(roomState.updated_at).getTime() > 20 * 60000;
+/* «Raum verlassen» nur ausblenden, solange eine Frage wirklich läuft (Schutz vor Fehlklicks) */
+const playerFootHidden = () => !!(roomState?.active_question_id && activeQuestion) && !roomState.question_revealed && !answerClosed() && !roomStale();
 const hasContent = q => !!((q?.prompt || '').trim() || q?.image_url || q?.audio_url);
 const isFinalActive = () => !!roomState?.active_question_id && ui.final?.qid === roomState.active_question_id;
 const tempoOpen = q => !!q && ui.tempo?.qid === q.id && ui.tempo.stage === 'open';
@@ -2062,7 +2074,7 @@ function renderPlayer() {
   const inQuestion = !!(roomState?.active_question_id && activeQuestion);
   /* Dünner Zeitbalken ganz oben, ohne Zahlen (wer den Beamer nicht sieht, merkt so, wie viel Zeit bleibt) */
   if (inQuestion && !isChain(activeQuestion) && !introPending(activeQuestion) && !roomState.question_revealed) html = `<div class="ph-time" data-tbar aria-hidden="true"><i></i></div>` + html;
-  $('player').classList.toggle('in-question', inQuestion);
+  $('player').classList.toggle('in-question', playerFootHidden());
   announcePlayer();
   const body = $('playerBody'); body.className = 'player-card ' + cls;
   $('leavePlayer').textContent = current.extra ? 'Dieses Handy abmelden' : 'Raum verlassen';
@@ -2120,7 +2132,7 @@ function playerWager() {
 function playerQuestion() {
   const q = activeQuestion, mc = parseMC(q.prompt), est = parseEstimate(q.prompt), lq = parseList(q.prompt), winner = getTeam(roomState.buzzer_winner_team_id), selected = getTeam(roomState.active_team_id);
   const solShown = ui.solution?.qid === q.id, ct = colorTaskOf(q), tp = isTempo(q), tOpen = tp && tempoOpen(q);
-  const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed;
+  const colorGame = ct && canAnswerNow() && !mySubmission && !roomState.question_revealed && !answerClosed();
   const mineText = mySubmission ? answerOnly(mySubmission.answer_text).trim() : '';
   const badges = questionBadges(q);
   if (isChain(q) && !introPending(q)) return playerChain(q);
@@ -2164,6 +2176,7 @@ function playerQuestion() {
     if (isAngle(q) || isPin(q)) return body + geoSubmittedHtml(q, mine, gm) + solution;
     body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
+  else if (answerClosed()) body += `<div class="status-big muted">Die Zeit ist um.</div><div class="waiting">Von euch ist keine Antwort eingegangen.</div>`;
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (isAngle(q)) body += angleGameHtml();
@@ -3149,7 +3162,7 @@ async function submitCurrentAnswer(auto = false, text = null) {
     await rpc('submit_answer', teamArgs({ p_answer: answer }));
     submittedRound = activeRoundKey; submittedAt = performance.now(); vibrate(30);
   } catch (e) {
-    if (auto && /schon geantwortet/i.test(errText(e))) { /* ein anderes Handy des Teams war schneller */ }
+    if (auto && /schon geantwortet|Zeit ist abgelaufen/i.test(errText(e))) { /* ein anderes Handy war schneller oder die Nachfrist ist vorbei */ }
     else showError(e);
     btns.forEach(b => { if (b.isConnected) b.disabled = false; });
     if ($('pinSubmit') && pinDraft?.qid !== activeQuestion?.id) $('pinSubmit').disabled = true;   // ohne Pin bleibt er gesperrt
@@ -3810,8 +3823,14 @@ function tick() {
   lastRem = rem;
   if (zeroSince && current.mode === 'host') maybeAutoColor();
   if (hostLike() && activeQuestion?.question_type === 'all' && changedToZero) render();
+  if (current.mode === 'player') {
+    /* Nachfrist vorbei oder Raum verwaist: Handy zeigt «Zeit um» und den Knopf zum Verlassen */
+    const closed = answerClosed(), hide = playerFootHidden();
+    if (closed !== tick.closed) { const first = tick.closed === undefined; tick.closed = closed; if (!first && !mySubmission) render(); }
+    $('player').classList.toggle('in-question', hide);
+  }
   if (current.mode === 'player' && roomState.active_question_id && activeQuestion) {
-    if (canAnswerNow() && !mySubmission && !roomState.question_revealed && !roomState.question_paused && rem === 0) { if (parseList(activeQuestion.prompt)) { if (submittedRound !== activeRoundKey + ':auto') { submittedRound = activeRoundKey + ':auto'; listAutoSubmit(); } } else submitCurrentAnswer(true); }
+    if (canAnswerNow() && !mySubmission && !roomState.question_revealed && !roomState.question_paused && rem === 0 && (msSinceEnd() ?? 0) <= AUTO_SUBMIT_MS) { if (parseList(activeQuestion.prompt)) { if (submittedRound !== activeRoundKey + ':auto') { submittedRound = activeRoundKey + ':auto'; listAutoSubmit(); } } else submitCurrentAnswer(true); }
   }
 }
 setInterval(tick, 250);

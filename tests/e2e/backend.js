@@ -254,7 +254,10 @@ function createWorld() {
     get_my_submission: (a) => { const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const s = W.subs[subKey(r, t.id)]; return ok(s && s.submitted_at ? [s] : []); },
     submit_answer: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token); const k = subKey(r, t.id);
+      W.submitCalls = (W.submitCalls || 0) + 1;
       if (W.subs[k]?.submitted_at) return err('Schon abgegeben');
+      /* Wie in der Datenbank: 5 Sekunden Nachfrist nach Ablauf der Zeit */
+      if (!r.question_paused && r.question_ends_at && Date.now() > new Date(r.question_ends_at).getTime() + 5000) return err('Die Zeit ist abgelaufen.');
       if (r.rebound && r.buzzer_winner_team_id !== t.id) return err('Nur das Team, das zuerst gebuzzert hat, darf antworten.');
       W.subs[k] = { team_id: t.id, answer_text: a.p_answer, submitted_at: new Date().toISOString(), points_awarded: 0 };
       W.log.push(['submit', t.name, a.p_answer]);

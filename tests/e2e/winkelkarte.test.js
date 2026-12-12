@@ -82,6 +82,28 @@ const { BASE, sleep, runner, expect } = require('./lib');
       await host.click('text=Zurück zum Board'); await sleep(800);
     }
   });
+  await step('Abgelaufene Frage: Handy später öffnen, nicht gefangen', async () => {
+    /* Host lässt die Frage offen und geht; Stunden später öffnet ein Handy die Seite wieder */
+    await host.click('button.qcell[aria-label="Geografie 300 Punkte, gespielt"]'); await sleep(300);
+    if (await host.isVisible('#dlgOk')) await host.click('#dlgOk');
+    await sleep(1200);
+    const r = Object.values(W.rooms).find(x => x.active_question_id);
+    r.question_ends_at = new Date(Date.now() - 3600e3).toISOString();
+    W.submitCalls = 0;
+    await p1.reload(); await sleep(3500);
+    const txt = await p1.textContent('#playerBody');
+    expect(/Die Zeit ist um/.test(txt), 'Handy zeigt nicht «Die Zeit ist um»: ' + txt.slice(0, 120));
+    expect(!(await p1.isVisible('#angleSubmit, #angleAllow')), 'Winkel-Eingabe trotz abgelaufener Zeit');
+    expect(await p1.isVisible('#leavePlayer'), '«Raum verlassen» ist ausgeblendet, das Handy sitzt fest');
+    expect((W.submitCalls || 0) === 0, `Handy versucht nach Ablauf immer wieder abzugeben (${W.submitCalls}x)`);
+    expect(!(await p1.isVisible('#toast:not(.hidden)')) || !/abgelaufen/i.test(await p1.textContent('#toast')), 'Fehlermeldung «abgelaufen» beim Öffnen');
+    await shot(p1, 'w03b-handy-zeit-um');
+    /* Läuft die Frage noch, bleibt «Raum verlassen» ausgeblendet */
+    r.question_ends_at = new Date(Date.now() + 40e3).toISOString();
+    await p1.reload(); await sleep(2500);
+    expect(!(await p1.isVisible('#leavePlayer')), '«Raum verlassen» während der laufenden Frage sichtbar');
+    await host.click('text=Zurück zum Board'); await sleep(800);
+  });
   await step('Karte: Pin setzen, verschieben und abgeben', async () => {
     await host.click('button.qcell[aria-label="Geografie 400 Punkte"]'); await sleep(1100);
     expect(await screen.isVisible('.geo-map svg.ch-map .ch-land'), 'Beamer zeigt keine Karte');

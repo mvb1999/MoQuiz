@@ -576,9 +576,95 @@ function loadMap() {
   }).catch(() => { mapLoading = null; });
   return mapLoading;
 }
-function mapSvg(overlay = '', { cls = '', attrs = '' } = {}) {
+function mapSvg(overlay = '', { cls = '', attrs = '', view = null } = {}) {
   if (mapSvgInner == null) loadMap();
-  return `<svg class="ch-map ${cls}" viewBox="0 0 ${MAP_GEO.w} ${MAP_GEO.h}" ${mapSvgInner == null ? 'data-empty' : ''} ${attrs} role="img" aria-label="Karte der Schweiz">${mapSvgInner || ''}${overlay}</svg>`;
+  const vb = view ? `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}` : `0 0 ${MAP_GEO.w} ${MAP_GEO.h}`;
+  return `<svg class="ch-map ${cls}" viewBox="${vb}" ${mapSvgInner == null ? 'data-empty' : ''} ${attrs} role="img" aria-label="Karte der Schweiz">${mapSvgInner || ''}${overlay}</svg>`;
+}
+/* Kartenausschnitt: Zoom bis 8-fach; die Seitenverhältnisse bleiben immer gleich */
+const MAP_MIN_W = MAP_GEO.w / 8;
+const fullView = () => ({ x: 0, y: 0, w: MAP_GEO.w, h: MAP_GEO.h });
+function clampView(v) {
+  const w = Math.max(MAP_MIN_W, Math.min(MAP_GEO.w, v.w)), h = w * MAP_GEO.h / MAP_GEO.w;
+  return { w, h, x: Math.max(0, Math.min(MAP_GEO.w - w, v.x)), y: Math.max(0, Math.min(MAP_GEO.h - h, v.y)) };
+}
+/* Ausschnitt, der alle Punkte mit etwas Rand zeigt (mindestens minW breit) */
+function fitView(points, minW = MAP_GEO.w / 3) {
+  if (!points.length) return fullView();
+  const xs = points.map(p => p.x), ys = points.map(p => p.y), pad = 70;
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad * 1.4, y1 = Math.max(...ys) + pad * .6;
+  const w = Math.max(minW, x1 - x0, (y1 - y0) * MAP_GEO.w / MAP_GEO.h), h = w * MAP_GEO.h / MAP_GEO.w;
+  return clampView({ w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2 });
+}
+const viewScale = v => (v?.w || MAP_GEO.w) / MAP_GEO.w;
+/* Zoomen und Verschieben: zwei Finger oder Mausrad zoomen, ein Finger verschiebt den Ausschnitt,
+   ein kurzer Tipp setzt den Punkt, Ziehen an der eigenen Nadel verschiebt sie */
+function attachMapZoom(svg, { view = null, onView = null, onTap = null, pinSel = null, getPin = null, onPinDrag = null } = {}) {
+  let v = clampView(view || fullView()), mode = null, start = null, offset = { x: 0, y: 0 };
+  const pts = new Map();
+  const apply = () => { svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`); onView?.(v); };
+  const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: v.x + (cx - r.left) / r.width * v.w, y: v.y + (cy - r.top) / r.height * v.h }; };
+  const zoomAt = (factor, cx, cy) => {
+    const p = toSvg(cx, cy), w = Math.max(MAP_MIN_W, Math.min(MAP_GEO.w, v.w / factor)), f = v.w / w;
+    v = clampView({ w, x: p.x - (p.x - v.x) / f, y: p.y - (p.y - v.y) / f }); apply();
+  };
+  svg.onpointerdown = e => {
+    e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch { /* synthetische Ereignisse */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      const onPin = pinSel && e.target.closest?.(pinSel), p = toSvg(e.clientX, e.clientY), pin = onPin && getPin?.();
+      mode = onPin ? 'pin' : 'tap'; offset = pin ? { x: pin.x - p.x, y: pin.y - p.y } : { x: 0, y: 0 };
+      start = { x: e.clientX, y: e.clientY, t: Date.now(), v: { ...v } };
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      mode = 'pinch'; start = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, m: toSvg((a.x + b.x) / 2, (a.y + b.y) / 2), v: { ...v } };
+    }
+  };
+  svg.onpointermove = e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'pin') { const p = toSvg(e.clientX, e.clientY); onPinDrag?.({ x: p.x + offset.x, y: p.y + offset.y }); return; }
+    if (mode === 'tap' && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) mode = 'pan';
+    if (mode === 'pan') {
+      const r = svg.getBoundingClientRect();
+      v = clampView({ w: start.v.w, x: start.v.x - (e.clientX - start.x) / r.width * start.v.w, y: start.v.y - (e.clientY - start.y) / r.height * start.v.h }); apply();
+    } else if (mode === 'pinch' && pts.size >= 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (!d) return;
+      const w = Math.max(MAP_MIN_W, Math.min(MAP_GEO.w, start.v.w * start.d / d)), h = w * MAP_GEO.h / MAP_GEO.w;
+      const r = svg.getBoundingClientRect(), mx = ((a.x + b.x) / 2 - r.left) / r.width, my = ((a.y + b.y) / 2 - r.top) / r.height;
+      v = clampView({ w, x: start.m.x - mx * w, y: start.m.y - my * h }); apply();
+    }
+  };
+  const end = e => {
+    if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId);
+    if (mode === 'tap' && !pts.size && Date.now() - start.t < 700) onTap?.(toSvg(e.clientX, e.clientY));
+    if (!pts.size) mode = null; else if (mode === 'pinch') mode = 'done';   // nach dem Zoomen kein versehentlicher Pin
+  };
+  svg.onpointerup = end;
+  svg.onpointercancel = e => { pts.delete(e.pointerId); if (!pts.size) mode = null; };
+  svg.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); };
+  const center = f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); };
+  return { zoomIn: () => center(1.6), zoomOut: () => center(1 / 1.6), reset: () => { v = fullView(); apply(); }, get view() { return v; } };
+}
+const ICON_PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const ICON_MINUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+/* Kleine Übersichtskarte unten links, solange gezoomt ist: zeigt, wo der Ausschnitt liegt */
+function mapInsetHtml() {
+  const land = (mapSvgInner || '').match(/<path class="ch-land" d="([^"]+)"/)?.[1] || '';
+  return `<svg class="map-inset hidden" viewBox="0 0 ${MAP_GEO.w} ${MAP_GEO.h}" aria-hidden="true"><path class="mi-land" d="${land}"/><rect class="mi-view" x="0" y="0" width="${MAP_GEO.w}" height="${MAP_GEO.h}"/></svg>`;
+}
+function mapZoomButtons(zoomed) {
+  return `<div class="map-zoom"><button type="button" data-zoom="in" aria-label="Hineinzoomen">${ICON_PLUS}</button><button type="button" data-zoom="out" aria-label="Herauszoomen" ${zoomed ? '' : 'disabled'}>${ICON_MINUS}</button><button type="button" data-zoom="reset" class="map-zoom-all ${zoomed ? '' : 'hidden'}">Ganze Karte</button></div>`;
+}
+function bindZoomButtons(wrap, ctl) {
+  wrap?.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { ctl[{ in: 'zoomIn', out: 'zoomOut', reset: 'reset' }[b.dataset.zoom]](); });
+}
+function syncZoomButtons(wrap, v) {
+  const zoomed = v.w < MAP_GEO.w - 1;
+  const inset = wrap?.querySelector('.map-inset'), r = inset?.querySelector('.mi-view');
+  if (inset) { inset.classList.toggle('hidden', !zoomed); r.setAttribute('x', v.x.toFixed(1)); r.setAttribute('y', v.y.toFixed(1)); r.setAttribute('width', v.w.toFixed(1)); r.setAttribute('height', v.h.toFixed(1)); }
+  const out = wrap?.querySelector('[data-zoom="out"]'); if (out) out.disabled = !zoomed;
+  wrap?.querySelector('[data-zoom="reset"]')?.classList.toggle('hidden', !zoomed);
+  const inn = wrap?.querySelector('[data-zoom="in"]'); if (inn) inn.disabled = v.w <= MAP_MIN_W + 1;
 }
 /* Kartennadel: Spitze genau auf dem Punkt, oben ein Kreis mit Emoji oder Punkt */
 function pinMarker(lat, lon, { label = '', cls = '', size = 1, color = '' } = {}) {
@@ -2211,34 +2297,45 @@ function bindAngleGame() {
 
 /* Handy: Pin auf der Karte. Tippen setzt den Pin, Ziehen verschiebt ihn */
 let pinDraft = null;           // { qid, lat, lon }
+let pinView = null;            // { qid, v }: Ausschnitt bleibt beim Neuzeichnen erhalten
+const PIN_HELP_EMPTY = 'Tippt auf die Karte, um euren Pin zu setzen. Mit zwei Fingern oder + zoomt ihr hinein.';
+const PIN_HELP_SET = 'Zum Verschieben die Nadel ziehen. Ein Finger verschiebt die Karte, zwei Finger zoomen.';
+const myPinMarker = (lat, lon, v) => pinMarker(lat, lon, { label: teamEmoji(getTeam(current.teamId)) || '', size: 1.6 * viewScale(v), cls: 'is-mine' });
+/* Das Markup bleibt pro Frage immer gleich (Nadel und Ausschnitt setzt bindPinGame), damit ein Neuzeichnen
+   der Handy-Ansicht eine laufende Zoom- oder Ziehbewegung nie unterbricht */
 function pinGameHtml() {
-  const d = pinDraft?.qid === activeQuestion?.id ? pinDraft : null, me = getTeam(current.teamId);
-  return `<div class="pin-game"><div class="pin-map">${mapSvg(d ? pinMarker(d.lat, d.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '', { attrs: 'id="pinSvg"' })}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
-    <p class="pin-help" id="pinHelp">${d ? 'Ziehen verschiebt den Pin.' : 'Tippt auf die Karte, um euren Pin zu setzen.'}</p>
-    <button id="pinSubmit" class="btn primary big full" type="button" ${d ? '' : 'disabled'}>Pin abgeben</button></div>`;
+  return `<div class="pin-game"><div class="pin-map is-zoomable" id="pinWrap">${mapSvg('', { attrs: 'id="pinSvg"' })}${mapZoomButtons(false)}${mapInsetHtml()}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
+    <p class="pin-help" id="pinHelp">${PIN_HELP_EMPTY}</p>
+    <button id="pinSubmit" class="btn primary big full" type="button" disabled>Pin abgeben</button></div>`;
 }
-function svgPoint(svg, e) { const m = svg.getScreenCTM(); if (!m) return null; const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(m.inverse()); }
 function bindPinGame() {
   const svg = $('pinSvg'), q = activeQuestion; if (!svg || !q) return;
-  let down = false;
-  const place = e => {
-    const v = svgPoint(svg, e); if (!v) return;
-    const g = mapToGeo(Math.max(0, Math.min(MAP_GEO.w, v.x)), Math.max(0, Math.min(MAP_GEO.h, v.y)));
-    pinDraft = { qid: q.id, lat: g.lat, lon: g.lon };
+  const redraw = v => {
     svg.querySelector('.map-pin.is-mine')?.remove();
-    svg.insertAdjacentHTML('beforeend', pinMarker(g.lat, g.lon, { label: teamEmoji(getTeam(current.teamId)) || '', size: 1.6, cls: 'is-mine' }));
-    $('pinSubmit').disabled = false; $('pinHelp').textContent = 'Ziehen verschiebt den Pin.';
+    if (pinDraft?.qid === q.id) svg.insertAdjacentHTML('beforeend', myPinMarker(pinDraft.lat, pinDraft.lon, v));
   };
-  svg.onpointerdown = e => { e.preventDefault(); down = true; try { svg.setPointerCapture(e.pointerId); } catch { /* egal */ } place(e); };
-  svg.onpointermove = e => { if (down) place(e); };
-  svg.onpointerup = svg.onpointercancel = () => { down = false; };
+  const place = p => {
+    const g = mapToGeo(Math.max(0, Math.min(MAP_GEO.w, p.x)), Math.max(0, Math.min(MAP_GEO.h, p.y)));
+    pinDraft = { qid: q.id, lat: g.lat, lon: g.lon }; redraw(ctl.view);
+    $('pinSubmit').disabled = false; $('pinHelp').textContent = PIN_HELP_SET;
+  };
+  const ctl = attachMapZoom(svg, {
+    view: pinView?.qid === q.id ? pinView.v : null,
+    onView: v => { pinView = { qid: q.id, v }; redraw(v); syncZoomButtons($('pinWrap'), v); },
+    onTap: place, onPinDrag: place, pinSel: '.map-pin.is-mine',
+    getPin: () => pinDraft?.qid === q.id ? geoToMap(pinDraft.lat, pinDraft.lon) : null,
+  });
+  bindZoomButtons($('pinWrap'), ctl);
+  /* Gespeicherten Ausschnitt und Nadel wiederherstellen */
+  const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(1)} ${v0.y.toFixed(1)} ${v0.w.toFixed(1)} ${v0.h.toFixed(1)}`); syncZoomButtons($('pinWrap'), v0);
+  if (pinDraft?.qid === q.id) { redraw(v0); $('pinSubmit').disabled = false; $('pinHelp').textContent = PIN_HELP_SET; }
   $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; $('pinSubmit').disabled = true; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
 }
 /* Handy nach der Abgabe und mit Lösung */
 function geoSubmittedHtml(q, mine, gm) {
   if (isAngle(q)) { const n = parseNumber(mine); return `<div class="submitted ${gm}"><div class="ans">${n == null ? '(leer)' : fmtDeg(n)}</div>${receivedMark(gm)}</div>`; }
-  const g = parseGeo(mine), me = getTeam(current.teamId);
-  return `<div class="pin-map is-small">${mapSvg(g ? pinMarker(g.lat, g.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '')}</div><div class="submitted ${gm}">${receivedMark(gm)}</div>`;
+  const g = parseGeo(mine), v = g ? fitView([geoToMap(g.lat, g.lon)], MAP_GEO.w / 2) : fullView();
+  return `<div class="pin-map is-small">${mapSvg(g ? myPinMarker(g.lat, g.lon, v) : '', { view: v })}</div><div class="submitted ${gm}">${receivedMark(gm)}</div>`;
 }
 function geoResultHtml(q, mine) {
   const me = getTeam(current.teamId);
@@ -2249,7 +2346,9 @@ function geoResultHtml(q, mine) {
       <div class="est-row sol"><span>Lösung</span><b>${safe(ui.solution.text || '')}</b></div>${n != null && t != null ? `<p class="geo-off">${fmtDeg(Math.abs(n - t))} daneben</p>` : ''}</div>`;
   }
   const t = parseGeo(ui.solution.text), g = parseGeo(mine);
-  return `<div class="geo-result"><div class="pin-map is-small">${mapSvg((g ? pinMarker(g.lat, g.lon, { label: teamEmoji(me) || '', size: 1.6, cls: 'is-mine' }) : '') + (t ? pinMarker(t.lat, t.lon, { cls: 'is-solution', size: 1.6 }) : ''))}</div>
+  /* Ausschnitt so, dass eigene Nadel und Lösung gut zu sehen sind */
+  const v = fitView([g, t].filter(Boolean).map(p => geoToMap(p.lat, p.lon)), MAP_GEO.w / 3), s = viewScale(v);
+  return `<div class="geo-result"><div class="pin-map is-small">${mapSvg((g && t ? `<line class="map-dist" x1="${geoToMap(g.lat, g.lon).x.toFixed(1)}" y1="${geoToMap(g.lat, g.lon).y.toFixed(1)}" x2="${geoToMap(t.lat, t.lon).x.toFixed(1)}" y2="${geoToMap(t.lat, t.lon).y.toFixed(1)}" style="--c:var(--ink)"/>` : '') + (g ? myPinMarker(g.lat, g.lon, v) : '') + (t ? pinMarker(t.lat, t.lon, { cls: 'is-solution', size: 1.6 * s }) : ''), { view: v })}</div>
     <div class="est-row sol"><span>Lösung</span><b>${safe(pinSolutionLabel(ui.solution.text))}</b></div>${g && t ? `<p class="geo-off">Euer Pin: ${fmtKm(geoKm(g, t))} daneben</p>` : '<p class="geo-off">Kein Pin abgegeben</p>'}</div>`;
 }
 function estResultHtml(q, mine) {
@@ -3249,7 +3348,7 @@ function questionEditorHtml(q, ci, qi) {
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'angle' ? `<label for="ang-${key}">Lösung</label><input id="ang-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 37 (Grad) oder 12 % (Steigung)"><p class="est-note" data-ang-note="${key}">${angleTarget(q.correct_answer) != null ? `Die Teams treffen ${safe(angleSolutionLabel(q.correct_answer))}. ` : ''}0° ist flach, 90° senkrecht. Die Teams legen das Handy hin und heben es an einer Kante an. Eine Steigung in % wird in Grad umgerechnet.</p>`
-    : q.format === 'pin' ? `<label>Lösung auf der Karte</label><div class="pin-edit">${mapSvg(q.pinLat != null ? pinMarker(q.pinLat, q.pinLon, { cls: 'is-solution', size: 1.2 }) : '', { attrs: `data-pinmap="${key}"` })}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
+    : q.format === 'pin' ? `<label>Lösung auf der Karte</label><div class="pin-edit pin-map is-zoomable">${mapSvg(q.pinLat != null ? pinMarker(q.pinLat, q.pinLon, { cls: 'is-solution', size: 1.2 }) : '', { attrs: `data-pinmap="${key}"` })}${mapZoomButtons(false)}${mapInsetHtml()}<span class="map-credit">Karte: BFS GEOSTAT</span></div>
       <p class="est-note" data-pin-note="${key}">${q.pinLat != null ? 'Tippe erneut auf die Karte, um den Punkt zu verschieben.' : 'Tippe auf die Karte, um die Lösung zu setzen.'}</p>
       <div class="est-fields"><div><label for="pl-${key}">Name des Orts <span class="label-opt">erscheint mit der Lösung</span></label><input id="pl-${key}" data-q="${key}:pinLabel" value="${safe(q.pinLabel || '')}" placeholder="z.B. Grindelwald"></div><div><label for="pc-${key}">Koordinaten <span class="label-opt">genauer</span></label><input id="pc-${key}" data-pincoords="${key}" value="${q.pinLat != null ? geoText(q.pinLat, q.pinLon) : ''}" placeholder="z.B. 46.6242, 8.0414"></div></div>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
@@ -3329,14 +3428,17 @@ function renderCategoryEditors() {
     el.oninput = handler; if (el.tagName === 'SELECT') el.onchange = handler;
   });
   root.querySelectorAll('[data-pinmap]').forEach(svg => {
-    const [ci, qi] = svg.dataset.pinmap.split(':').map(Number);
+    const [ci, qi] = svg.dataset.pinmap.split(':').map(Number), wrap = svg.closest('.pin-edit');
+    const q = () => builderState.categories[ci].questions[qi];
+    const redraw = v => { svg.querySelector('.map-pin')?.remove(); if (q().pinLat != null) svg.insertAdjacentHTML('beforeend', pinMarker(q().pinLat, q().pinLon, { cls: 'is-solution', size: 1.2 * viewScale(v) })); };
     const setPin = (lat, lon) => {
-      const q = builderState.categories[ci].questions[qi]; q.pinLat = lat; q.pinLon = lon; markDirty();
-      svg.querySelector('.map-pin')?.remove(); svg.insertAdjacentHTML('beforeend', pinMarker(lat, lon, { cls: 'is-solution', size: 1.2 }));
-      const n = root.querySelector(`[data-pin-note="${ci}:${qi}"]`); if (n) n.textContent = 'Tippe erneut auf die Karte, um den Punkt zu verschieben.';
+      q().pinLat = lat; q().pinLon = lon; markDirty(); redraw(ctl.view);
+      const n = root.querySelector(`[data-pin-note="${ci}:${qi}"]`); if (n) n.textContent = 'Tippe erneut auf die Karte oder ziehe die Nadel, um den Punkt zu verschieben. Mausrad oder + zoomt.';
       const f = root.querySelector(`[data-pincoords="${ci}:${qi}"]`); if (f && document.activeElement !== f) f.value = geoText(lat, lon);
     };
-    svg.onpointerdown = e => { const v = svgPoint(svg, e); if (!v) return; const g = mapToGeo(v.x, v.y); setPin(g.lat, g.lon); };
+    const fromMap = p => { const g = mapToGeo(p.x, p.y); setPin(g.lat, g.lon); };
+    const ctl = attachMapZoom(svg, { onTap: fromMap, onPinDrag: fromMap, pinSel: '.map-pin', getPin: () => q().pinLat != null ? geoToMap(q().pinLat, q().pinLon) : null, onView: v => { redraw(v); syncZoomButtons(wrap, v); } });
+    bindZoomButtons(wrap, ctl);
     svg._setPin = setPin;
   });
   root.querySelectorAll('[data-pincoords]').forEach(el => el.oninput = () => {

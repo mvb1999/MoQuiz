@@ -67,14 +67,41 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('button.qcell[aria-label="Geografie 400 Punkte"]'); await sleep(1100);
     expect(await screen.isVisible('.geo-map svg.ch-map .ch-land'), 'Beamer zeigt keine Karte');
     expect(await p1.isVisible('#pinSvg .ch-land') && await p1.isDisabled('#pinSubmit'), 'Handy: Karte fehlt oder Knopf aktiv');
-    await tapGeo(p1, 46.9, 7.4); await sleep(150); await tapGeo(p1, 46.63, 8.05); await sleep(200);
+    const vbW = p => p.$eval('#pinSvg', s => +s.getAttribute('viewBox').split(' ')[2]);
+    const vbX = p => p.$eval('#pinSvg', s => +s.getAttribute('viewBox').split(' ')[0]);
+    /* Zoom mit + und Pin genau setzen; die Nadel lässt sich ziehen */
+    await tapGeo(p1, 46.9, 7.4); await sleep(150);
+    await p1.click('#pinWrap [data-zoom="in"]'); await sleep(100); await p1.click('#pinWrap [data-zoom="in"]'); await sleep(150);
+    expect(await vbW(p1) < 450 && await p1.isVisible('#pinWrap [data-zoom="reset"]'), 'Zoom mit + klappt nicht: ' + await vbW(p1));
+    const head = await p1.$eval('#pinSvg .map-pin.is-mine path', el => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * .35 }; }).catch(() => null);
+    if (head) { await p1.mouse.move(head.x, head.y); await p1.mouse.down(); await p1.mouse.move(head.x + 25, head.y + 10, { steps: 4 }); await p1.mouse.up(); await sleep(150); }
+    await tapGeo(p1, 46.6242, 8.0414); await sleep(200);
     expect(await p1.locator('#pinSvg .map-pin').count() === 1, 'mehr als ein Pin');
-    await shot(p1, 'w04-handy-karte');
+    await shot(p1, 'w04-handy-karte-zoom');
     await p1.click('#pinSubmit'); await sleep(300);
+    /* Zwei Finger zoomen (ohne Pin zu setzen), ein Finger verschiebt die Karte */
+    const pinch = await p2.$eval('#pinSvg', svg => {
+      const r = svg.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      const ev = (type, id, x) => svg.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: cy, pointerType: 'touch', isPrimary: id === 1, bubbles: true, cancelable: true }));
+      ev('pointerdown', 1, cx - 20); ev('pointerdown', 2, cx + 20);
+      for (let i = 1; i <= 6; i++) { ev('pointermove', 1, cx - 20 - i * 15); ev('pointermove', 2, cx + 20 + i * 15); }
+      ev('pointerup', 1, cx - 110); ev('pointerup', 2, cx + 110);
+      return +svg.getAttribute('viewBox').split(' ')[2];
+    });
+    expect(pinch < 600 && await p2.locator('#pinSvg .map-pin').count() === 0, 'Zwei-Finger-Zoom: ' + pinch);
+    const x0 = await vbX(p2);
+    await p2.$eval('#pinSvg', svg => {
+      const r = svg.getBoundingClientRect(), y = r.y + r.height / 2;
+      const ev = (type, x) => svg.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true }));
+      ev('pointerdown', r.x + 200); for (let i = 1; i <= 5; i++) ev('pointermove', r.x + 200 - i * 20); ev('pointerup', r.x + 100);
+    });
+    expect(await vbX(p2) > x0 + 5 && await p2.locator('#pinSvg .map-pin').count() === 0, 'Verschieben mit einem Finger klappt nicht');
+    await p2.click('#pinWrap [data-zoom="reset"]'); await sleep(150);
+    expect(await vbW(p2) === 1024, '«Ganze Karte» setzt nicht zurück');
     await tapGeo(p2, 47.37, 8.54); await p2.click('#pinSubmit'); await sleep(300);
     await tapGeo(p3, 46.2, 6.15); await p3.click('#pinSubmit'); await sleep(1400);
-    const s1 = sub('Quizzards').answer_text;
-    expect(/^46\.6\d+, 8\.0\d+$/.test(s1), 'Pin-Antwort: ' + s1);
+    const s1 = sub('Quizzards').answer_text, [la, lo] = s1.split(',').map(Number);
+    expect(Math.abs(la - 46.6242) < 0.004 && Math.abs(lo - 8.0414) < 0.006, 'Pin nach dem Zoomen nicht genau: ' + s1);
     expect((await host.textContent('#hostQuestion .submission:has-text("Quizzards")')).includes('Am nächsten'), 'Host: kein «Am nächsten»');
     expect(await screen.locator('.geo-map .map-pin').count() === 3, 'Beamer: Pins fehlen');
     await host.click('text=Lösung allen zeigen'); await sleep(800);

@@ -1441,15 +1441,17 @@ body.beamer-dark[data-mode=screen] .scr-q .chip.pink,body.beamer-dark[data-mode=
    ===================================================================== */
 /* Schweizer Karte (Quelle BFS GEOSTAT) */
 .ch-map{display:block;width:100%;height:auto;overflow:visible}
-.ch-map .ch-land{fill:#fff;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}
-.ch-map .ch-kantone{fill:none;stroke:#cdc4b5;stroke-width:1.1;stroke-linejoin:round}
+/* Linien bleiben beim Zoomen gleich dünn */
+.ch-map .ch-land,.ch-map .ch-kantone,.ch-map .ch-seen,.map-dist{vector-effect:non-scaling-stroke}
+.ch-map .ch-land{fill:#fff;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round}
+.ch-map .ch-kantone{fill:none;stroke:#cdc4b5;stroke-width:1;stroke-linejoin:round}
 .ch-map .ch-seen{fill:#bcd8fb;stroke:#86ade0;stroke-width:.8}
 .map-pin path{fill:var(--pin,var(--pink));stroke:var(--ink);stroke-width:2.4;stroke-linejoin:round}
 .map-pin circle{fill:#fff;stroke:var(--ink);stroke-width:2}
 .map-pin text{font-size:22px}
 .map-pin.is-solution path{fill:var(--yellow)}
 .map-pin.is-mine path{fill:var(--pink)}
-.map-dist{stroke:var(--c);stroke-width:3;stroke-dasharray:8 7;opacity:.85}
+.map-dist{stroke:var(--c);stroke-width:2.5;stroke-dasharray:7 6;opacity:.85}
 .map-credit{display:block;text-align:right;font-size:11px;color:var(--muted);margin-top:2px}
 /* Winkelmesser */
 .ag-arc{display:block;width:100%;height:auto;max-height:100%;overflow:visible}
@@ -1514,3 +1516,18 @@ body.beamer-dark[data-mode=screen] .scr-q .chip.pink,body.beamer-dark[data-mode=
 /* Dunkler Beamer */
 body.beamer-dark[data-mode=screen] .geo-row{background:#2a2620;color:#f3eee5}
 body.beamer-dark[data-mode=screen] .geo-row.is-best{background:var(--yellow);color:#111}
+
+/* Zoombare Karte (Handy und Editor): Ausschnitt mit Rand, Knöpfe oben rechts */
+.pin-map.is-zoomable{overflow:hidden}
+.pin-map.is-zoomable .ch-map{overflow:hidden;border-radius:12px;background:#e8e2d6}
+.pin-map.is-small .ch-map{overflow:hidden;border-radius:12px;background:#e8e2d6}
+.map-zoom{position:absolute;top:12px;right:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.map-zoom button{appearance:none;width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:var(--ink);display:grid;place-items:center;box-shadow:0 1px 4px rgba(17,17,17,.22);cursor:pointer;padding:0}
+.map-zoom button svg{width:20px;height:20px}
+.map-zoom button:disabled{opacity:.4;cursor:default}
+.map-zoom .map-zoom-all{width:auto;height:36px;border-radius:999px;padding:0 14px;font:700 13px/1 inherit}
+.map-zoom .map-zoom-all.hidden{display:none}
+.map-inset{position:absolute;left:14px;bottom:30px;width:96px;height:auto;background:rgba(255,255,255,.92);border-radius:8px;padding:4px;box-shadow:0 1px 4px rgba(17,17,17,.2);pointer-events:none}
+.map-inset.hidden{display:none}
+.mi-land{fill:#f3eee5;stroke:var(--ink);stroke-width:1;vector-effect:non-scaling-stroke}
+.mi-view{fill:rgba(240,111,198,.25);stroke:var(--pink);stroke-width:1.5;vector-effect:non-scaling-stroke}

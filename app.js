@@ -927,7 +927,7 @@ let drawnState = [];   // ausgeloste Teams des Raums (besetzt oder frei); teamsS
 let boardQuizId = null, boardCategories = [], boardQuestions = [], usedQuestionIds = new Set();
 let activeQuestion = null, activeCategory = null, hostQuestionDetails = null, hostSubmissions = [], mySubmission = null;
 let draftAnswer = '', activeRoundKey = null, autoSubmitBusy = false;
-let refreshBusy = false, refreshAgain = false, refreshFailed = false, pendingTeamQuestion = null, submittedRound = null;
+let refreshBusy = false, refreshAgain = false, refreshFailed = false, pendingTeamQuestion = null, submittedRound = null, submittedAt = 0;
 let builderState = null, builderReturn = 'home', builderDirty = false, builderOpen = new Set();
 let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
@@ -1411,6 +1411,7 @@ async function refreshState() {
   try { await ensureDb(); } catch { setLive(false); return; }
   if (refreshBusy) { refreshAgain = true; return; }
   refreshBusy = true;
+  const refreshStart = performance.now();
   try {
     const [{ data: room, error: re }, { data: teams, error: te }] = await Promise.all([
       db.from('rooms').select('*').eq('id', current.roomId).single(),
@@ -1454,6 +1455,9 @@ async function refreshState() {
     if (current.mode === 'player') {
       if (roomState.active_question_id) { const d = await rpc('get_my_submission', teamArgs()); mySubmission = d?.[0] || null; }
       else mySubmission = null;
+      /* Hat der Host dieselbe Frage nochmals geöffnet, ist die frühere Abgabe gelöscht: wieder abgeben lassen.
+         Nur wenn diese Abfrage nach der Abgabe begann, sonst wäre die Abgabe vielleicht nur noch nicht sichtbar. */
+      if (!mySubmission && submittedRound === activeRoundKey && refreshStart > submittedAt) submittedRound = null;
     }
     detectEffects(prevRoom);
     if (refreshFailed) { refreshFailed = false; setMsg(errorTarget(), ''); }
@@ -1503,6 +1507,7 @@ function syncQuizTitle() {
   if (t && t !== ui.quizTitle) { ui = { ...ui, quizTitle: t, rev: ui.rev + 1 }; storageSet(uiKey(), JSON.stringify(ui)); broadcastUi(); }
 }
 function onRoundChange(was, rk) {
+  submittedRound = null;
   draftAnswer = ''; listDraft = []; listPeers = {}; clearListStore(rk && current.mode === 'player' ? listStoreKey() : null); mySubmission = null; roundTotal = 0; lastRem = null; autoSubmitBusy = false; tempoDraft = null;
   if (current.mode === 'player') lastGrade = null;
   const isNew = rk && (!was || was.split(':')[0] !== rk.split(':')[0]);
@@ -2264,7 +2269,7 @@ function tiltListen() {
   window.addEventListener('deviceorientation', e => {
     const a = tiltOf(e); if (a == null) return;
     const t = performance.now(); tilt.samples.push({ t, a }); if (tilt.samples.length > 200) tilt.samples.splice(0, 80);
-    if (!tilt.live) { tilt.live = true; render(); }
+    if (!tilt.live) { tilt.live = true; if (tilt.state === 'none' && !draftAnswer.trim()) tilt.state = 'on'; render(); }
   });
   setTimeout(() => { if (!tilt.live && tilt.state === 'on') { tilt.state = 'none'; render(); } }, 2500);
 }
@@ -2290,8 +2295,9 @@ function bindAngleGame() {
   const btn = $('angleSubmit'); if (!btn) return;
   btn.onpointerdown = () => { angleSnap = tiltAt(); };
   btn.onclick = () => {
-    const a = angleSnap ?? tiltAt(); angleSnap = null; if (a == null) return;
-    btn.disabled = true; submitCurrentAnswer(false, (Math.round(a * 10) / 10).toFixed(1));
+    const a = angleSnap ?? tiltAt(); angleSnap = null;
+    if (a == null) { toast('Der Bewegungssensor liefert gerade keine Werte. Handy kurz bewegen und nochmals tippen.'); return; }
+    submitCurrentAnswer(false, (Math.round(a * 10) / 10).toFixed(1));
   };
 }
 
@@ -2329,7 +2335,7 @@ function bindPinGame() {
   /* Gespeicherten Ausschnitt und Nadel wiederherstellen */
   const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(1)} ${v0.y.toFixed(1)} ${v0.w.toFixed(1)} ${v0.h.toFixed(1)}`); syncZoomButtons($('pinWrap'), v0);
   if (pinDraft?.qid === q.id) { redraw(v0); $('pinSubmit').disabled = false; $('pinHelp').textContent = PIN_HELP_SET; }
-  $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; $('pinSubmit').disabled = true; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
+  $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
 }
 /* Handy nach der Abgabe und mit Lösung */
 function geoSubmittedHtml(q, mine, gm) {
@@ -3131,20 +3137,22 @@ function scheduleSettle(ms = 0, tries = 0) {
     refreshState();
   }, Math.max(0, ms) + 40);
 }
+const SUBMIT_BUTTONS = ['submitAnswer', 'angleSubmit', 'pinSubmit', 'colorSubmit', 'tempoSubmit'];
 async function submitCurrentAnswer(auto = false, text = null) {
   if (autoSubmitBusy || mySubmission || submittedRound === activeRoundKey) return;
   autoSubmitBusy = true;
   let answer = text ?? (colorTaskOf(activeQuestion) ? (colorDraft?.qid === activeQuestion.id && colorDraft.touched ? draftHex() : '') : isTempo(activeQuestion) ? tempoDraftAnswer()
     : isPin(activeQuestion) ? (pinDraft?.qid === activeQuestion.id ? geoText(pinDraft.lat, pinDraft.lon) : '') : draftAnswer);
   if (isFinalActive()) answer = `Einsatz ${myWager ?? 0} | ${answer}`;
-  const btn = $('submitAnswer'); if (btn) btn.disabled = true;
+  const btns = SUBMIT_BUTTONS.map($).filter(Boolean); btns.forEach(b => { b.disabled = true; });
   try {
     await rpc('submit_answer', teamArgs({ p_answer: answer }));
-    submittedRound = activeRoundKey; vibrate(30);
+    submittedRound = activeRoundKey; submittedAt = performance.now(); vibrate(30);
   } catch (e) {
     if (auto && /schon geantwortet/i.test(errText(e))) { /* ein anderes Handy des Teams war schneller */ }
     else showError(e);
-    if (btn) btn.disabled = false; if ($('colorSubmit')) $('colorSubmit').disabled = false; if ($('tempoSubmit')) $('tempoSubmit').disabled = false;
+    btns.forEach(b => { if (b.isConnected) b.disabled = false; });
+    if ($('pinSubmit') && pinDraft?.qid !== activeQuestion?.id) $('pinSubmit').disabled = true;   // ohne Pin bleibt er gesperrt
   } finally { autoSubmitBusy = false; }
   await refreshState();
 }

@@ -13,7 +13,7 @@ function runner(name) {
   return {
     async step(label, fn) {
       try { await fn(); passed++; console.log('OK  ', label); }
-      catch (e) { fails++; console.log('FAIL', label, '->', String(e.message || e).split('\n')[0]); }
+      catch (e) { fails++; console.log('FAIL', label, '->', (process.env.MOQUIZ_DEBUG ? String(e.message || e).split('\n').slice(0, 12).join(' | ') : String(e.message || e).split('\n')[0])); }
     },
     async shot(page, file, full = false) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, file + '.png'), fullPage: full }).catch(() => {}); },
     done() { console.log(`${name}: ${passed} bestanden, ${fails} fehlgeschlagen`); return fails; },

@@ -63,6 +63,25 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Vorschläge übernehmen'); await sleep(600);
     await host.click('text=Zurück zum Board'); await sleep(800);
   });
+  await step('Winkel: gleiche Frage nochmals öffnen und wieder abgeben', async () => {
+    /* Nochmals öffnen löscht die Antworten; die Handys müssen wieder abgeben können, auch zweimal hintereinander */
+    for (const [i, deg] of [[1, 12], [2, 48]]) {
+      await host.click('button.qcell[aria-label="Geografie 300 Punkte, gespielt"]'); await sleep(300);
+      if (await host.isVisible('#dlgOk')) await host.click('#dlgOk');
+      await sleep(1200);
+      await tiltPhone(p1, deg); await sleep(500);
+      expect(await p1.isVisible('#angleSubmit:not([disabled])'), `Runde ${i + 1}: Knopf «Winkel abgeben» fehlt oder ist gesperrt`);
+      if (i === 2) {   /* Abgabe scheitert einmal (z. B. Funkloch): Knopf muss wieder frei werden */
+        W.failNext = { submit_answer: 1 }; await p1.click('#angleSubmit'); await sleep(800);
+        expect(await p1.isVisible('#angleSubmit:not([disabled])'), 'Nach einem Fehler bleibt «Winkel abgeben» gesperrt');
+      }
+      await p1.click('#angleSubmit'); await sleep(1200);
+      const a = parseFloat(sub('Quizzards')?.answer_text);
+      expect(Math.abs(a - deg) < 0.6, `Runde ${i + 1}: Abgabe nicht angekommen (${sub('Quizzards')?.answer_text})`);
+      expect(await p1.isVisible('.geo-submitted, .submitted'), `Runde ${i + 1}: Handy zeigt die Abgabe nicht`);
+      await host.click('text=Zurück zum Board'); await sleep(800);
+    }
+  });
   await step('Karte: Pin setzen, verschieben und abgeben', async () => {
     await host.click('button.qcell[aria-label="Geografie 400 Punkte"]'); await sleep(1100);
     expect(await screen.isVisible('.geo-map svg.ch-map .ch-land'), 'Beamer zeigt keine Karte');

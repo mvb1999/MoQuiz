@@ -182,6 +182,8 @@ function createWorld() {
       Object.assign(r, { active_question_id: q.id, active_team_id: a.p_team_id || null, rebound: false, question_revealed: false, question_paused: false, paused_remaining_seconds: null, buzzer_winner_team_id: null });
       if (q.question_type === 'buzzer') Object.assign(r, { phase: 'buzzer', buzzer_open: true, buzzer_round: 1, question_ends_at: null, buzzer_opened_at: new Date().toISOString(), buzz_first_at: null });
       else Object.assign(r, { phase: 'question', buzzer_open: false, buzzer_round: 0, question_ends_at: new Date(now() + q.duration_seconds * 1000).toISOString() });
+      /* Wie in der Datenbank: Nochmals öffnen löscht die bisherigen Antworten zu dieser Frage */
+      for (const k of Object.keys(W.subs)) if (k.startsWith(r.id + ':' + q.id + ':')) delete W.subs[k];
       W.used[r.id].add(q.id); W.usedAt[r.id + ':' + q.id] = new Date().toISOString(); W.buzzed[r.id] = new Set(); W.startedAt[r.id] = now();
       if (!a.p_no_joker && q.question_type !== 'buzzer') {
         for (const t of Object.values(W.teams)) {
@@ -367,6 +369,7 @@ function createWorld() {
     });
     await context.exposeBinding('__mockRpc', async (src, n, a) => {
       const f = rpc[n]; if (!f) { console.log('MISSING RPC', n); return err('missing rpc ' + n); }
+      if (W.failNext?.[n]) { W.failNext[n]--; return err(W.failText || 'Netzwerkfehler'); }   // Tests: einmal scheitern lassen
       try { return JSON.parse(JSON.stringify(f(a))); } catch (e) { console.log('RPC ERROR', n, e); return err(String(e)); }
     });
     await context.exposeBinding('__mockSend', async (src, topic, event, payload) => {

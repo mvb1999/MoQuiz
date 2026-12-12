@@ -136,7 +136,7 @@ Die Tests laufen bei jedem Push automatisch auf GitHub (Reiter «Actions»). Ein
   cd tests && npm ci && npx playwright install chromium && npm test
   ```
   Mit `MOQUIZ_SHOTS=ordner npm test` werden zusätzlich Screenshots gespeichert.
-  `winkelkarte.test.js` simuliert den Bewegungssensor (mit Freigabe), prüft Abgabe, Ersatz ohne Sensor, Zoomen mit Knopf, zwei Fingern und Verschieben, das genaue Setzen nach dem Zoomen, Vorschläge, Winkelmesser und Karte auf dem Beamer (ohne Scrollen in 1080p und 720p), die Ergebnisse auf dem Handy und das Anlegen beider Formate im Editor.
+  `winkelkarte.test.js` simuliert den Bewegungssensor (mit Freigabe), prüft Abgabe, erneutes Abgeben nach «Nochmals öffnen» und nach einem Fehler, Ersatz ohne Sensor, Zoomen mit Knopf, zwei Fingern und Verschieben, das genaue Setzen nach dem Zoomen, Vorschläge, Winkelmesser und Karte auf dem Beamer (ohne Scrollen in 1080p und 720p), die Ergebnisse auf dem Handy und das Anlegen beider Formate im Editor.
   `feinschliff.test.js` prüft die Lobby mit einer Hauptaktion, «schon dran» in der Teamwahl, die Formatgruppen und die Board-Vorschau im Editor, die Anmeldung und das dunkle Beamer-Thema.
   `handy.test.js` prüft Häkchen und Färbung auf dem Handy, den Zeitbalken, die ausgeblendeten Nebenlinks, die Ansage, den Fokus im Teamwahl-Dialog, die Startseite über den QR-Code und die Steuerung aufs Handy.
   `schutz.test.js` prüft die Rückfragen, das Ändern bei Multiple Choice, die mündliche Buzzer-Wertung, den Beamer ohne Schlüssel in der Adresse, Fehler beim Feld, «Rückgängig» und den Entwurf.

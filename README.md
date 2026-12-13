@@ -20,7 +20,7 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 | `brand/` | Logo `moquiz-logo.svg` (gelbes, um 4 Grad gekipptes Etikett mit tanzenden Buchstaben in Fredoka Bold, als Pfade), Favicon als SVG («M» auf Gelb) und Apple-Touch-Icon. `brand/quelle/` enthält die Skripte, die Logo und Icons aus der Schrift erzeugen (`python3 brand/quelle/build_logo.py brand/moquiz-logo.svg`), samt Schrift und OFL-Lizenz |
 | `favicon.ico` | Favicon für Browser, die kein SVG-Icon laden (16, 32 und 48 px) |
 | `karten/schweiz.svg` | Schweizer Karte für die Kartenfrage (Landesfläche, Kantone, Seen; Quelle: Bundesamt für Statistik (BFS), GEOSTAT, generalisierte Grenzen 2026, aufbereitet im npm-Paket `swiss-maps`). Neu erzeugen: `npm pack swiss-maps@4.7.0 && tar xzf swiss-maps-4.7.0.tgz && python3 brand/quelle/build_map.py package/2026/ch-combined.json karten/schweiz.svg`. Die BFS-Daten sind frei nutzbar, die Quellenangabe ist Pflicht; sie steht unter jeder Karte. |
-| `fonts/` | Alte Haas Grotesk (Hausschrift) und Inter Tight als Ersatzschrift (OFL) |
+| `fonts/` | Alte Haas Grotesk, die Hausschrift (Regular und Bold); Ersatz ist Arial |
 
 ## Ablauf
 

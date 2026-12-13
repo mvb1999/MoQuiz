@@ -48,7 +48,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await screen.mouse.move(400, 400); await sleep(100);
     await screen.click('#scrTheme'); await sleep(300);
     const bg = await screen.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg === 'rgb(21, 19, 15)', 'Hintergrund: ' + bg);
+    expect(bg === 'rgb(16, 18, 23)', 'Hintergrund: ' + bg);
     await shot(screen, 'f02-beamer-dunkel-board');
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(1200);
     await p1.fill('#playerAnswer', 'Biel'); await p1.click('#submitAnswer'); await sleep(1400);

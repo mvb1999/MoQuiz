@@ -1,0 +1,536 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T11:44:29.735476+00:00",
+  "title": "Design System: MOQUIZ",
+  "extensions": {
+    "colorMeta": {
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Kreidegrau",
+        "canonical": "#eef0f4",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242527",
+          "#414244",
+          "#606164",
+          "#808286",
+          "#a3a5a8",
+          "#c8c9cc",
+          "#edeef1"
+        ]
+      },
+      "chalk-light": {
+        "role": "neutral",
+        "displayName": "Kreidegrau hell",
+        "canonical": "#f6f7f9",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#252526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#a4a5a6",
+          "#c8c9ca",
+          "#eeeef0"
+        ]
+      },
+      "chalk-fill": {
+        "role": "neutral",
+        "displayName": "Kreidegrau Fläche",
+        "canonical": "#e3e6ec",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242528",
+          "#404246",
+          "#5f6166",
+          "#808288",
+          "#a3a5aa",
+          "#c7c9cd",
+          "#edeef2"
+        ]
+      },
+      "chalk-fill-deep": {
+        "role": "neutral",
+        "displayName": "Kreidegrau Fläche tief",
+        "canonical": "#d6dae2",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#232529",
+          "#404247",
+          "#5e6167",
+          "#7f828a",
+          "#a2a5ac",
+          "#c6c9cf",
+          "#eceef3"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Haarlinie",
+        "canonical": "#dde1e7",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#232528",
+          "#404246",
+          "#5e6166",
+          "#7f8388",
+          "#a2a5aa",
+          "#c6c9ce",
+          "#eceff2"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Weiss",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Tinte",
+        "canonical": "#111111",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "slate": {
+        "role": "neutral",
+        "displayName": "Schiefer",
+        "canonical": "#5d636e",
+        "tonalRamp": [
+          "#090b0f",
+          "#22252b",
+          "#3e424a",
+          "#5c616b",
+          "#7c838e",
+          "#a0a5b0",
+          "#c4c9d2",
+          "#eaeff6"
+        ]
+      },
+      "stage-night": {
+        "role": "neutral",
+        "displayName": "Bühnennacht",
+        "canonical": "#101217",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242528",
+          "#404246",
+          "#5f6167",
+          "#7f8289",
+          "#a2a5ab",
+          "#c7c9ce",
+          "#eceef3"
+        ]
+      },
+      "stage-night-raised": {
+        "role": "neutral",
+        "displayName": "Bühnennacht erhöht",
+        "canonical": "#1b1e25",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#232529",
+          "#3f4248",
+          "#5e6169",
+          "#7e828b",
+          "#a1a5ad",
+          "#c6c9d0",
+          "#eceef4"
+        ]
+      },
+      "label-yellow": {
+        "role": "primary",
+        "displayName": "Etikett-Gelb",
+        "canonical": "#ffd426",
+        "tonalRamp": [
+          "#170700",
+          "#372100",
+          "#593d00",
+          "#7f5c00",
+          "#a67c00",
+          "#c5a200",
+          "#e5c761",
+          "#ffee9e"
+        ]
+      },
+      "label-yellow-soft": {
+        "role": "primary",
+        "displayName": "Etikett-Gelb hell",
+        "canonical": "#fff3bf",
+        "tonalRamp": [
+          "#0f0b00",
+          "#2b250b",
+          "#4a4221",
+          "#6b6139",
+          "#8e8353",
+          "#afa67c",
+          "#d2caa6",
+          "#f6efd1"
+        ]
+      },
+      "marker-pink": {
+        "role": "tertiary",
+        "displayName": "Marker-Pink",
+        "canonical": "#f36fc6",
+        "tonalRamp": [
+          "#200015",
+          "#460034",
+          "#701656",
+          "#9c2f7a",
+          "#c949a0",
+          "#e878c0",
+          "#ffa4e1",
+          "#ffd1ff"
+        ]
+      },
+      "marker-pink-soft": {
+        "role": "tertiary",
+        "displayName": "Marker-Pink hell",
+        "canonical": "#ffc4e8",
+        "tonalRamp": [
+          "#160510",
+          "#351b2c",
+          "#58354b",
+          "#7d516d",
+          "#a46f90",
+          "#c494b2",
+          "#e5bbd4",
+          "#ffe2f8"
+        ]
+      },
+      "right-green": {
+        "role": "secondary",
+        "displayName": "Richtig-Grün",
+        "canonical": "#8fd39a",
+        "tonalRamp": [
+          "#001001",
+          "#082d12",
+          "#204d2a",
+          "#387043",
+          "#52945f",
+          "#7db586",
+          "#a7d8ae",
+          "#d3fbd8"
+        ]
+      },
+      "right-green-soft": {
+        "role": "secondary",
+        "displayName": "Richtig-Grün hell",
+        "canonical": "#e1f4e3",
+        "tonalRamp": [
+          "#070d08",
+          "#1f2820",
+          "#3a453b",
+          "#576659",
+          "#778879",
+          "#9baa9c",
+          "#c0cdc1",
+          "#e7f2e8"
+        ]
+      },
+      "right-green-deep": {
+        "role": "secondary",
+        "displayName": "Richtig-Grün tief",
+        "canonical": "#2f9a4a",
+        "tonalRamp": [
+          "#001200",
+          "#003005",
+          "#00511b",
+          "#157531",
+          "#309a4b",
+          "#67bb75",
+          "#97dda1",
+          "#c6ffcd"
+        ]
+      },
+      "buzzer-orange": {
+        "role": "secondary",
+        "displayName": "Buzzer-Orange",
+        "canonical": "#ff7448",
+        "tonalRamp": [
+          "#250000",
+          "#4d0200",
+          "#791b00",
+          "#a73507",
+          "#d75022",
+          "#f57e59",
+          "#ffaa8a",
+          "#ffd6bb"
+        ]
+      },
+      "buzzer-orange-soft": {
+        "role": "secondary",
+        "displayName": "Buzzer-Orange hell",
+        "canonical": "#ffe3d8",
+        "tonalRamp": [
+          "#110906",
+          "#2e221d",
+          "#4e3e37",
+          "#715c54",
+          "#957c72",
+          "#b6a097",
+          "#d8c4bd",
+          "#fbeae4"
+        ]
+      },
+      "error-red": {
+        "role": "tertiary",
+        "displayName": "Fehler-Rot",
+        "canonical": "#e0453a",
+        "tonalRamp": [
+          "#270000",
+          "#500000",
+          "#7d0f0d",
+          "#ad2922",
+          "#de4439",
+          "#fc7668",
+          "#ffa495",
+          "#ffd1c3"
+        ]
+      },
+      "final-blue": {
+        "role": "secondary",
+        "displayName": "Finale-Blau",
+        "canonical": "#a7adff",
+        "tonalRamp": [
+          "#080722",
+          "#1f1f46",
+          "#3a3b6f",
+          "#57599a",
+          "#7579c6",
+          "#999ee3",
+          "#bec4ff",
+          "#e5eaff"
+        ]
+      },
+      "final-blue-soft": {
+        "role": "secondary",
+        "displayName": "Finale-Blau hell",
+        "canonical": "#e6e8ff",
+        "tonalRamp": [
+          "#0a0a11",
+          "#23242e",
+          "#40414e",
+          "#5e6071",
+          "#7f8095",
+          "#a2a3b6",
+          "#c6c8d8",
+          "#ecedfb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Beamer-Überschriften und Fragetext auf dem Beamer."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Fragetext auf Host und Handy, Seitentitel."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Kartentitel und Teamnamen."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Erklärungen und Hinweise."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Chips, Tags, Nebenangaben in normaler Schreibweise."
+      },
+      "numeric": {
+        "displayName": "Numeric",
+        "purpose": "Timer, Punkte und Ränge mit tabellarischen Ziffern."
+      }
+    },
+    "shadows": [
+      {
+        "name": "press",
+        "value": "3px 3px 0 #111",
+        "purpose": "Hauptknöpfe und Antwortknöpfe"
+      },
+      {
+        "name": "press-deep",
+        "value": "8px 8px 0 #111",
+        "purpose": "Board-Felder und Buzzer"
+      },
+      {
+        "name": "pressed",
+        "value": "inset 0 -3px 0 #111",
+        "purpose": "Gedrückter Zustand"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-snap",
+        "value": "cubic-bezier(.2,.8,.2,1)",
+        "purpose": "Rückmeldung auf Eingaben, Einblenden"
+      },
+      {
+        "name": "ease-move",
+        "value": "cubic-bezier(.5,0,.2,1)",
+        "purpose": "Elemente, die über die Bühne wandern (Auslosung)"
+      },
+      {
+        "name": "ease-reveal",
+        "value": "cubic-bezier(.2,.9,.3,1.15)",
+        "purpose": "Nur einzelne Auflösungsmomente auf dem Beamer"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tablet",
+        "value": "950px"
+      },
+      {
+        "name": "phablet",
+        "value": "700px"
+      },
+      {
+        "name": "phone",
+        "value": "560px"
+      },
+      {
+        "name": "small-phone",
+        "value": "420px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Hauptknopf",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Die eine Hauptaktion einer Ansicht, z. B. «Dieses Quiz spielen» oder «Antwort senden».",
+      "html": "<button class=\"ds-btn-primary\">Dieses Quiz spielen</button>",
+      "css": ".ds-btn-primary{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#ffd426;color:#111;border:2px solid #111;border-radius:999px;padding:12px 22px;box-shadow:3px 3px 0 #111;cursor:pointer;transition:transform .12s,box-shadow .12s}.ds-btn-primary:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111}.ds-btn-primary:active{transform:translate(3px,3px);box-shadow:0 0 0 #111}.ds-btn-primary:focus-visible{outline:3px solid #f36fc6;outline-offset:3px}"
+    },
+    {
+      "name": "Dunkler Knopf",
+      "kind": "button",
+      "refersTo": "button-dark",
+      "description": "Hauptaktion der Host-Lobby, z. B. «Beamer-Ansicht öffnen».",
+      "html": "<button class=\"ds-btn-dark\">Beamer-Ansicht öffnen</button>",
+      "css": ".ds-btn-dark{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#111;color:#fff;border:2px solid #111;border-radius:999px;padding:12px 22px;cursor:pointer}.ds-btn-dark:hover{background:#2a2d33}.ds-btn-dark:active{transform:translateY(1px)}.ds-btn-dark:focus-visible{outline:3px solid #f36fc6;outline-offset:3px}"
+    },
+    {
+      "name": "Textknopf",
+      "kind": "button",
+      "refersTo": "chip",
+      "description": "Alle Nebenaktionen: ohne Fläche und Rahmen.",
+      "html": "<button class=\"ds-btn-text\">Zurück zum Board</button>",
+      "css": ".ds-btn-text{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:15px;background:transparent;color:#111;border:0;border-radius:999px;padding:10px 14px;cursor:pointer}.ds-btn-text:hover{background:#e3e6ec}.ds-btn-text:active{background:#d6dae2}.ds-btn-text:focus-visible{outline:3px solid #f36fc6;outline-offset:2px}"
+    },
+    {
+      "name": "Eingabefeld",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Antwort, Raumcode, Teamname.",
+      "html": "<input class=\"ds-input\" placeholder=\"Antwort eingeben\">",
+      "css": ".ds-input{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-size:17px;background:#eef0f4;color:#111;border:2px solid transparent;border-radius:12px;padding:12px 14px;width:260px}.ds-input::placeholder{color:#646a75}.ds-input:hover{background:#e3e6ec}.ds-input:focus-visible{outline:3px solid #f36fc6;outline-offset:2px;background:#fff}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Kleine Angaben wie Fragetyp oder Punkte.",
+      "html": "<span class=\"ds-chip\">Schätzfrage</span> <span class=\"ds-chip ds-chip-cat\">Geografie</span>",
+      "css": ".ds-chip{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:13px;display:inline-block;background:#e3e6ec;color:#111;border-radius:999px;padding:4px 10px}.ds-chip-cat{background:#f36fc6}"
+    },
+    {
+      "name": "Karte",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Die eine kräftige Fläche pro Ansicht.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Teams</h3><p class=\"ds-card-body\">3 Teams sind beigetreten.</p></div>",
+      "css": ".ds-card{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;background:#fff;border-radius:24px;padding:28px;max-width:320px}.ds-card-title{margin:0 0 8px;font-size:20px}.ds-card-body{margin:0;color:#5d636e;line-height:1.45}"
+    },
+    {
+      "name": "Board-Feld",
+      "kind": "custom",
+      "refersTo": "board-cell",
+      "description": "Signatur: Feld auf dem Board mit Punkten, drückbar.",
+      "html": "<button class=\"ds-cell\">300</button> <button class=\"ds-cell ds-used\" disabled>200</button>",
+      "css": ".ds-cell{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:40px;letter-spacing:-.04em;width:150px;height:96px;background:#fff;color:#111;border:2px solid #111;border-radius:14px;box-shadow:8px 8px 0 #111;cursor:pointer;transition:transform .12s,box-shadow .12s}.ds-cell:hover{transform:translate(-2px,-2px);box-shadow:10px 10px 0 #111}.ds-cell:active{transform:translate(6px,6px);box-shadow:2px 2px 0 #111}.ds-cell:focus-visible{outline:3px solid #f36fc6;outline-offset:4px}.ds-used{color:#9ba1ab;background:transparent;border:2px dashed rgba(17,17,17,.22);box-shadow:none;font-size:24px;cursor:default}"
+    },
+    {
+      "name": "Buzzer",
+      "kind": "custom",
+      "description": "Signatur: grosser runder Knopf auf dem Handy.",
+      "html": "<button class=\"ds-buzzer\">Buzz</button>",
+      "css": ".ds-buzzer{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:34px;width:180px;height:180px;border-radius:50%;background:#ff7448;color:#111;border:3px solid #111;box-shadow:8px 8px 0 #111;cursor:pointer}.ds-buzzer:active{transform:translate(6px,6px);box-shadow:2px 2px 0 #111}.ds-buzzer:focus-visible{outline:3px solid #f36fc6;outline-offset:4px}.ds-buzzer:disabled{background:#d3d7de;color:#6e737c;border-color:#6e737c;box-shadow:none}"
+    },
+    {
+      "name": "Zeitbalken",
+      "kind": "custom",
+      "description": "Restzeit als stufenlos laufender Balken.",
+      "html": "<div class=\"ds-tbar\"><i></i></div>",
+      "css": ".ds-tbar{width:300px;height:14px;background:#dde1e7;border-radius:999px;overflow:hidden}.ds-tbar i{display:block;height:100%;width:100%;background:#8fd39a;transform:scaleX(.62);transform-origin:left center}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Die Quizbühne im Pub",
+    "overview": "Der Beamer ist die Bühne, das Handy ist der Buzzer, der Host ist der Quizmaster. Alles, was an die Wand kommt, muss aus der letzten Reihe einer Bar lesbar sein: grosse, fette Grotesk, klare Flächen, wenige Farben mit fester Bedeutung. Das Handy ist ein Werkzeug für einen Griff: eine Frage, ein Eingabefeld, ein grosser Knopf, eine wortlose Rückmeldung.\n\nDie Stimmung ist Pub-Quiz: clever, trocken, eher erwachsen. Spannung entsteht durch Inhalt, Timing und Auflösung, nicht durch Dauerbewegung oder Effekte. Die verspielte Note trägt das gekippte gelbe Logo-Etikett; der Rest bleibt ruhig und präzise. Der Grund ist kühles Kreidegrau, damit Gelb, Pink, Grün und Blau als Signale leuchten.\n\nAbgelehnt: warmes Creme mit Terrakotta, Kinderspiel-Optik mit Sprechblasen und Konfetti, Neon auf Schwarz, gleichförmige Karten mit weichen grauen Schatten, Versalien-Etiketten über jeder Überschrift.",
+    "keyCharacteristics": [
+      "Kühles Kreidegrau als Grund, weisse Flächen, schwarze Tinte",
+      "Eine Hausschrift (Alte Haas Grotesk), fett und eng für alles, was zählt",
+      "Farben nur mit Bedeutung; Kategoriefarben nur auf dem Board",
+      "Harte, versetzte Schatten nur bei Dingen, die man drücken kann",
+      "Beamer hell oder dunkel («Bühnennacht»), Handy immer hell"
+    ],
+    "rules": [
+      {
+        "name": "The Meaning Rule",
+        "body": "Eine Farbe erscheint nur, wenn sie etwas bedeutet: Gelb = Hauptaktion und Punkte, Grün = richtig, Orange = falsch und Buzzer, Blau = Finalrunde, Pink = Marke und Fokus. Kategoriefarben (Pink, Gelb, Grün, Blau reihum) gibt es nur auf dem Board und bei den ausgelosten Teams.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cool Ground Rule",
+        "body": "Der Grund ist kühl und neutral. Kein Creme, kein Beige, kein warmes Grau; warme Töne gehören den Signalfarben.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Caps Rule",
+        "body": "Keine gesperrten Grossbuchstaben als Etiketten. Texte stehen in normaler Schreibweise.",
+        "section": "typography"
+      },
+      {
+        "name": "The Press Rule",
+        "body": "Ein Schatten heisst «drück mich». Karten, Listen und Texte haben keinen Schatten.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Kreidegrau (#eef0f4) als Grund und Weiss für Flächen verwenden.",
+      "jede Farbe an ihre Bedeutung binden (The Meaning Rule).",
+      "Beamer-Texte mit `clamp()` auf Distanz auslegen und auf 1024×768, 1280×720 und 1920×1080 prüfen.",
+      "Schatten nur als harte Tintenschatten bei drückbaren Elementen einsetzen.",
+      "Bewegung nur zur Auflösung und Rückmeldung einsetzen und `prefers-reduced-motion` respektieren."
+    ],
+    "donts": [
+      "Creme, Beige oder warmes Grau als Grund verwenden.",
+      "weitere Schriften neben Alte Haas Grotesk einführen.",
+      "gesperrte Versalien-Etiketten, Farbverläufe als Deko oder weiche graue Schatten verwenden.",
+      "federnde Überschwinger auf alltäglichen Bedienelementen; Federn bleibt für einzelne Auflösungsmomente.",
+      "Ausrufezeichen und Show-Floskeln in Texten stapeln; der Ton ist trocken."
+    ]
+  }
+}

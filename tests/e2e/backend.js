@@ -301,6 +301,19 @@ function createWorld() {
       W.log.push(['grade', W.teams[a.p_team_id].name, a.p_delta]);
       notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },
+    host_rename_team: (a) => {
+      const r = hostRoom(a); const t = W.teams[a.p_team_id]; const name = String(a.p_name || '').trim();
+      if (!r || !t || t.room_id !== r.id) return err('Team nicht gefunden.');
+      if (Object.values(W.teams).some(x => x.room_id === r.id && x.id !== t.id && x.name.toLowerCase() === name.toLowerCase())) return err('Dieser Teamname ist schon vergeben.');
+      t.name = name; W.log.push(['rename', name]); notify('teams', r.id); return ok(null);
+    },
+    host_remove_team: (a) => {
+      const r = hostRoom(a); const t = W.teams[a.p_team_id];
+      if (!r || !t || t.room_id !== r.id) return err('Team nicht gefunden.');
+      delete W.teams[t.id]; for (const k of Object.keys(W.subs)) if (W.subs[k].team_id === t.id) delete W.subs[k];
+      if (r.active_team_id === t.id) r.active_team_id = null; if (r.buzzer_winner_team_id === t.id) r.buzzer_winner_team_id = null;
+      W.log.push(['remove', t.name]); notify('teams', r.id); notify('rooms', r.id); return ok(null);
+    },
     host_award_points: (a) => { const r = hostRoom(a); W.teams[a.p_team_id].score += a.p_delta; notify('teams', r.id); return ok(null); },
     player_arm_joker: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token);

@@ -152,12 +152,14 @@
     <label for="authUsername">Benutzername</label>
     <input id="authUsername" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="authPassword">Passwort</label>
-    <input id="authPassword" type="password" autocomplete="current-password">
+    <div class="pw-row"><input id="authPassword" type="password" autocomplete="current-password"><button class="btn ghost smallbtn" id="authShowPw" type="button" aria-pressed="false" aria-controls="authPassword authPassword2">Anzeigen</button></div>
+    <div id="authRepeatRow" class="hidden"><label for="authPassword2">Passwort wiederholen</label>
+    <input id="authPassword2" type="password" autocomplete="new-password"></div>
     <div class="toolbar" style="margin-top:16px">
       <button class="btn primary" id="authLogin" type="submit">Anmelden</button>
       <button class="btn secondary" id="authSignup" type="button">Konto erstellen</button>
     </div>
-    <p class="auth-note">Es gibt keine E-Mail-Adresse zum Konto. Ein vergessenes Passwort lässt sich darum nicht zurücksetzen: Notier es dir gut.</p>
+    <p class="auth-note">Es gibt keine E-Mail-Adresse zum Konto. Ein vergessenes Passwort lässt sich darum nicht zurücksetzen. Beim Erstellen gibst du es zur Sicherheit zweimal ein.</p>
     <div class="error" id="authError" role="alert"></div>
   </form>
 </div>

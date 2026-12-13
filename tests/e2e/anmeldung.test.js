@@ -13,7 +13,12 @@ const { BASE, sleep, runner, expect } = require('./lib');
       await ctx.route('**/functions/v1/**', r => { calls.push(r.request().postDataJSON()); r.fulfill({ status, contentType: 'application/json', body: status === 200 ? '{"ok":true}' : '{}' }); });
       const p = await ctx.newPage(); await p.goto(BASE + '/'); await p.waitForLoadState('networkidle'); await sleep(300);
       await p.click('#accountButton'); await p.fill('#authUsername', 'Neuer User'); await p.fill('#authPassword', 'geheim123');
-      await p.click('#authSignup');
+      await p.click('#authSignup'); await sleep(150);
+      expect(await p.isVisible('#authPassword2') && (await p.textContent('#authError')).includes('wiederholen'), 'Passwort-Wiederholung fehlt');
+      await p.fill('#authPassword2', 'geheim12'); await p.click('#authSignup'); await sleep(150);
+      expect((await p.textContent('#authError')).includes('stimmen nicht'), 'Abweichende Wiederholung nicht erkannt');
+      await p.click('#authShowPw'); expect(await p.getAttribute('#authPassword', 'type') === 'text', 'Anzeigen wirkt nicht');
+      await p.fill('#authPassword2', 'geheim123'); await p.click('#authSignup');
       await p.waitForFunction(() => (window.__authCalls || []).length > 0, null, { timeout: 8000 }).catch(() => {}); await sleep(300);
       for (let i = 0; i < 50 && !calls.length; i++) await sleep(100);   // langsame Rechner: Aufruf der Edge Function abwarten
       const ac = await p.evaluate(() => window.__authCalls || []);

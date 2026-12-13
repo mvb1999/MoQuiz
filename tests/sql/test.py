@@ -486,4 +486,14 @@ call('anon', "select public.change_answer(%s, %s, 'C) Drei')", (code10, a10[2]),
 call('anon', "select public.submit_answer(%s, %s, 'A) Eins')", (code10, b10[2]))
 call('anon', "select public.change_answer(%s, %s, 'B) Zwei')", (code10, b10[2]), expect_error='aufgedeckt')
 
+# ---------- Version 12: Teams verwalten ----------
+call('anon', "select public.host_rename_team(%s, %s, %s, '  Alpha   Neu ')", (code10, sec10, str(a10[1])))
+check(call('anon', "select name from public.teams where id = %s", (str(a10[1]),))[0][0] == 'Alpha Neu', 'Team umbenannt (Leerzeichen bereinigt)')
+call('anon', "select public.host_rename_team(%s, %s, %s, 'beta')", (code10, sec10, str(a10[1])), expect_error='schon vergeben')
+call('anon', "select public.host_rename_team(%s, 'falsch', %s, 'X')", (code10, str(a10[1])), expect_error='Zugriff')
+call('anon', "select public.host_remove_team(%s, %s, %s)", (code10, sec10, str(b10[1])))
+check(call('anon', "select count(*) from public.teams where room_id = %s", (rid10,))[0][0] == 1, 'Team entfernt')
+call('anon', "select public.submit_answer(%s, %s, 'x')", (code10, b10[2]), expect_error='nicht mehr in diesem Raum')
+call('anon', "select public.host_remove_team(%s, %s, %s)", (code10, sec10, str(b10[1])), expect_error='nicht gefunden')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

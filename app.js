@@ -1985,7 +1985,7 @@ function screenLobby() {
   <div class="scr-lobby ${size}">
     <div>
       <h1>Mitspielen</h1>
-      <div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div><div class="scr-code-label">Raumcode <b>${safe(current.code)}</b></div>
+      <div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div>
     </div>
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
@@ -3177,7 +3177,7 @@ function screenDrawLobby() {
   const extra = teamsState.filter(t => !Array.isArray(t.members));
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
   <div class="scr-lobby has-draw">
-    <div><h1>Mitspielen</h1><div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div><div class="scr-code-label">Raumcode <b>${safe(current.code)}</b></div></div>
+    <div><h1>Mitspielen</h1><div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div></div>
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
   <div class="scr-draw" style="--cols:${cols}">${drawn.map(t => `<div class="sd-team ${t.claimed ? 'is-in' : ''}"><div class="sd-name">${t.claimed ? teamBadge(t) : safe(t.name)}</div><div class="sd-members">${t.members.map(m => `<span>${safe(m)}</span>`).join('')}</div></div>`).join('')}</div>

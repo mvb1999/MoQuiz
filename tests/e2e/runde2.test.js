@@ -25,6 +25,14 @@ const { BASE, sleep, runner, expect } = require('./lib');
     const hostBtn = await p1.$eval('#createRoom', b => getComputedStyle(b).backgroundColor);
     expect(join === 'rgb(255, 212, 38)', '«Mitspielen» nicht gelb: ' + join);
     expect(hostBtn === 'rgba(0, 0, 0, 0)', '«Quiz hosten» nicht leise: ' + hostBtn);
+    /* Teambilder dürfen «Mitspielen» nicht überdecken, auf kleinen und grossen Handys */
+    await p1.goto(BASE + '/ABCD'); await sleep(600);
+    for (const [w, h] of [[320, 568], [375, 667], [390, 844], [430, 932]]) {
+      await p1.setViewportSize({ width: w, height: h }); await sleep(250);
+      const gap = await p1.evaluate(() => { const b = [...document.querySelectorAll('#emojiPicker button')].map(x => x.getBoundingClientRect().bottom); return document.getElementById('joinRoom').getBoundingClientRect().top - Math.max(...b); });
+      expect(gap >= 4, `Teambilder überdecken «Mitspielen» bei ${w}x${h} (${gap.toFixed(1)} px)`);
+    }
+    await p1.setViewportSize({ width: 390, height: 844 });
     await shot(p1, 'r2-01-start');
   });
   await step('Quizübersicht: «Spielen» eröffnet einen Raum, das Quiz steht in der Lobby zuoberst', async () => {

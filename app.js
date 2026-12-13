@@ -1075,6 +1075,53 @@ function updateAuthUI() {
   const b = $('accountButton'); if (!b) return;
   b.textContent = authUser ? 'Abmelden' : 'Anmelden';
   $('openBuilder')?.classList.toggle('hidden', !authUser);
+  if (!authUser) { isAdmin = false; $('openStats')?.classList.add('hidden'); }
+  else rpc('is_admin', {}).then(v => { isAdmin = !!v; $('openStats')?.classList.toggle('hidden', !isAdmin); }).catch(() => {});
+}
+/* =========================================================
+   Statistik (nur Admin): Summen pro Tag, ohne Personendaten.
+   Aufruf über «Statistik» oben (für Admins) oder moquiz.ch/?statistik
+   ========================================================= */
+let isAdmin = false, statsDays = 30;
+const STAT_ROWS = [['signups', 'Neue Konten'], ['quizzes', 'Neue Quizze'], ['hosts', 'Aktive Hosts'], ['rooms', 'Eröffnete Räume'], ['games', 'Gespielte Abende'], ['questions', 'Gespielte Fragen'], ['teams', 'Teams'], ['answers', 'Antworten']];
+function statsShell(inner) {
+  let el = $('statsPage');
+  if (!el) { el = document.createElement('section'); el.id = 'statsPage'; el.className = 'stats-page'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'statsTitle'); document.body.appendChild(el); }
+  el.innerHTML = `<div class="stats-inner"><div class="stats-head"><h2 id="statsTitle">Statistik</h2><button class="btn ghost smallbtn" id="statsClose">Schliessen</button></div>${inner}</div>`;
+  $('statsClose').onclick = closeStats;
+  return el;
+}
+function closeStats() { $('statsPage')?.remove(); if (new URL(location.href).searchParams.has('statistik')) history.replaceState(null, '', '/'); }
+async function openStats() {
+  if (!authUser) { statsShell('<p>Bitte zuerst mit deinem Konto anmelden.</p>'); openAuthModal(() => openStats()); return; }
+  if (!isAdmin) { try { isAdmin = !!(await rpc('is_admin', {})); } catch { /* weiter */ } }
+  if (!isAdmin) {
+    statsShell(`<p>Die Statistik sehen nur Admins. Gib einmalig deinen Einrichtungscode ein.</p>
+      <div class="answer-row"><input id="adminCode" autocomplete="off" aria-label="Einrichtungscode" placeholder="Code"><button class="btn yellow" id="adminClaim">Freischalten</button></div><p class="error" id="adminError"></p>`);
+    $('adminClaim').onclick = async () => {
+      try { await rpc('admin_claim', { p_code: $('adminCode').value }); isAdmin = true; updateAuthUI(); openStats(); }
+      catch (e) { $('adminError').textContent = errText(e); }
+    };
+    return;
+  }
+  statsShell('<p class="muted">Lädt …</p>');
+  let d; try { d = await rpc('admin_usage', { p_days: statsDays }); } catch (e) { statsShell(`<p class="error">${safe(errText(e))}</p>`); return; }
+  const from = new Date(d.from + 'T00:00:00'), days = [];
+  const ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;   // lokales Datum, nicht UTC
+  for (let i = 0; i < statsDays; i++) { const x = new Date(from); x.setDate(x.getDate() + i); days.push(ymd(x)); }
+  const val = {}; STAT_ROWS.forEach(([k]) => { val[k] = Object.fromEntries(days.map(x => [x, 0])); });
+  d.days.forEach(r => { if (val[r.metric]) val[r.metric][r.day] = Number(r.value); });
+  d.hosts.forEach(r => { val.hosts[r.day] = Number(r.value); });
+  const sum = k => Object.values(val[k]).reduce((a, b) => a + b, 0);
+  const games = days.map(x => val.games[x]), max = Math.max(1, ...games);
+  const bars = `<svg class="stats-bars" viewBox="0 0 ${statsDays * 10} 60" preserveAspectRatio="none" role="img" aria-label="Gespielte Abende pro Tag">${games.map((g, i) => `<rect x="${i * 10 + 1}" y="${60 - g / max * 56}" width="8" height="${g / max * 56}" rx="1.5"><title>${days[i]}: ${g}</title></rect>`).join('')}</svg>`;
+  const t = d.totals;
+  statsShell(`<div class="stats-range" role="group" aria-label="Zeitraum">${[7, 30, 90, 365].map(n => `<button class="btn ${n === statsDays ? 'primary' : 'ghost'} smallbtn" onclick="statsDays=${n};openStats()">${n === 365 ? '1 Jahr' : n + ' Tage'}</button>`).join('')}</div>
+    <div class="stats-tiles">${[['Konten total', t.accounts], ['Quizze total', t.quizzes], ['Fragen in Quizzen', t.questions], ['Abende seit Messbeginn', t.games], ['Räume gerade offen', t.rooms_open]].map(([l, v]) => `<div class="stats-tile"><b>${Number(v).toLocaleString('de-CH')}</b><span>${l}</span></div>`).join('')}</div>
+    <h3>Letzte ${statsDays === 365 ? '365' : statsDays} Tage</h3>
+    <table class="stats-table"><tbody>${STAT_ROWS.map(([k, l]) => `<tr><th scope="row">${l}</th><td>${sum(k).toLocaleString('de-CH')}</td></tr>`).join('')}</tbody></table>
+    <h3>Gespielte Abende pro Tag</h3>${bars}<div class="stats-axis"><span>${days[0].split('-').reverse().join('.')}</span><span>heute</span></div>
+    <p class="stats-note">Gezählt werden nur Summen pro Tag. Keine Namen, E-Mail-Adressen, Quiztitel oder Antworten. Aktive Hosts zählt die Datenbank mit einem Tagesschlüssel, der nach 35 Tagen gelöscht wird und sich nicht über Tage verknüpfen lässt. Räume, Abende, Teams und Antworten werden seit dem 13.12.2026 gezählt; Konten und Quizze sind nachgetragen.</p>`);
 }
 /* Bestätigungsfenster im MOQUIZ-Stil statt der Browser-Pop-ups */
 let dlgResolve = null;
@@ -4113,6 +4160,7 @@ function bindStatic() {
   $('drawOwn').onclick = () => { joinDraw.own = !joinDraw.own; joinDraw.pick = null; setMsg('joinError'); renderJoinDraw(); if (joinDraw.own) $('teamName').focus(); };
   $('createRoom').onclick = createRoom;
   $('openBuilder').onclick = () => openBuilder();
+  $('openStats').onclick = () => openStats();
   $('builderBack').onclick = closeBuilder;
   $('newQuiz').onclick = startNewQuiz;
   $('editorCancel').onclick = leaveEditor;
@@ -4257,6 +4305,7 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
     });
     if (authUser) { await claimLegacyQuizSets(); try { await loadQuizSets(); } catch { /* später */ } }
     if (joinCode && !wantsScreen) loadJoinDraw();
+    if (url.searchParams.has('statistik')) openStats();
     scheduleJoinDraw();
   } catch (e) {
     console.error(e); setMsg(wantsScreen ? 'hostError' : 'hostHomeError', connectionErrorText());

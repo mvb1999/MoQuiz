@@ -496,4 +496,22 @@ check(call('anon', "select count(*) from public.teams where room_id = %s", (rid1
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code10, b10[2]), expect_error='nicht mehr in diesem Raum')
 call('anon', "select public.host_remove_team(%s, %s, %s)", (code10, sec10, str(b10[1])), expect_error='nicht gefunden')
 
+# ---------- Version 13: Nutzungsmessung ----------
+call('authenticated', "select public.admin_usage(30)", uid=U1, expect_error='Kein Zugriff')
+call('anon', "select public.admin_usage(30)", expect_error='Kein Zugriff')
+call('authenticated', "select * from private.usage_daily", uid=U1, expect_error='permission denied')
+with psycopg.connect(DSN, autocommit=True) as cx: cx.execute("insert into private.admin_setup values (encode(sha256(convert_to('TESTCODE1', 'UTF8')), 'hex'))")
+call('authenticated', "select public.admin_claim('falsch')", uid=U1, expect_error='ungültig')
+check(call('authenticated', "select public.admin_claim(' testcode1 ')", uid=U1)[0][0] is True, 'Admin per Code')
+call('authenticated', "select public.admin_claim('TESTCODE1')", uid=U2, expect_error='ungültig')
+u = call('authenticated', "select public.admin_usage(30)", uid=U1)[0][0]
+m = {}
+for r in u['days']: m[r['metric']] = m.get(r['metric'], 0) + r['value']
+print('     Nutzung:', m, 'Hosts:', sum(h['value'] for h in u['hosts']), 'Total:', u['totals'])
+check(m.get('rooms', 0) > 0 and m.get('teams', 0) > 0 and m.get('answers', 0) > 0 and m.get('games', 0) > 0 and m.get('questions', 0) >= m.get('games', 0), 'Zähler laufen mit')
+check(len(u['hosts']) > 0 and u['totals']['quizzes'] > 0, 'Aktive Hosts und Summen')
+check(call('authenticated', "select public.is_admin()", uid=U2)[0][0] is False, 'Andere sind kein Admin')
+txt = json.dumps(u)
+check(U1 not in txt and U2 not in txt and '@' not in txt, 'Keine Kennungen oder Adressen in der Auswertung')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

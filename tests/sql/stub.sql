@@ -4,11 +4,11 @@ do $r$ begin create role anon nologin; create role authenticated nologin; create
 alter role owner password 'moquiz-test';
 grant anon, authenticated to owner;
 create schema auth;
-create table auth.users (id uuid primary key, email text);
+create table auth.users (id uuid primary key, email text, created_at timestamptz not null default now());
 create function auth.uid() returns uuid language sql stable as $$
   select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$;
 grant usage on schema auth to anon, authenticated, owner;
-grant select, references on auth.users to owner;
+grant select, references, trigger on auth.users to owner;
 grant execute on function auth.uid() to anon, authenticated, owner;
 create schema storage authorization owner;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);

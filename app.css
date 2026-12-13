@@ -1630,3 +1630,17 @@ body.beamer-dark[data-mode=screen] .btn.is-on,body.beamer-dark[data-mode=screen]
   body[data-mode=host]:has(#host:not(.in-lobby)) .roomhead .quiz-name{font-size:20px;margin:0}
   body[data-mode=host]:has(#host:not(.in-lobby)) .join-url-small{font-size:13px}
 }
+
+/* Statistik (Admin) */
+.stats-page{position:fixed;inset:0;z-index:70;background:var(--bg);overflow:auto;padding:clamp(16px,4vw,48px)}
+.stats-inner{max-width:760px;margin:0 auto;background:#fff;border-radius:var(--card-r);padding:clamp(18px,3vw,32px)}
+.stats-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.stats-head h2{margin:0}
+.stats-range{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.stats-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:20px}
+.stats-tile{background:var(--bg);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.stats-tile b{font-size:30px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.stats-tile span{font-size:13px;color:var(--muted)}
+.stats-table{width:100%;border-collapse:collapse;margin-bottom:20px}.stats-table th{text-align:left;font-weight:400;padding:7px 0;border-bottom:1px solid var(--hair)}
+.stats-table td{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--hair)}
+.stats-bars{width:100%;height:110px;display:block}.stats-bars rect{fill:var(--ink)}
+.stats-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+.stats-note{font-size:13px;color:var(--muted);margin-top:18px;line-height:1.45}

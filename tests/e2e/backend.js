@@ -301,6 +301,14 @@ function createWorld() {
       W.log.push(['grade', W.teams[a.p_team_id].name, a.p_delta]);
       notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },
+    is_admin: () => ok(!!W.admin),
+    admin_claim: (a) => String(a.p_code || '').trim().toUpperCase() === 'TESTCODE' ? (W.admin = true, ok(true)) : err('Code ungültig oder schon verwendet.'),
+    admin_usage: (a) => {
+      if (!W.admin) return err('Kein Zugriff.');
+      const ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; const d = new Date(), from = new Date(d); from.setDate(d.getDate() - (a.p_days || 30) + 1); const day = ymd(d);
+      return ok({ from: ymd(from), days: [{ day, metric: 'games', value: 3 }, { day, metric: 'signups', value: 2 }, { day, metric: 'quizzes', value: 4 }],
+        hosts: [{ day, value: 2 }], totals: { accounts: 7, quizzes: 12, questions: 250, games: 9, rooms_open: 1 } });
+    },
     host_rename_team: (a) => {
       const r = hostRoom(a); const t = W.teams[a.p_team_id]; const name = String(a.p_name || '').trim();
       if (!r || !t || t.room_id !== r.id) return err('Team nicht gefunden.');

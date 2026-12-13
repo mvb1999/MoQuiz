@@ -1,5 +1,5 @@
 """Funktionstests der MOQUIZ-Datenbank mit Supabase-ähnlichen Rollen."""
-import json, os, sys, psycopg
+import json, os, sys, time, psycopg
 
 # Verbindung über die üblichen Umgebungsvariablen (PGHOST, PGPORT, PGPASSWORD); siehe run.sh
 HOST, PORT = os.environ.get('PGHOST', 'localhost'), os.environ.get('PGPORT', '5432')
@@ -348,13 +348,18 @@ check(rr == ('buzzer', True, True, True, True, True), 'Nachbuzzern: Buzzer offen
 call('anon', "select public.buzz(%s, %s)", (code, TOK2), expect_error='schon an der Reihe')
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TOK1), expect_error='zuerst gebuzzert')
 call('anon', "select public.buzz(%s, %s)", (code, TOK1))
+check(call('anon', "select question_ends_at is null and not question_paused from public.rooms where id = %s", (rid,))[0][0], 'Nachbuzzern: nach dem Buzzern läuft kein Timer')
 call('anon', "select public.submit_answer(%s, %s, 'auch falsch')", (code, TOK1))
 check(call('anon', "select joker_state from public.teams where id = %s", (T1,))[0][0] == 'armed', 'Joker wird beim Nachbuzzern nicht verbraucht')
 check(call('anon', "select question_ends_at <= now() from public.rooms where id = %s", (rid,))[0][0], 'Zeit endet nach der Antwort beim Nachbuzzern')
 call('anon', "select public.host_grade_submission(%s, %s, %s, -150)", (code, sec, T1))
 call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
 call('anon', "select public.buzz(%s, %s)", (code, TOK1), expect_error='schon gebuzzert')
-call('anon', "select public.buzz(%s, %s)", (code, TG3))
+call('anon', "select public.buzz(%s, %s, 250)", (code, TG3))
+time.sleep(0.75)
+call('anon', "select public.settle_buzzer(%s)", (code,))
+rr = call('anon', "select buzzer_winner_team_id = %s, question_ends_at is null from public.rooms where id = %s", (g3[1], rid))[0]
+check(rr == (True, True), 'Nachbuzzern fair entschieden, ohne Timer ' + str(rr))
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TG3))
 call('anon', "select public.host_grade_submission(%s, %s, %s, 150)", (code, sec, g3[1]))
 sc = dict(call('anon', "select name, score from public.teams where room_id = %s", (rid,)))

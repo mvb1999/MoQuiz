@@ -73,7 +73,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await shot(p1, 'n03-mc', true); await shot(screen, 'n03-mc-beamer');
     await host.click('text=Zurück zum Board'); await sleep(800);
   });
-  await step('Hörfrage: zuerst die Frage, der Host startet Audio und Timer', async () => {
+  await step('Hörfrage: zuerst die Frage, der Timer startet erst nach dem ersten ganzen Abspielen', async () => {
     expect((await host.textContent('button.qcell[aria-label="Musik 200 Punkte"]')).includes('Audio'), 'Board zeigt Audio nicht');
     await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1500);
     const room = Object.values(W.rooms)[0];
@@ -82,14 +82,23 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect((await screen.textContent('.scr-prompt')).includes('Wie heisst dieser Ton?'), 'Beamer zeigt die Frage nicht');
     await host.click('.audio-bar >> text=Abspielen'); await sleep(900);
     expect(await screen.evaluate(() => audioPlaying()), 'Audio läuft nicht auf dem Beamer');
-    expect(room.question_paused === false, 'Timer startet nicht mit dem Abspielen');
+    expect(room.question_paused === true, 'Timer startet schon beim Abspielen statt nach dem Audio');
+    expect((await host.textContent('#hostQuestion')).includes('wenn das Audio einmal ganz gelaufen ist'), 'Host erfährt nicht, wann der Timer startet');
     expect(!(await p1.isVisible('[data-timer]')), 'Handy zeigt einen Timer');
     expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host sieht Wiedergabe nicht');
     await shot(host, 'n04-host-audio', true);
     await host.click('.audio-bar >> text=Pause'); await sleep(600);
     expect(!(await screen.evaluate(() => audioPlaying())), 'Pause wirkt nicht');
+    expect(room.question_paused === true, 'Pausieren des Audios startet den Timer');
     await host.click('.audio-bar >> text=Von vorne'); await sleep(600);
     expect(await screen.evaluate(() => audioPlaying()), 'Von vorne wirkt nicht');
+    /* Der Testton dauert 4 Sekunden; danach läuft der Timer */
+    for (let i = 0; i < 30 && room.question_paused; i++) await sleep(250);
+    expect(!(await screen.evaluate(() => audioPlaying())), 'Audio läuft nach dem Ende weiter');
+    expect(room.question_paused === false, 'Timer startet nach dem ersten ganzen Abspielen nicht');
+    await sleep(1200);
+    const w = await screen.$eval('.scr-timer-row .tbar>i', e => e.style.transform);
+    expect(/scaleX\(0\.9/.test(w), 'Zeitbalken läuft nicht stufenlos: ' + w);
     await host.keyboard.press('b'); await sleep(800);
     expect(await host.isVisible('#hostBoard'), 'Taste B führt nicht zum Board');
     expect(!(await screen.evaluate(() => audioPlaying())), 'Audio läuft nach der Frage weiter');

@@ -55,6 +55,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Falsch beim Nachbuzzern kostet die Hälfte, dann darf das nächste Team', async () => {
     await p2.click('#buzzButton'); await sleep(1500);
     expect(await p2.isVisible('#playerAnswer'), 'Gewinner kann nicht antworten');
+    /* Nachbuzzern ohne Timer: keine Zeit in der Datenbank, keine Uhr auf Beamer, Host und Handy */
+    expect(W.rooms[Object.keys(W.rooms)[0]].question_ends_at == null, 'Nachbuzzern startet einen Timer');
+    expect(!(await screen.isVisible('.scr-timer-row')) && !(await screen.isVisible('[data-timer]')), 'Beamer zeigt beim Nachbuzzern eine Uhr');
+    expect(!(await host.isVisible('[data-timer]')) && !(await host.isVisible('text=Timer pausieren')), 'Host zeigt beim Nachbuzzern eine Uhr');
+    expect(!(await p2.isVisible('.ph-time')), 'Handy zeigt beim Nachbuzzern einen Zeitbalken');
     expect((await body(p3)).includes('war zuerst'), 'drittes Team sieht den Gewinner nicht');
     await p2.fill('#playerAnswer', 'Santa Fe'); await p2.click('#submitAnswer'); await sleep(900);
     await host.click('text=/Falsch −50 und neu buzzern/'); await sleep(900);

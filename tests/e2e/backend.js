@@ -222,7 +222,7 @@ function createWorld() {
       }
       W.buzzed[r.id].add(t.id); const q = allQ().find(x => x.id === r.active_question_id);
       (W.buzzMs[r.id] ||= []).push({ team_id: t.id, question_id: q.id, ms: now() - (W.startedAt[r.id] || now()) });
-      Object.assign(r, { buzzer_winner_team_id: t.id, buzzer_open: false, question_ends_at: new Date(now() + q.duration_seconds * 1000).toISOString() });
+      Object.assign(r, { buzzer_winner_team_id: t.id, buzzer_open: false, question_ends_at: r.rebound ? null : new Date(now() + q.duration_seconds * 1000).toISOString() });   // Nachbuzzern: kein Timer
       if (t.joker_state === 'armed' && !r.rebound) { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
       notify('rooms', r.id); return ok(null);
     },
@@ -238,7 +238,7 @@ function createWorld() {
       if (!att.length) { r.buzz_first_at = null; notify('rooms', r.id); return ok({ done: true }); }
       const [tid, x] = att[0], t = W.teams[tid], q = allQ().find(z => z.id === r.active_question_id);
       W.buzzed[r.id].add(tid); (W.buzzMs[r.id] ||= []).push({ team_id: tid, question_id: q.id, ms: x.arrived - (W.startedAt[r.id] || x.arrived) });
-      Object.assign(r, { buzzer_winner_team_id: tid, buzzer_open: false, question_ends_at: new Date(now() + q.duration_seconds * 1000).toISOString() });
+      Object.assign(r, { buzzer_winner_team_id: tid, buzzer_open: false, question_ends_at: r.rebound ? null : new Date(now() + q.duration_seconds * 1000).toISOString() });   // Nachbuzzern: kein Timer
       if (t.joker_state === 'armed' && !r.rebound) { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
       W.log.push(['buzz-winner', t.name, eff(x)]);
       notify('rooms', r.id); return ok({ done: true, winner: tid });

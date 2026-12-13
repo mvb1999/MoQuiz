@@ -131,9 +131,13 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.evaluate(() => audioPlaying()), 'Host spielt das Audio nicht ab');
     expect(!(await screen.evaluate(() => audioPlaying())), 'Beamer spielt trotzdem');
     expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host zeigt die Wiedergabe nicht');
-    expect(room().question_paused === false, 'Timer startet nicht');
+    expect(room().question_paused === true, 'Timer startet schon beim Abspielen');
     await host.click('.audio-bar >> text=Pause'); await sleep(300);
     expect(!(await host.evaluate(() => audioPlaying())), 'Pause wirkt nicht');
+    /* Auch wenn das Audio beim Host läuft: Der Timer startet, sobald es einmal ganz gelaufen ist */
+    await host.click('.audio-bar >> text=Von vorne');
+    for (let i = 0; i < 30 && room().question_paused; i++) await sleep(250);
+    expect(room().question_paused === false, 'Timer startet nach dem Audio nicht');
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
   await step('Editor: Format «Tempo» speichert Marker und BPM', async () => {

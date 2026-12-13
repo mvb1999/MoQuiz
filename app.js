@@ -119,6 +119,11 @@ const Sfx = (() => {
     wrong: () => { tone(311, .18, { type: 'square', vol: .1 }); tone(233, .38, { type: 'square', vol: .1, delay: .16 }); },
     double: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, .15, { type: 'triangle', vol: .15, delay: i * .1 })),
     fanfare: () => [392, 523, 659, 784, 659, 784].forEach((f, i) => tone(f, i === 5 ? .7 : .16, { type: 'triangle', vol: .17, delay: i * .15 })),
+    pop: () => tone(520 + Math.random() * 380, .07, { type: 'triangle', vol: .07, slide: 900 }),
+    shuffle: () => [0, 1, 2, 3, 4, 5].forEach(i => tone(240 + Math.random() * 160, .05, { type: 'square', vol: .035, delay: i * .07 })),
+    whoosh: () => tone(260, .3, { type: 'sine', vol: .1, slide: 820 }),
+    land: () => { tone(330, .09, { type: 'triangle', vol: .13 }); tone(660, .14, { type: 'triangle', vol: .1, delay: .05 }); },
+    drumroll: () => { for (let i = 0; i < 26; i++) tone(120 + i * 4, .06, { type: 'square', vol: .03 + i * .003, delay: i * .072 }); },
   };
   /* Der Beamer wird vom Host-Fenster geöffnet. Hat der Beamer selbst noch keine Freigabe
      für Ton (der Browser verlangt einen Klick im Fenster), spielt das Host-Fenster die Töne.
@@ -1250,7 +1255,6 @@ function onBroadcast(event, p) {
       if (current.mode === 'host') {
         if (p.blocked) { onScreenAudioBlocked(p.qid); break; }
         remoteAudioPlaying = !!p.playing && p.qid === roomState?.active_question_id; render();
-        if (remoteAudioPlaying) audioTimerGo();                                            // am Beamer gestartet
         if (p.ended && p.qid) onSongEnded(p.qid);
       }
       break;
@@ -1353,7 +1357,8 @@ function stopAudio() {
   if (audioEl) { audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load(); }
   audioSrc = null; audioBlocked = false; remoteAudioPlaying = false;
 }
-/* Hörfragen: Zuerst steht nur die Frage da, der Timer wartet. Startet der Host das Audio, läuft auch der Timer.
+/* Hörfragen: Zuerst steht nur die Frage da, der Timer wartet. Er startet, wenn das Audio zum ersten Mal
+   ganz abgespielt ist (der Host kann ihn auch vorher von Hand starten).
    Blockiert der Beamer den Ton (noch kein Klick im Beamer-Fenster), spielt der Host das Audio selbst ab. */
 let audioHereQid = null, audioAskedAt = 0;
 const audioHere = () => soundOwner() || (!!audioHereQid && audioHereQid === roomState?.active_question_id);
@@ -1378,15 +1383,13 @@ async function startIntro() {
 }
 function hostAudio(cmd) {
   const q = activeQuestion; if (!q?.audio_url) return;
-  const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
-  if (here) audioCmd(cmd);
+  if (audioHere()) audioCmd(cmd);
   else {
     audioAskedAt = Date.now(); primeAudio(q);
     sendBroadcast('audio', { cmd, qid: roomState?.active_question_id });
     if (cmd !== 'pause') remoteAudioPlaying = cmd === 'restart' || !remoteAudioPlaying;
     render();
   }
-  if (cmd === 'restart' || cmd === 'play' || (cmd === 'toggle' && !playing)) audioTimerGo();
 }
 /* Im Klick des Hosts den Ton hier freischalten, damit das Audio notfalls hier laufen darf */
 function primeAudio(q) {
@@ -1408,10 +1411,12 @@ async function audioTimerGo() {
   setUi({ audioGo: q.id });
   if (roomState?.question_paused) await togglePause();
 }
-/* Song fertig: Bei der Tempofrage folgt jetzt die Erklärung */
+/* Audio fertig: Bei der Tempofrage folgt jetzt die Erklärung, bei der Hörfrage startet der Timer */
 function onSongEnded(qid) {
   const q = activeQuestion;
-  if (current.mode === 'host' && q && q.id === qid && isTempo(q) && ui.tempo?.qid !== q.id) advanceTempo();
+  if (current.mode !== 'host' || !q || q.id !== qid) return;
+  if (isTempo(q)) { if (ui.tempo?.qid !== q.id) advanceTempo(); }
+  else audioTimerGo();
 }
 const screenAudioPlay = () => audioCmd('play');
 
@@ -1569,19 +1574,40 @@ function updateTimers() {
   updateChainClocks();
   const rem = remainingSeconds();
   const buzzWait = qType(activeQuestion) === 'buzzer' && !roomState?.buzzer_winner_team_id;
-  const total = Math.max(roundTotal, Number(activeQuestion?.duration_seconds) || 0, rem || 0);
+  /* Nachbuzzern: Wer nachbuzzert, antwortet ohne Zeitlimit, also keine Uhr */
+  const noClock = isRebound() && !buzzWait;
   document.querySelectorAll('[data-timer]').forEach(el => {
     el.textContent = buzzWait ? 'BUZZ' : formatTime(rem);
     el.classList.toggle('paused', !!roomState?.question_paused);
+    el.closest('.timer-block, .scr-timer-row')?.classList.toggle('no-clock', noClock);
   });
   document.querySelectorAll('[data-tbar]').forEach(el => {
-    const idle = buzzWait || rem == null;
+    const idle = buzzWait || rem == null || noClock;
     el.classList.toggle('idle', idle);
     el.classList.toggle('urgent', !idle && rem > 0 && rem <= 5 && !roomState?.question_paused);
     el.classList.toggle('done', !idle && rem === 0);
-    const bar = el.firstElementChild; if (bar && !idle && total) bar.style.width = Math.max(0, Math.min(100, rem / total * 100)) + '%';
   });
+  kickBars();
 }
+/* Zeitbalken stufenlos: Der Anteil kommt aus der genauen Restzeit in Millisekunden und wird pro Bild
+   gesetzt (transform statt Breite, ohne CSS-Übergang). Bisher sprang der Balken einmal pro Sekunde. */
+function barFrac() {
+  if (!roomState?.active_question_id || !activeQuestion) return null;
+  let ms;
+  if (roomState.question_paused) ms = (roomState.paused_remaining_seconds ?? 0) * 1000;
+  else if (roomState.question_ends_at) ms = new Date(roomState.question_ends_at).getTime() - Date.now();
+  else return null;
+  const total = Math.max(roundTotal, Number(activeQuestion.duration_seconds) || 0) * 1000;
+  return total > 0 ? Math.max(0, Math.min(1, ms / total)) : null;
+}
+let barRaf = 0;
+function paintBars() {
+  const f = barFrac(), bars = document.querySelectorAll('[data-tbar]>i');
+  bars.forEach(i => { i.style.transform = f == null ? '' : `scaleX(${f.toFixed(4)})`; });
+  return bars.length > 0 && f != null && f > 0 && !roomState.question_paused && !document.hidden;
+}
+function barLoop() { barRaf = 0; if (paintBars() && !reducedMotion()) barRaf = requestAnimationFrame(barLoop); }
+function kickBars() { if (!barRaf) barLoop(); }
 /* Handy: wortlose Rückmeldung. Häkchen = Antwort angekommen; nach der Bewertung grün (richtig) oder orange (nicht richtig) */
 const ICON_CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 10.4l3.6 3.6 7.2-7.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
@@ -1733,7 +1759,7 @@ function renderHostQuestion() {
   else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz! Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
-  else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet mit dem Abspielen';
+  else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet, wenn das Audio einmal ganz gelaufen ist';
   if (introPending(q) && !winner) status = 'Die Teams lesen die Aufgabe. Starte, wenn alle bereit sind.';
 
   /* Antworten als kompakte Kacheln: Team, Antwort, Vorschlag, Wertung */
@@ -1898,6 +1924,7 @@ function renderScreen() {
   else if (ui.final?.stage === 'wager') html = screenFinalWager();
   else html = screenBoard();
   setHtml('screenBody', html);
+  if (drawShow && roomState && !((!roomState.quiz_set_id || ui.showJoin) && drawnState.length && !ui.podium)) stopDrawShow();
 }
 function screenLobby() {
   const teams = teamsState;
@@ -2583,7 +2610,7 @@ function openTeamPicker() {
 function closeTeamPicker() { $('teamModal').classList.add('hidden'); pendingTeamQuestion = null; }
 async function pickTeamForQuestion(teamId) { const qid = pendingTeamQuestion; closeTeamPicker(); if (qid) { countTurn(teamId); await startQuestion(qid, teamId); } }
 async function startQuestion(qid, teamId) {
-  setUi({ solution: null, ranking: false, showJoin: false });
+  setUi({ solution: null, ranking: false, showJoin: false, audioGo: null });
   if (!(await hostCall('host_start_question', { p_question_id: qid, p_team_id: teamId }))) return;
   await holdTimer(qid);
   await refreshState();
@@ -2934,19 +2961,148 @@ async function releaseDrawnTeam(id) {
   if (!(await askConfirm(`${t.name} wieder freigeben? Das Handy dieses Teams muss danach neu beitreten.`, { ok: 'Freigeben' }))) return;
   try { await rpc('host_release_team', hostArgs({ p_team_id: id })); await refreshState(); } catch (e) { setMsg('drawError', errText(e)); }
 }
-/* Beamer: Ziehung. Die Namen erscheinen nacheinander, reihum in den Teams. */
-let drawAnim = { until: 0, step: 0 };
-function startDrawAnimation() {
-  const total = Math.max(1, drawnState.reduce((s, t) => s + t.members.length, 0) || 12);
-  const step = Math.round(Math.min(420, 5200 / total));
-  drawAnim = { until: Date.now() + total * step + 900, step };
-  playFx('start');
-  Object.keys(viewCache).forEach(k => delete viewCache[k]);
-  setTimeout(() => { Object.keys(viewCache).forEach(k => delete viewCache[k]); render(); }, total * step + 950);
+/* =========================================================
+   Beamer: Auslosung als Show
+   Zuerst stehen alle Namen im Lostopf und werden gemischt. Dann steigt ein Name nach dem anderen
+   in die Bühnenmitte, das Zielteam leuchtet auf, und der Name fliegt in seine Karte. Anfangs
+   langsam, dann immer schneller, der letzte Name mit Trommelwirbel. Die Show ist eine eigene
+   Ebene über der Lobby; darunter steht schon das Ergebnis, das beim Ausblenden erscheint.
+   ========================================================= */
+let drawShow = null, drawShowSeq = 0;
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+function stopDrawShow() { if (drawShow) drawShow.dead = true; drawShow = null; document.getElementById('drawShow')?.remove(); }
+async function startDrawAnimation() {
+  stopDrawShow();
+  const seq = ++drawShowSeq;
+  await refreshState();                                     // Teams frisch holen (die Ziehung kam eben erst an)
+  if (seq !== drawShowSeq) return;
+  const show = { dead: false }; drawShow = show;
+  const teams = drawnState.map(t => ({ name: t.name, members: [...t.members] }));
+  if (!teams.length || reducedMotion() || current.mode !== 'screen') { stopDrawShow(); render(); return; }
+  try { await runDrawShow(show, teams); } catch { /* abgebrochen */ }
+  if (drawShow === show) stopDrawShow();
+}
+/* FLIP: Elemente von ihrer alten an die neue Stelle gleiten lassen */
+function flipFrom(els, before, ms, easing = 'cubic-bezier(.3,.7,.2,1)') {
+  els.forEach((el, i) => {
+    const a = before[i], b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (dx || dy) el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: ms, easing });
+  });
+}
+async function runDrawShow(show, teams) {
+  const k = teams.length, names = [], order = [];
+  teams.forEach((t, ti) => t.members.forEach((m, mi) => names.push({ name: m, ti, mi })));
+  const maxM = Math.max(...teams.map(t => t.members.length));
+  for (let r = 0; r < maxM; r++) for (let ti = 0; ti < k; ti++) { const x = names.find(n => n.ti === ti && n.mi === r); if (x) order.push(x); }
+  const n = names.length, pool = shuffled(names.map((x, i) => i));
+  const cols = k <= 4 ? k : k <= 8 ? Math.ceil(k / 2) : Math.ceil(k / 3), rowsK = Math.ceil(k / cols);
+  const chipVh = n <= 8 ? 4.4 : n <= 16 ? 3.6 : n <= 30 ? 2.9 : 2.3;
+  const slotVh = Math.min(3.4, (40 / rowsK - 2.5) / (maxM * 1.5 + 1.9));
+  const el = document.createElement('div');
+  el.id = 'drawShow'; el.className = 'ds'; el.setAttribute('aria-hidden', 'true');
+  el.style.cssText = `--chip:${chipVh}vh;--slot:${slotVh.toFixed(2)}vh;--cols:${cols}`;
+  el.innerHTML = `<div class="ds-head"><img class="ds-logo" src="/brand/moquiz-logo.svg" alt="" width="489" height="181">
+      <h1 class="ds-title">Die Teams werden ausgelost</h1><p class="ds-sub">${plural(n, 'Name', 'Namen')}, ${plural(k, 'Team', 'Teams')}</p></div>
+    <div class="ds-pool">${pool.map(i => `<span class="ds-chip" data-i="${i}">${safe(names[i].name)}</span>`).join('')}</div>
+    <div class="ds-spot"></div>
+    <div class="ds-teams">${teams.map((t, ti) => `<div class="ds-team" style="--c:${CAT_COLORS[ti % CAT_COLORS.length]}"><div class="ds-tname"><i></i>${safe(t.name)}</div>
+      <div class="ds-slots">${t.members.map((m, mi) => `<span class="ds-slot" data-t="${ti}" data-m="${mi}"></span>`).join('')}</div></div>`).join('')}</div>`;
+  document.body.appendChild(el);
+  const $$ = s => [...el.querySelectorAll(s)];
+  const live = () => !show.dead && drawShow === show && el.isConnected;
+  /* Passt alles? Sonst Schrift verkleinern, bis Lostopf und Teams ins Bild passen */
+  const poolEl = el.querySelector('.ds-pool'), teamsEl = el.querySelector('.ds-teams');
+  const fit = (box, prop, v) => { for (let i = 0; i < 12 && box.scrollHeight > box.clientHeight + 1; i++) { v *= .9; el.style.setProperty(prop, v.toFixed(2) + 'vh'); } return v; };
+  const chipEnd = fit(poolEl, '--chip', chipVh); fit(teamsEl, '--slot', slotVh);
+  /* Zu Beginn füllt der Lostopf die ganze Bühne, mit grösseren Namen */
+  el.classList.add('is-pool'); el.style.setProperty('--chip', Math.min(6.6, chipEnd * 1.55).toFixed(2) + 'vh');
+  fit(poolEl, '--chip', Math.min(6.6, chipEnd * 1.55));
+
+  /* 1. Auftritt: Titel, dann purzeln die Namen in den Lostopf */
+  el.classList.add('is-in');
+  const chips = $$('.ds-chip'), gap = Math.min(70, 1100 / n);
+  chips.forEach((ch, i) => ch.animate([{ opacity: 0, transform: 'translateY(-40px) scale(.4) rotate(-8deg)' }, { opacity: 1, transform: 'none' }],
+    { duration: 520, delay: 250 + i * gap, easing: 'cubic-bezier(.2,.9,.3,1.3)', fill: 'backwards' }));
+  for (let i = 0; i < Math.min(n, 14); i++) setTimeout(() => live() && playFx('pop'), 250 + i * gap * n / Math.min(n, 14));
+  await sleepMs(250 + n * gap + 600); if (!live()) return;
+
+  /* 2. Mischen: Die Namen tauschen dreimal die Plätze */
+  for (let s = 0; s < 3; s++) {
+    const cur = $$('.ds-chip'), before = cur.map(x => x.getBoundingClientRect());
+    shuffled(cur).forEach(x => poolEl.appendChild(x));
+    flipFrom(cur, before, 520, 'cubic-bezier(.6,0,.3,1)');
+    playFx('shuffle');
+    await sleepMs(600); if (!live()) return;
+  }
+  /* Bühne frei: Der Lostopf rückt nach oben und wird kleiner, die Teamkarten steigen auf */
+  { const cur = $$('.ds-chip'), before = cur.map(x => x.getBoundingClientRect());
+    el.classList.remove('is-pool'); el.style.setProperty('--chip', chipEnd.toFixed(2) + 'vh');
+    cur.forEach((x, i) => { const a = before[i], b = x.getBoundingClientRect();
+      x.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 700, easing: 'cubic-bezier(.5,0,.2,1)' }); });
+    playFx('whoosh'); }
+  $$('.ds-team').forEach((t, i) => t.animate([{ opacity: 0, transform: 'translateY(60px) scale(.94)' }, { opacity: 1, transform: 'none' }],
+    { duration: 600, delay: i * 90, easing: 'cubic-bezier(.2,.9,.3,1.15)', fill: 'backwards' }));
+  el.classList.add('is-teams');
+  await sleepMs(750 + k * 90); if (!live()) return;
+
+  /* 3. Ziehung: anfangs langsam, dann immer schneller (die ganze Ziehung dauert höchstens etwa 10 Sekunden) */
+  let minF = .45;
+  const speed = (i, f) => Math.max(f, Math.pow(.88, i));
+  const total = f => order.slice(0, -1).reduce((s, x, i) => s + 1000 * speed(i, f), 0) + 2600;
+  while (total(minF) > 10000 && minF > .16) minF -= .02;
+  const spot = el.querySelector('.ds-spot'), flights = [];
+  for (let i = 0; i < order.length; i++) {
+    if (!live()) return;
+    const x = order[i], last = i === order.length - 1, sp = last ? 1 : speed(i, minF);
+    const chip = el.querySelector(`.ds-chip[data-i="${names.indexOf(x)}"]`);
+    const slot = el.querySelector(`.ds-slot[data-t="${x.ti}"][data-m="${x.mi}"]`), card = slot.closest('.ds-team');
+    const a = chip.getBoundingClientRect(), fs = parseFloat(getComputedStyle(chip).fontSize);
+    const fly = document.createElement('span'); fly.className = 'ds-chip ds-fly'; fly.textContent = x.name;
+    fly.style.cssText = `left:${a.left}px;top:${a.top}px;font-size:${fs}px`;
+    el.appendChild(fly);
+    /* Lücke im Lostopf schliesst sich */
+    const rest = $$('.ds-pool .ds-chip').filter(c => c !== chip), before = rest.map(c => c.getBoundingClientRect());
+    chip.remove(); flipFrom(rest, before, 380);
+    /* In die Bühnenmitte, gross */
+    const sr = spot.getBoundingClientRect(), big = Math.min(2.4, (sr.height * .62) / a.height);
+    const toSpot = `translate(${sr.left + sr.width / 2 - a.left - a.width * big / 2}px,${sr.top + sr.height / 2 - a.top - a.height * big / 2}px) scale(${big})`;
+    playFx(last ? 'drumroll' : 'whoosh');
+    await fly.animate([{ transform: 'none' }, { transform: toSpot }], { duration: Math.round((last ? 620 : 480) * sp), easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished;
+    if (!live()) return;
+    card.classList.add('is-target');
+    await sleepMs(Math.round(last ? 1350 : 520 * sp)); if (!live()) return;
+    /* … und in die Teamkarte */
+    const flight = (async () => {
+      const b = slot.getBoundingClientRect(), sfs = parseFloat(getComputedStyle(slot).fontSize), s = sfs / fs;
+      const toSlot = `translate(${b.left - a.left}px,${b.top - a.top}px) scale(${s})`;
+      await fly.animate([{ transform: toSpot }, { transform: toSlot }], { duration: Math.round(Math.max(360, 640 * sp) * (last ? 1.15 : 1)), easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' }).finished;
+      if (!live()) return;
+      fly.remove(); slot.textContent = x.name; slot.classList.add('is-filled');
+      slot.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.9,.3,1.4)' });
+      card.animate([{ boxShadow: '0 0 0 .5vh var(--c)' }, { boxShadow: '0 0 0 0 var(--c)' }], { duration: 600, easing: 'ease-out' });
+      card.classList.remove('is-target');
+      playFx(last ? 'fanfare' : 'land');
+    })();
+    flights.push(flight);
+    if (last) await flight; else await sleepMs(Math.round(120 * sp));
+  }
+  await Promise.all(flights); if (!live()) return;
+
+  /* 4. Finale: Karten hüpfen nacheinander, dann blendet die Show in die Lobby */
+  el.querySelector('.ds-title').textContent = 'Das sind eure Teams!';
+  el.querySelector('.ds-sub').textContent = 'Tippt auf dem Handy euer Team an.';
+  { const cards = $$('.ds-team'), before = cards.map(x => x.getBoundingClientRect());
+    el.classList.add('is-done');                                                  // Teams rücken in die Bildmitte
+    flipFrom(cards, before, 800, 'cubic-bezier(.4,0,.2,1)');
+    await sleepMs(820); if (!live()) return;
+    cards.forEach((t, i) => t.animate([{ transform: 'none' }, { transform: 'translateY(-2.2vh) scale(1.04)' }, { transform: 'none' }],
+      { duration: 620, delay: i * 110, easing: 'cubic-bezier(.3,.7,.3,1)' })); }
+  await sleepMs(1900 + k * 110); if (!live()) return;
   render();
+  await el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 650, easing: 'ease', fill: 'forwards' }).finished;
 }
 function screenDrawLobby() {
-  const drawn = drawnState, k = drawn.length, step = Date.now() < drawAnim.until ? drawAnim.step : 0;
+  const drawn = drawnState, k = drawn.length;
   const cols = k <= 4 ? k : k <= 8 ? Math.ceil(k / 2) : Math.ceil(k / 3);
   const extra = teamsState.filter(t => !Array.isArray(t.members));
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
@@ -2954,7 +3110,7 @@ function screenDrawLobby() {
     <div><h1>Mitspielen!</h1><div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
-  <div class="scr-draw ${step ? 'is-drawing' : ''}" style="--cols:${cols}">${drawn.map((t, ti) => `<div class="sd-team ${t.claimed ? 'is-in' : ''}"><div class="sd-name">${t.claimed ? teamBadge(t) : safe(t.name)}</div><div class="sd-members">${t.members.map((m, mi) => `<span style="--d:${(mi * k + ti) * step}ms">${safe(m)}</span>`).join('')}</div></div>`).join('')}</div>
+  <div class="scr-draw" style="--cols:${cols}">${drawn.map(t => `<div class="sd-team ${t.claimed ? 'is-in' : ''}"><div class="sd-name">${t.claimed ? teamBadge(t) : safe(t.name)}</div><div class="sd-members">${t.members.map(m => `<span>${safe(m)}</span>`).join('')}</div></div>`).join('')}</div>
   ${extra.length ? `<div class="scr-teams"><div class="chips">${extra.map(t => `<span class="tchip">${teamBadge(t)}</span>`).join('')}</div></div>` : ''}`;
 }
 /* Handy: ausgeloste Teams beim Beitreten */

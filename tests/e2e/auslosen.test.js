@@ -40,12 +40,30 @@ const NAMES = ['Anna', 'Ben', 'Carla', 'Dario', 'Eva', 'Fabio', 'Gina', 'Hugo', 
     expect(new Set(d.flatMap(t => t.members)).size === 9, 'nicht alle Namen verteilt');
     expect(await host.locator('.draw-team').count() === 3 && (await host.textContent('.draw-sum')).includes('0 von 3'), 'Host zeigt die Teams nicht');
   });
-  await step('Beamer zeigt die Ziehung und danach die Teams neben dem QR-Code', async () => {
-    expect(await screen.locator('.scr-draw.is-drawing').count() === 1, 'keine Ziehungs-Animation');
-    expect(await screen.locator('.sd-team').count() === 3 && (await screen.locator('.sd-members span').count()) === 9, 'Teams fehlen auf dem Beamer');
-    await shot(screen, 'au01-beamer-ziehung');
-    await sleep(5000);
-    expect(await screen.locator('.scr-draw.is-drawing').count() === 0, 'Animation hört nicht auf');
+  await step('Beamer: erst alle Namen im Lostopf, dann die Ziehung in die Teams, danach Lobby mit QR-Code', async () => {
+    await sleep(400);
+    expect(await screen.isVisible('#drawShow'), 'Beamer zeigt keine Auslosung');
+    expect(await screen.locator('#drawShow .ds-pool .ds-chip').count() === 9, 'Lostopf zeigt nicht alle Namen: ' + await screen.locator('#drawShow .ds-pool .ds-chip').count());
+    expect(await screen.locator('#drawShow .ds-slot.is-filled').count() === 0, 'Teams sind schon gefüllt, bevor gezogen wird');
+    await sleep(900); await shot(screen, 'au01a-beamer-lostopf');
+    let filled = 0, pool = 9;
+    for (let i = 0; i < 60 && !(await screen.isVisible('#drawShow.is-done')); i++) {
+      await sleep(250);
+      filled = await screen.locator('#drawShow .ds-slot.is-filled').count();
+      pool = await screen.locator('#drawShow .ds-pool .ds-chip').count();
+      if (filled === 4) await shot(screen, 'au01b-beamer-ziehung');
+    }
+    expect(await screen.isVisible('#drawShow.is-done'), 'Ziehung endet nicht');
+    const slots = await screen.$$eval('#drawShow .ds-slot', els => els.map(e => e.dataset.t + ':' + e.textContent));
+    const want = drawn().flatMap((t, ti) => t.members.map(m => ti + ':' + m));
+    expect(JSON.stringify(slots.sort()) === JSON.stringify(want.sort()), 'Ziehung passt nicht zur Auslosung: ' + slots.join(', '));
+    expect(await screen.locator('#drawShow .ds-pool .ds-chip').count() === 0, 'Lostopf ist am Ende nicht leer');
+    const fit = await screen.evaluate(() => [...document.querySelectorAll('.ds-pool,.ds-teams')].every(e => e.scrollHeight <= e.clientHeight + 1));
+    expect(fit, 'Auslosung passt nicht ins Bild');
+    await shot(screen, 'au01c-beamer-teams');
+    for (let i = 0; i < 24 && await screen.isVisible('#drawShow'); i++) await sleep(250);
+    expect(!(await screen.isVisible('#drawShow')), 'Show blendet nicht aus');
+    expect(await screen.locator('.sd-team').count() === 3 && (await screen.locator('.sd-members span').count()) === 9, 'Teams fehlen in der Lobby');
     expect(await screen.isVisible('.scr-qr'), 'QR-Code fehlt');
     for (const [w, h] of [[1024, 768], [1280, 720], [1920, 1080]]) { await screen.setViewportSize({ width: w, height: h }); await sleep(200); const o = await overflow(screen); expect(o <= 1, `Beamer ${w}x${h} ${o} px zu hoch`); }
     await screen.setViewportSize({ width: 1920, height: 1080 });

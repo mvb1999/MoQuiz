@@ -24,6 +24,9 @@ Workflow: Änderungen werden auf `main` committet. Ist Vercel mit diesem Reposit
 
 ## Gestaltung
 
+Neu in der Bedienung: Startseite mit gelbem «Mitspielen» (Hosten ist ein leiser Link), «Spielen» direkt in der Quizübersicht, Lobby in drei Schritten (Teams beitreten, Teams einteilen, Quiz starten; «Beamer-Ansicht öffnen» tritt zurück, sobald der Beamer offen ist), Lösung beim Host über den Antworten, Bewerten per Tastatur (J richtig, N keine Punkte, M Abzug), Textantworten bei «Alle antworten» bis zum Ablauf änderbar, «Spiel beenden» abgesetzt mit Hinweis auf offene Fragen, Host am Handy im Spiel kompakt.
+
+
 PRODUCT.md hält fest, für wen MOQUIZ gedacht ist (Hosts mit eigenem Konto, Pub-Quiz-Stimmung), DESIGN.md das visuelle System (Leitbild «Die Quizbühne im Pub», Kreidegrau, Alte Haas Grotesk, Farben nur mit Bedeutung), `.impeccable/` die Kritiken und Token-Details.
 
 ## Ablauf

@@ -29,9 +29,10 @@ const { BASE, sleep, runner, expect } = require('./lib');
     [screen] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]); await screen.setViewportSize({ width: 1920, height: 1080 }); await sleep(600);
     await p1.goto(BASE + '/' + code); await sleep(300); await p1.fill('#teamName', 'Die Quizzards'); await p1.click('#joinRoom'); await sleep(900);
     const black = await host.$$eval('#host button', els => els.filter(b => b.getClientRects().length && getComputedStyle(b).backgroundColor === 'rgb(17, 17, 17)').map(b => b.textContent.trim()));
-    expect(black.length === 1 && black[0] === 'Beamer-Ansicht öffnen', 'schwarze Knöpfe: ' + black.join(' | '));
+    /* Ist der Beamer offen, tritt der Knopf zurück: keine schwarze Hauptaktion mehr, Text «Beamer ist offen» */
+    expect(black.length === 0 && (await host.textContent('#openScreen')).trim() === 'Beamer ist offen', 'schwarze Knöpfe: ' + black.join(' | '));
     expect(!(await host.isVisible('#hostTeams .teamrow .rank')), 'Rang schon in der Lobby');
-    expect((await host.textContent('#teamsCard .eyebrow')).trim() === 'Teams einteilen', 'Überschrift der Teamkarte');
+    expect((await host.textContent('#teamsCard .eyebrow')).includes('Teams einteilen'), 'Überschrift der Teamkarte');
     expect(await screen.isVisible('.scr-hint'), 'Projektor-Hinweis fehlt');
     await shot(host, 'f01-lobby');
   });

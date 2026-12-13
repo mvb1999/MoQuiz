@@ -1268,7 +1268,7 @@ function onBroadcast(event, p) {
     case 'tlist': onTeamList(p); break;
     case 'chain': if (current.mode === 'host') onChainAttempt(p); break;
     case 'room-closed': if (current.mode !== 'host') roomGone('Der Raum wurde geschlossen.'); break;
-    case 'screen-alive': lastScreenAlive = Date.now(); break;
+    case 'screen-alive': lastScreenAlive = Date.now(); if (current.mode === 'host') { $('host').classList.add('screen-on'); $('openScreen').textContent = 'Beamer ist offen'; } break;
     case 'grade': onGradeEvent(p); break;
     case 'award': if (current.mode === 'player' && p.teamId === current.teamId) toast(signed(p.delta) + ' Punkte vom Host'); break;
     case 'audio':
@@ -1601,7 +1601,7 @@ function updateTimers() {
   const rem = remainingSeconds();
   const buzzWait = qType(activeQuestion) === 'buzzer' && !roomState?.buzzer_winner_team_id;
   /* Nachbuzzern: Wer nachbuzzert, antwortet ohne Zeitlimit, also keine Uhr */
-  const noClock = (isRebound() && !buzzWait) || (rem === 0 && !roomState?.question_paused && qType(activeQuestion) !== 'all');
+  const noClock = (isRebound() && !buzzWait) || (rem === 0 && !roomState?.question_paused && (qType(activeQuestion) !== 'all' || roomState?.question_revealed));
   document.querySelectorAll('[data-timer]').forEach(el => {
     el.textContent = buzzWait ? 'Buzz' : formatTime(rem);
     el.classList.toggle('paused', !!roomState?.question_paused);
@@ -1743,7 +1743,7 @@ function renderTeamList() {
 }
 function joinPanelHtml() {
   return `<div class="card join-panel">
-    <div class="eyebrow">Teams beitreten lassen</div>
+    <div class="eyebrow"><span class="step-no">1</span>Teams beitreten lassen${teamsState.length ? ` <span class="step-state">${plural(teamsState.length, 'Team', 'Teams')} dabei</span>` : ''}</div>
     <div class="join-panel-body">
       <div class="qr-box">${qrSvg(joinUrl())}</div>
       <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
@@ -1751,12 +1751,20 @@ function joinPanelHtml() {
     <div class="toolbar" style="margin-top:16px"><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
   </div>`;
 }
+/* Aus der Quizübersicht «Spielen» (F33): Raum eröffnen, das gewählte Quiz steht in der Lobby zuoberst */
+let preferQuiz = null;
+const preferredFirst = list => preferQuiz ? [...list].sort((a, b) => (b.id === preferQuiz) - (a.id === preferQuiz)) : list;
+async function playQuiz(id) {
+  preferQuiz = id; closeBuilder();
+  if (current.mode === 'host' && current.roomId) { viewCache.hostLobby = null; render(); return; }
+  await createRoom();
+}
 function renderHostLobby() {
   const list = quizSets.length
-    ? `<div class="quiz-list">${quizSets.map(q => `<div class="quiz-row"><strong>${safe(q.title)}</strong><button class="btn yellow smallbtn" onclick="selectQuiz('${q.id}')">Dieses Quiz spielen</button></div>`).join('')}</div>`
+    ? `<div class="quiz-list">${preferredFirst(quizSets).map((q, i) => `<div class="quiz-row${preferQuiz === q.id ? ' is-preferred' : ''}"><strong>${safe(q.title)}</strong><button class="btn ${!preferQuiz || preferQuiz === q.id ? 'yellow' : 'secondary'} smallbtn" onclick="selectQuiz('${q.id}')">Dieses Quiz spielen</button></div>`).join('')}</div>`
     : `<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>`;
   setHtml('hostLobby', `<div class="lobby-grid">${joinPanelHtml()}
-    <div class="card"><div class="eyebrow">Quiz auswählen</div>${list}
+    <div class="card"><div class="eyebrow"><span class="step-no">3</span>Quiz wählen und starten</div>${list}
       <div class="toolbar" style="margin-top:14px"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button></div>
     </div><div class="card teams-card" id="teamsCard"></div></div>`);
   renderTeamsCard();
@@ -1781,7 +1789,7 @@ function renderHostBoard() {
       <div class="toolbar">
         <button class="btn smallbtn ${ui.ranking ? 'is-on' : ''}" onclick="toggleRanking()">${ui.ranking ? 'Rangliste ausblenden' : 'Rangliste zeigen'}</button>
         <button class="btn secondary smallbtn" onclick="openFinalPicker()">Finalrunde</button>
-        <button class="btn secondary smallbtn" onclick="showPodium()">Spiel beenden</button>
+        <button class="btn ghost smallbtn end-game" onclick="showPodium()">Spiel beenden</button>
       </div>
     </div>${strip}${boardGridHtml({ interactive: true })}
 `);
@@ -1854,17 +1862,17 @@ function renderHostQuestion() {
     ${q.audio_url ? hostAudioBar() : ''}
     ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
-    ${winner ? `<div class="winner">${teamBadge(winner)} war zuerst und darf antworten.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
+    ${winner ? `<div class="winner">Zuerst gebuzzert: ${teamBadge(winner)} Antwortet jetzt.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
+    <div class="solution is-top"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${isChain(q) ? safe(listSourceLabel(correct) || `Eigene Liste mit ${listEntries(correct).length} ${listEntries(correct).length === 1 ? 'Begriff' : 'Begriffen'}`) : lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : correct.trim() ? safe(answerWithUnit(q, correct)) : '<em class="muted">Keine Lösung hinterlegt, du bewertest selbst.</em>'}</span>`}</div>
     ${subsHtml ? `<div class="submission-list">${subsHtml}</div>` : ''}
     <div class="question-controls">
-      <div class="solution"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${isChain(q) ? safe(listSourceLabel(correct) || `Eigene Liste mit ${listEntries(correct).length} ${listEntries(correct).length === 1 ? 'Begriff' : 'Begriffen'}`) : lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : correct.trim() ? safe(answerWithUnit(q, correct)) : '<em class="muted">Keine Lösung hinterlegt, du bewertest selbst.</em>'}</span>`}</div>
       <div class="toolbar">${tools.join('')}</div>
     </div>
   </div>`);
 }
 function hostAudioBar() {
   const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
-  return `<div class="audio-bar"><span>🎵 Hörfrage</span>
+  return `<div class="audio-bar"><span>Hörfrage</span>
     <button class="btn smallbtn ${playing ? 'is-on' : ''}" onclick="hostAudio('toggle')">${playing ? 'Pause' : 'Abspielen'}</button>
     <button class="btn smallbtn" onclick="hostAudio('restart')">Von vorne</button></div>`;
 }
@@ -2246,7 +2254,8 @@ function playerQuestion() {
     if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, mark: solShown ? null : gm });
     if (ct) return body + `<div class="submitted ${gm}">${receivedMark(gm)}</div>` + solution;
     if (isAngle(q) || isPin(q)) return body + geoSubmittedHtml(q, mine, gm) + solution;
-    body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>`;
+    if (!tp && textEdit === activeRoundKey && textChangeable()) return body + `<div class="answer-row"><input id="editAnswer" maxlength="200" autocomplete="off" aria-label="Antwort ändern" value="${safe(mine)}"><button class="btn yellow" id="editSave">Ändern</button></div><button class="btn ghost smallbtn" id="editCancel">Abbrechen</button>`;
+    body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>${textChangeable() ? '<button class="btn ghost smallbtn" id="editStart">Antwort ändern</button>' : ''}`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
   else if (answerClosed()) body += `<div class="status-big muted">Die Zeit ist um.</div><div class="waiting">Von euch ist keine Antwort eingegangen.</div>`;
   else if (ct) body += colorGameHtml(ct);
@@ -2565,6 +2574,9 @@ function tempoDraftAnswer() {
   return bpm ? tempoAnswer(bpm) : '';
 }
 function bindPlayerBody() {
+  if ($('editStart')) $('editStart').onclick = () => { textEdit = activeRoundKey; render(); const i = $('editAnswer'); if (i) { i.focus(); i.select(); } };
+  if ($('editSave')) { $('editSave').onclick = saveTextEdit; $('editAnswer').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); saveTextEdit(); } }; }
+  if ($('editCancel')) $('editCancel').onclick = () => { textEdit = null; render(); };
   const cf = $('chainForm');
   if (cf) {
     const ci = $('chainInput');
@@ -2806,7 +2818,7 @@ function toggleSolution() {
   else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
-async function showPodium() { if (await askConfirm('Spiel beenden und Siegerehrung zeigen?', { ok: 'Spiel beenden' })) setUi({ podium: true, podiumStep: 0, ranking: false, showJoin: false }); }
+async function showPodium() { const open = boardQuestions.filter(x => !usedQuestionIds.has(x.id)).length; if (await askConfirm(`Spiel beenden und zur Siegerehrung?${open ? ` Noch ${plural(open, 'Frage', 'Fragen')} offen.` : ''} Mit «Zurück zum Spiel» geht es danach weiter.`, { ok: 'Spiel beenden' })) setUi({ podium: true, podiumStep: 0, ranking: false, showJoin: false }); }
 const hidePodium = () => setUi({ podium: false, recap: null });
 async function showRecap() {
   try { const stats = await rpc('host_get_game_stats', hostArgs()); setUi({ recap: buildRecap(stats || {}) }); }
@@ -2973,7 +2985,7 @@ function renderTeamsCard() {
     body = `<div class="draw-grid">${drawn.map(drawTeamCard).join('')}</div>
       <div class="toolbar draw-tools"><button type="button" class="btn" onclick="runDraw(true)">Neu auslosen</button><button type="button" class="btn" onclick="editDrawNames()">Namen ändern</button><span class="draw-sum">${inCount} von ${drawn.length} Teams dabei</span></div>`;
   }
-  const html = `<div class="teams-head"><div class="eyebrow">Teams einteilen</div>${seg}</div>${body}<div class="error" id="drawError" role="alert"></div>`;
+  const html = `<div class="teams-head"><div class="eyebrow"><span class="step-no">2</span>Teams einteilen <span class="step-state">freiwillig</span></div>${seg}</div>${body}<div class="error" id="drawError" role="alert"></div>`;
   if (!setHtml('teamsCard', html)) return;
   const ta = $('drawNames'), cnt = $('drawCount');
   if (ta) {
@@ -3389,6 +3401,21 @@ function mcChangeable() {
   return !!(q && mySubmission && parseMC(q.prompt) && !isFinalActive() && !roomState?.question_revealed && ui.solution?.qid !== q.id
     && rem != null && rem > 0 && lastGrade?.rk !== activeRoundKey);
 }
+/* Textantworten ändern (F22): wie Multiple Choice nur bei «Alle antworten», solange die Zeit läuft und nichts bewertet ist */
+let textEdit = null;
+function textChangeable() {
+  const q = activeQuestion, rem = remainingSeconds();
+  return !!(q && mySubmission && qType(q) === 'all' && !parseMC(q.prompt) && !parseList(q.prompt) && !colorTaskOf(q) && !isTempo(q) && !isAngle(q) && !isPin(q) && !isChain(q)
+    && !isFinalActive() && !roomState?.question_revealed && ui.solution?.qid !== q.id && rem != null && rem > 0 && lastGrade?.rk !== activeRoundKey);
+}
+async function saveTextEdit() {
+  const v = $('editAnswer')?.value ?? '';
+  if (mcChangeBusy) return; mcChangeBusy = true;
+  try { await rpc('change_answer', teamArgs({ p_answer: v.trim() })); vibrate(20); textEdit = null; }
+  catch (e) { toast(errText(e)); textEdit = null; }
+  finally { mcChangeBusy = false; }
+  await refreshState(); render();
+}
 let mcChangeBusy = false;
 async function changeMcAnswer(btn, answer) {
   if (mcChangeBusy) return; mcChangeBusy = true;
@@ -3494,7 +3521,7 @@ async function renderQuizLibrary() {
   setMsg('libraryError');
   try { await loadQuizSets(); } catch (e) { setMsg('libraryError', errText(e)); return; }
   $('quizLibrary').innerHTML = quizSets.length
-    ? quizSets.map(q => `<div class="library-item"><div><strong>${safe(q.title)}</strong></div><div class="library-actions"><button class="btn secondary smallbtn" onclick="editQuiz('${q.id}')">Bearbeiten</button><button class="btn ghost smallbtn" onclick="duplicateQuiz('${q.id}')">Kopieren</button><button class="btn ghost smallbtn" onclick="deleteQuiz('${q.id}')">Löschen</button></div></div>`).join('')
+    ? quizSets.map(q => `<div class="library-item"><div><strong>${safe(q.title)}</strong></div><div class="library-actions"><button class="btn yellow smallbtn" onclick="playQuiz('${q.id}')">Spielen</button><button class="btn secondary smallbtn" onclick="editQuiz('${q.id}')">Bearbeiten</button><button class="btn ghost smallbtn" onclick="duplicateQuiz('${q.id}')">Kopieren</button><button class="btn ghost smallbtn lib-delete" onclick="deleteQuiz('${q.id}')">Löschen</button></div></div>`).join('')
     : '<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>';
 }
 function startNewQuiz() {
@@ -4048,6 +4075,7 @@ function tick() {
   }
 }
 setInterval(tick, 250);
+setInterval(() => { if (current.mode === 'host' && lastScreenAlive && Date.now() - lastScreenAlive > 10000) { $('host').classList.remove('screen-on'); $('openScreen').textContent = 'Beamer-Ansicht öffnen'; lastScreenAlive = 0; } }, 3000);
 
 /* =========================================================
    Ereignisse und Start
@@ -4128,7 +4156,7 @@ function bindStatic() {
 }
 const SHORTCUTS = [
   ['Leertaste', 'Timer pausieren oder fortsetzen'], ['L', 'Lösung allen zeigen oder verbergen'], ['A', 'Antworten jetzt aufdecken'],
-  ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
+  ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['J', 'Richtig (Zeile mit Fokus, sonst die nächste)'], ['N', 'Keine Punkte'], ['M', 'Falsch mit Abzug'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
   ['T', 'Tempofrage: Aufgabe zeigen, dann Timer starten'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
 ];
 /* Beamer im dunklen Saal: dunkles Thema, im Browser gemerkt */
@@ -4140,6 +4168,15 @@ function setBeamerDark(on, save = true) {
 function openKeys() {
   $('keysList').innerHTML = SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${safe(k)}</kbd><span>${safe(d)}</span></div>`).join('');
   $('keysModal').classList.remove('hidden');
+}
+/* Bewerten per Tastatur (F31): J = richtig, N = keine Punkte, M = Abzug; Zeile mit dem Fokus, sonst die erste unbewertete */
+function gradeByKey(k) {
+  const rows = [...document.querySelectorAll('#hostQuestion .submission')];
+  const row = rows.find(r => r.contains(document.activeElement)) || rows.find(r => !r.querySelector('.is-chosen') && r.querySelector('.grade'));
+  const btn = row?.querySelector(k === 'j' ? '.grade [aria-label^="Richtig"]' : k === 'n' ? '.grade [aria-label="Keine Punkte"]' : '.grade [aria-label^="Falsch"]');
+  if (!btn) return;
+  btn.click();
+  setTimeout(() => { const next = [...document.querySelectorAll('#hostQuestion .submission')].find(r => !r.querySelector('.is-chosen') && r.querySelector('.grade')); next?.querySelector('.grade button')?.focus(); }, 400);
 }
 function onHostKey(e) {
   if (current.mode !== 'host' || !roomState || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -4159,6 +4196,8 @@ function onHostKey(e) {
   else if (k === 'p' && q?.audio_url) act = () => hostAudio('toggle');
   else if (k === 'b' && q) act = backToBoard;
   else if (k === 'r' && !q && !ui.podium && roomState.quiz_set_id) act = toggleRanking;
+  else if ((k === 'j' || k === 'n' || k === 'm') && q) act = () => gradeByKey(k);
+  else if ((k === 'ArrowRight' || (k === ' ' && tag !== 'BUTTON')) && ui.podium && !ui.recap && !podiumDone()) act = nextPodium;
   else if (k === '?') act = openKeys;
   if (act) { e.preventDefault(); act(); }
 }

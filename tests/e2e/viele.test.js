@@ -90,6 +90,8 @@ const ANSWERS = ['744', '800', 'keine Ahnung', '650', '1000', '720', '900', '500
   });
   await fits('Siegerehrung und Rückblick mit 12 Teams', async () => {
     await host.click('text=Spiel beenden'); await sleep(1400);
+    for (let i = 0; i < 4 && await host.isVisible('#podiumNext'); i++) { await host.click('#podiumNext'); await sleep(500); }
+    await sleep(3200);
     await measure(screen, 'beamer', 'Beamer-Siegerehrung', ['.podium-col .tb', '.podium-rest .tb']);
     await measure(host, 'laptop', 'Host-Siegerehrung', ['.podium-col .tb', '#hostPodium .toolbar .btn']);
     await host.click('text=Rückblick zeigen'); await sleep(1400);

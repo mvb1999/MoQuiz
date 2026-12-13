@@ -42,7 +42,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await p1.evaluate(() => { buzzSeen.t = performance.now() + 500; });
     await sleep(300); await p2.click('#buzzButton');           // Team 2 kommt zuerst an, Reaktionszeit rund 0,5 s
     await sleep(80);
-    expect((await p2.textContent('#playerBody')).includes('Gebuzzert!'), 'Handy 2 zeigt «Gebuzzert!» nicht');
+    expect((await p2.textContent('#playerBody')).includes('Gebuzzert'), 'Handy 2 zeigt «Gebuzzert» nicht');
     expect(!room().buzzer_winner_team_id, 'Gewinner steht sofort fest, ohne Zeitfenster');
     await sleep(270); await p1.click('#buzzButton');           // Team 1 kommt später an, Reaktionszeit rund 0,15 s
     await sleep(150);
@@ -51,8 +51,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await sleep(1300);
     const att = W.log.filter(l => l[0] === 'buzz-attempt').map(l => l[1] + ' ' + l[2]);
     expect(room().buzzer_winner_team_id === team('Quizzards').id, 'Gewinner: ' + (W.teams[room().buzzer_winner_team_id]?.name) + ' bei ' + JSON.stringify(att));
-    expect((await screen.textContent('#screenBody')).includes('war zuerst'), 'Beamer zeigt den Gewinner nicht');
-    expect((await p2.textContent('#playerBody')).includes('war zuerst'), 'Handy 2 zeigt den Gewinner nicht');
+    expect((await screen.textContent('#screenBody')).includes('Zuerst gebuzzert'), 'Beamer zeigt den Gewinner nicht');
+    expect((await p2.textContent('#playerBody')).includes('Zuerst gebuzzert'), 'Handy 2 zeigt den Gewinner nicht');
     expect(await p1.isVisible('#playerAnswer') || await p1.isVisible('#submitAnswer'), 'Gewinner kann nicht antworten');
     await shot(screen, 'b02-beamer-gewinner'); await shot(host, 'b02-host', true);
   });

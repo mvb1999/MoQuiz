@@ -174,6 +174,7 @@ body[data-mode=host] .wrap{padding-bottom:16px}
 .category-col{display:grid;gap:10px;align-content:start}
 .category-title{min-height:72px;background:var(--pink);border:2px solid var(--ink);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:17px;letter-spacing:-.01em;line-height:1.05}
 .category-col:nth-child(4n+2) .category-title{background:var(--yellow)}
+.category-col:nth-child(5) .category-title{background:var(--cyan)}
 .category-col:nth-child(4n+3) .category-title{background:var(--green)}
 .category-col:nth-child(4n+4) .category-title{background:var(--blue)}
 .qcell{position:relative;height:86px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);font-size:30px;font-weight:700;box-shadow:var(--press);transition:transform .08s ease,box-shadow .08s ease,background .08s ease;display:flex;flex-direction:column;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
@@ -356,7 +357,7 @@ body[data-mode=screen] .wrap{max-width:none;padding:0}
 .screen .podium-col.p3 .podium-block{height:clamp(90px,15vh,170px)}
 .screen .podium-block{font-size:clamp(46px,5vw,100px)}
 .screen .podium-score{font-size:clamp(20px,2vw,38px)}
-.scr-rank{position:fixed;inset:0;z-index:30;background:rgba(238,240,244,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4vw}
+.scr-rank{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4vw}
 .scr-rank h2{font-size:clamp(40px,5vw,90px);margin-bottom:.4em}
 .scr-rank-list{width:min(1100px,100%);display:grid;gap:clamp(8px,1vh,14px)}
 .scr-rank-row{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;align-items:center;gap:.6em;font-size:clamp(20px,2.2vw,40px);background:#fff;border:2px solid var(--ink);border-radius:14px;padding:.35em .6em;position:relative;overflow:hidden}
@@ -1454,7 +1455,7 @@ body.beamer-dark[data-mode=screen] .scr-q.is-final{background:#1f2440}
 body.beamer-dark[data-mode=screen] .qcell{background:#1f222a;color:var(--night-ink);border-color:var(--night-ink);box-shadow:clamp(3px,.3vw,6px) clamp(3px,.3vw,6px) 0 var(--night-ink)}
 body.beamer-dark[data-mode=screen] .qcell.used{background:transparent;border-color:rgba(238,240,244,.22);box-shadow:none;color:rgba(238,240,244,.3)}
 body.beamer-dark[data-mode=screen] .category-title{color:#111;border-color:var(--night-ink)}
-body.beamer-dark[data-mode=screen] .scr-rank{background:rgba(21,19,15,.97)}
+body.beamer-dark[data-mode=screen] .scr-rank{background:var(--night)}
 body.beamer-dark[data-mode=screen] .scr-solution,body.beamer-dark[data-mode=screen] .scr-tempo-sol,body.beamer-dark[data-mode=screen] .podium-block,body.beamer-dark[data-mode=screen] .sd-team.is-in,body.beamer-dark[data-mode=screen] .chip.catchip,body.beamer-dark[data-mode=screen] .mc-opt.is-correct,body.beamer-dark[data-mode=screen] .mc-opt.is-chosen,body.beamer-dark[data-mode=screen] .mc-opt.is-wrong{color:#111}
 body.beamer-dark[data-mode=screen] .scr-solution small{color:var(--sol-ink)}
 body.beamer-dark[data-mode=screen] .mc-opt{color:var(--night-ink);border-color:transparent}
@@ -1588,3 +1589,25 @@ body.beamer-dark[data-mode=screen] .btn.is-on,body.beamer-dark[data-mode=screen]
 .team-manage .icon-btn{width:32px;height:32px}
 .team-manage svg{width:16px;height:16px}
 @media(hover:hover){.teamrow .team-manage{opacity:0;transition:opacity .15s}.teamrow:hover .team-manage,.teamrow:focus-within .team-manage{opacity:1}}
+
+/* Beamer-Lobby: Domain leiser, Raumcode beschriftet */
+.scr-url .scr-host{color:var(--muted)}
+.scr-code-label{margin-top:.3em;font-size:clamp(18px,min(1.8vw,3vh),36px);color:var(--muted)}
+.scr-code-label b{color:var(--ink);letter-spacing:.06em}
+.timer.paused::after{content:" pausiert";font-size:.4em;font-weight:700;letter-spacing:0;vertical-align:middle;color:var(--muted)}
+/* Siegerehrung (Overdrive): Podest wartet gestrichelt, Plätze steigen auf, das Etikett stempelt den Sieg */
+.podium{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));max-width:calc(var(--cols,3) * 260px)}
+.screen .podium{max-width:calc(var(--cols,3) * 400px)}
+.podium-col.is-hidden .podium-team{visibility:hidden}
+.podium-col.is-hidden .podium-block{background:transparent;border-style:dashed;border-color:var(--line-strong);color:transparent}
+.podium-block{position:relative;transform-origin:bottom center}
+.podium-col.is-new .podium-block{animation:podRise .7s cubic-bezier(.16,1,.3,1) both}
+.podium-col.is-new .podium-team{animation:podTeam .5s cubic-bezier(.16,1,.3,1) .45s both}
+.podium-col.p1.is-new .podium-block{animation-duration:.9s;animation-delay:1.6s}
+.podium-col.p1.is-new .podium-team{animation-delay:2.3s}
+.podium-stamp{position:absolute;left:50%;top:66%;transform:translate(-50%,-50%) rotate(-4deg);background:#fff;color:var(--ink);border:.06em solid var(--ink);border-radius:999px;padding:.12em .55em .16em;font-size:.6em;font-weight:700;letter-spacing:-.02em;white-space:nowrap;box-shadow:.06em .06em 0 var(--ink)}
+.podium-col.is-new .podium-stamp{animation:podStamp .42s cubic-bezier(.2,.9,.3,1.15) 2.6s both}
+@keyframes podRise{from{transform:scaleY(.08)}to{transform:none}}
+@keyframes podTeam{from{opacity:0;transform:translateY(-24px)}to{opacity:1;transform:none}}
+@keyframes podStamp{from{opacity:0;transform:translate(-50%,-50%) rotate(-14deg) scale(2.2)}to{opacity:1;transform:translate(-50%,-50%) rotate(-4deg) scale(1)}}
+@media (prefers-reduced-motion:reduce){.podium-col.is-new .podium-block,.podium-col.is-new .podium-team,.podium-col.is-new .podium-stamp{animation:none}}

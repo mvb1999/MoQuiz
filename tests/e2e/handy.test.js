@@ -39,7 +39,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Nach der Abgabe ein Häkchen, nach der Bewertung grün oder orange', async () => {
     await p1.fill('#playerAnswer', 'Biel'); await p1.click('#submitAnswer'); await sleep(700);
-    expect(await p1.isVisible('.submitted .rcv[aria-label="Antwort angekommen"]'), 'kein Häkchen nach der Abgabe');
+    expect(await p1.isVisible('.submitted .rcv[aria-label^="Antwort angekommen"]'), 'kein Häkchen nach der Abgabe');
     await shot(p1, 'h02-abgegeben');
     await p2.fill('#playerAnswer', 'Genf'); await p2.click('#submitAnswer'); await sleep(1200);
     await host.click('#hostQuestion .submission:has-text("Quizzards") [aria-label^="Richtig"]'); await sleep(600);

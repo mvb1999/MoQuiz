@@ -111,6 +111,7 @@ const AUDIT = !!process.env.MOQUIZ_AUDIT;
     await check('Rangliste', [[screen, 'beamer', 'Beamer'], [p1, 'phone', 'Handy']]);
     await host.click('text=Rangliste ausblenden'); await sleep(400);
     await host.click('button:has-text("Spiel beenden")'); await sleep(300); if (await host.isVisible('#dlgOk')) await host.click('#dlgOk'); await sleep(900);
+    for (let i = 0; i < 4 && await host.isVisible('#podiumNext'); i++) { await host.click('#podiumNext'); await sleep(500); } await sleep(3200);
     await check('Siegerehrung', [[host, 'laptop', 'Host'], [screen, 'beamer', 'Beamer'], [p1, 'phone', 'Handy']]);
     await host.click('text=Rückblick zeigen'); await sleep(900);
     await check('Rückblick', [[host, 'laptop', 'Host'], [screen, 'beamer', 'Beamer'], [p1, 'phone', 'Handy']]);

@@ -134,7 +134,7 @@ Kreidegrau und Tinte tragen die Fläche, vier Signalfarben tragen die Bedeutung.
 - **Finale-Blau** (#a7adff, hell #e6e8ff): Finalrunde und Einsatz.
 
 ### Tertiary
-- **Marker-Pink** (#f36fc6, hell #ffc4e8): Marke und Fokusring.
+- **Marker-Pink** (#f36fc6, hell #ffc4e8): Marke, erste Kategorie.
 - **Fehler-Rot** (#e0453a): Fehlermeldungen, Zeitbalken in den letzten fünf Sekunden.
 
 ### Neutral
@@ -148,7 +148,7 @@ Kreidegrau und Tinte tragen die Fläche, vier Signalfarben tragen die Bedeutung.
 - **Bühnennacht** (#101217, erhöht #1b1e25): dunkler Beamer.
 
 ### Named Rules
-**The Meaning Rule.** Eine Farbe erscheint nur, wenn sie etwas bedeutet: Gelb = Hauptaktion und Punkte, Grün = richtig, Orange = falsch und Buzzer, Blau = Finalrunde, Pink = Marke und Fokus. Kategoriefarben (Pink, Gelb, Grün, Blau reihum) gibt es nur auf dem Board und bei den ausgelosten Teams.
+**The Meaning Rule.** Eine Farbe erscheint nur, wenn sie etwas bedeutet: Gelb = Hauptaktion und Punkte, Grün = richtig, Orange = falsch und Buzzer, Blau = Finalrunde, Pink = Marke und Fokus. Kategoriefarben (Pink, Gelb, Grün, Blau reihum, die fünfte Kategorie Cyan #7ad8d2) gibt es nur auf dem Board und bei den ausgelosten Teams.
 
 **The Cool Ground Rule.** Der Grund ist kühl und neutral. Kein Creme, kein Beige, kein warmes Grau; warme Töne gehören den Signalfarben.
 
@@ -187,19 +187,21 @@ Weiche, grosse Radien für Flächen (Karten 24px, Board-Felder 14px, Felder 12px
 
 ## Components
 
-**Knöpfe:** Pillen. Hauptknopf Etikett-Gelb mit Tintenrahmen und `--press`-Schatten, dunkler Knopf (Tinte, weisse Schrift) für die eine Hauptaktion einer Host-Ansicht, alle anderen sind Textknöpfe ohne Fläche. Hover hebt leicht an, Active drückt den Schatten weg, Fokus zeigt den Pink-Ring, Disabled ist Kreidegrau ohne Schatten.
+**Knöpfe:** Pillen. Hauptknopf Etikett-Gelb mit Tintenrahmen und `--press`-Schatten, dunkler Knopf (Tinte, weisse Schrift) für die eine Hauptaktion einer Host-Ansicht, alle anderen sind Textknöpfe ohne Fläche. Hover hebt leicht an, Active drückt den Schatten weg, Fokus zeigt einen 3px-Tintenring (Pink erreicht auf Kreidegrau nur 2,3:1; auf dem dunklen Beamer ist die Tinte hell), Disabled ist Kreidegrau ohne Schatten.
 
 **Chips:** kleine Pillen in Kreidegrau Fläche mit Label-Schrift; Kategoriechips in der Kategoriefarbe.
 
 **Karten:** weiss, 24px Radius, 28px Innenabstand, ohne Rahmen und ohne Schatten.
 
-**Eingabefelder:** Kreidegrau, 12px Radius, beim Fokus Pink-Ring.
+**Eingabefelder:** Kreidegrau, 12px Radius, beim Fokus Tintenring.
 
 **Board-Feld (Signatur):** weisses Feld mit Tintenrahmen und 8px-Schatten, Punkte in Display-Ziffern; gespielt wird es gestrichelt und leer.
 
 **Buzzer (Signatur):** grosser runder Knopf in Buzzer-Orange mit Tintenrahmen und tiefem Schatten; gesperrt grau ohne Schatten.
 
-**Zeitbalken:** Pille in Kreidegrau, Füllung Grün, in den letzten fünf Sekunden Rot; läuft stufenlos (transform).
+**Zeitbalken:** Pille in Kreidegrau, Füllung Grün, in den letzten fünf Sekunden Rot; läuft stufenlos (transform). Auf dem Handy 8px oben, in den letzten 10 Sekunden mit Zahl.
+
+**Siegerehrung (Signatur):** Der Host taktet: leeres, gestricheltes Podest, dann Platz 3, Platz 2 und mit Trommelwirbel der Sieg; der Siegerblock ist Etikett-Gelb, ein weisses Etikett «Sieg» (um 4 Grad gekippt) stempelt ihn. Kein Konfetti.
 
 ## Do's and Don'ts
 

@@ -81,7 +81,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Buzzer-Frage', async () => {
     await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(900);
     await p2.click('#buzzButton'); await sleep(1500);
-    expect((await p1.textContent('#playerBody')).includes('war zuerst'), 'Team 1 sieht Gewinner nicht');
+    expect((await p1.textContent('#playerBody')).includes('Zuerst gebuzzert'), 'Team 1 sieht Gewinner nicht');
     await p2.fill('#playerAnswer', 'Leonard Cohen'); await p2.click('#submitAnswer'); await sleep(800);
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
     expect(team('Fondue').score === 100, 'Punkte ' + team('Fondue').score);
@@ -129,7 +129,17 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
     expect(team('Quizzards').score === before * 2, `Einsatz falsch verrechnet: ${before} -> ${team('Quizzards').score}`);
     await host.click('text=Zur Siegerehrung'); await sleep(1200);
-    expect(await screen.isVisible('.podium'), 'kein Podest'); await shot(screen, '26-screen-podium');
+    expect(await screen.isVisible('.podium'), 'kein Podest');
+    /* Vom Host getaktet: zuerst leeres Podest, dann Platz 2 (bei zwei Teams), dann der Sieg mit Etikett */
+    expect(await screen.locator('.podium-col.is-shown').count() === 0 && await screen.locator('.podium-col').count() === 2, 'Podest nicht leer oder falsche Säulenzahl');
+    expect((await p1.textContent('#playerBody')).includes('Schaut auf den Bildschirm'), 'Handy verrät den Platz zu früh');
+    expect((await host.textContent('#podiumNext')).includes('Platz 2'), 'Host-Knopf: ' + await host.textContent('#podiumNext'));
+    await host.click('#podiumNext'); await sleep(700);
+    expect(await screen.locator('.podium-col.is-shown').count() === 1, 'Platz 2 nicht aufgedeckt');
+    await host.click('#podiumNext'); await sleep(3400);
+    expect(await screen.locator('.podium-col.is-shown').count() === 2 && await screen.isVisible('.podium-stamp'), 'Sieg nicht aufgedeckt');
+    expect(!(await host.isVisible('#podiumNext')) && await host.isVisible('text=Rückblick zeigen'), 'Host: Rückblick fehlt danach');
+    await shot(screen, '26-screen-podium');
   });
 
   await browser.close(); server.close();

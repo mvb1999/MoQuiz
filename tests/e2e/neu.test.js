@@ -128,6 +128,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Rückblick nach der Siegerehrung', async () => {
     await host.click('text=Spiel beenden'); await sleep(900);
+    for (let i = 0; i < 4 && await host.isVisible('#podiumNext'); i++) { await host.click('#podiumNext'); await sleep(500); }
     await host.click('text=Rückblick zeigen'); await sleep(900);
     expect(await screen.isVisible('.recap-chart'), 'kein Punkteverlauf auf dem Beamer');
     expect((await host.textContent('#hostPodium')).includes('Meiste richtige Antworten'), 'keine Auszeichnungen');

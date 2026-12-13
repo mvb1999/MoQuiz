@@ -958,7 +958,7 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, podiumStep: null, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
 let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
@@ -1244,8 +1244,12 @@ function applyUi(next) {
 }
 function uiEffects(prev) {
   if (current.mode === 'screen' && ui.drawSeq && ui.drawSeq !== prev.drawSeq) startDrawAnimation();
+  if (ui.podium && ui.podiumStep != null && ui.podiumStep !== prev.podiumStep && ui.podiumStep > 0) {
+    const winner = ui.podiumStep >= podiumSlots();
+    playFx(winner ? 'drumroll' : 'land');
+    if (winner) setTimeout(() => playFx('fanfare'), reducedMotion() ? 0 : 1700);
+  }
   if (ui.podium && !prev.podium) {
-    playFx('fanfare');
     if (current.mode === 'player') vibrate([80, 60, 80, 60, 160]);
   }
   if (ui.final?.qid && ui.final.qid !== prev.final?.qid) {
@@ -1643,7 +1647,7 @@ function receivedMark(cls = myGrade()) {
   const label = cls === 'is-good' ? 'Richtig' : cls === 'is-bad' ? 'Nicht richtig' : 'Antwort angekommen, wartet auf Auflösung';
   const d = cls ? myDelta() : undefined;
   /* Wertung mit Punkten (F20); vor der Wertung ein Hohlkreis statt Haken, damit «angekommen» nicht wie «richtig» aussieht (F21) */
-  return `<span class="rcv ${cls || 'is-sent'}" role="img" aria-label="${label}${d ? ', ' + signed(d) + ' Punkte' : ''}">${cls === 'is-bad' ? ICON_CROSS : ICON_CHECK}</span>${d ? `<span class="rcv-pts ${cls}">${signed(d)}</span>` : ''}`;
+  return `<span class="rcv ${cls || 'is-sent'}" role="img" aria-label="${label}${d ? ', ' + signed(d) + ' Punkte' : ''}">${cls === 'is-bad' ? ICON_CROSS : ICON_CHECK}</span>`;   // Punkte bleiben wortlos (Entscheid: Häkchen und Färbung), nur für Screenreader
 }
 function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimOthers = false, mark = null } = {}) {
   return `<div class="mc-grid">${mc.options.map((o, i) => {
@@ -1653,8 +1657,9 @@ function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimO
   }).join('')}</div>`;
 }
 /* Kategoriefarbe wie im Board (Spalte 1 pink, 2 gelb, 3 grün, 4 blau, dann von vorne) */
-const CAT_COLORS = ['var(--pink)', 'var(--yellow)', 'var(--green)', 'var(--blue)'];
-function catColor(catId) { const i = boardCategories.findIndex(c => c.id === catId); return CAT_COLORS[Math.max(0, i) % CAT_COLORS.length]; }
+const CAT_COLORS = ['var(--pink)', 'var(--yellow)', 'var(--green)', 'var(--blue)', 'var(--cyan)'];
+/* Wie im CSS: reihum Pink, Gelb, Grün, Blau; die fünfte Kategorie Cyan, damit nicht zwei pinke nebeneinander stehen */
+function catColor(catId) { const i = Math.max(0, boardCategories.findIndex(c => c.id === catId)); return i === 4 ? CAT_COLORS[4] : CAT_COLORS[i % 4]; }
 function questionBadges(q, { forHost = false } = {}) {
   const chips = [];
   const me = current.mode === 'player' ? getTeam(current.teamId) : null;
@@ -1672,14 +1677,25 @@ function questionBadges(q, { forHost = false } = {}) {
   else chips.push(`<span class="chip">${isChain(q) ? 'Reihum' : typeLabel(q.question_type)}</span>`);
   return chips.join(' ');
 }
+/* Siegerehrung, vom Host getaktet (Overdrive): Schritt 0 zeigt das leere Podest und die Plätze ab 4,
+   dann Platz 3, Platz 2 und mit Trommelwirbel der Sieg; ein gelbes Etikett stempelt den Siegerblock.
+   Mit weniger als drei Teams gibt es nur so viele Säulen, zentriert. */
+const podiumSlots = () => Math.min(3, sortedTeams().length);
+const podiumStep = () => ui.podiumStep ?? 99;
+const podiumDone = () => podiumStep() >= podiumSlots();
 function podiumHtml() {
-  const teams = sortedTeams(); const top = teams.slice(0, 3), restN = Math.max(0, teams.length - 3);
+  const teams = sortedTeams(); const n = podiumSlots(), top = teams.slice(0, n), restN = Math.max(0, teams.length - 3), step = podiumStep();
   /* Bei Gleichstand zeigt der Block den geteilten Platz (z. B. zweimal 2) */
-  const col = (t, place) => t ? `<div class="podium-col p${place}">${teamBadge(t)}<div class="podium-score">${t.score} Punkte</div><div class="podium-block">${rankOf(t.id)}</div></div>` : `<div class="podium-col p${place}"></div>`;
+  const col = place => {
+    const t = top[place - 1], at = n - place + 1, shown = step >= at, fresh = step === at && ui.podiumStep != null;
+    return `<div class="podium-col p${place} ${shown ? 'is-shown' : 'is-hidden'} ${fresh ? 'is-new' : ''}"><div class="podium-team">${teamBadge(t)}<div class="podium-score">${t.score} Punkte</div></div><div class="podium-block">${rankOf(t.id)}${place === 1 && shown ? '<span class="podium-stamp" aria-hidden="true">Sieg</span>' : ''}</div></div>`;
+  };
+  const order = n === 3 ? [2, 1, 3] : n === 2 ? [2, 1] : n === 1 ? [1] : [];
   const rest = teams.slice(3).map(t => `<div class="pr-row"><b class="pr-rank">${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('');
   const k = restN <= 0 ? 1 : restN <= 3 ? .85 : restN <= 8 ? .7 : .58;
-  return `<div class="podium" style="--k:${k}">${col(top[1], 2)}${col(top[0], 1)}${col(top[2], 3)}</div>${rest ? `<div class="podium-rest" style="--n:${restN}">${rest}</div>` : ''}`;
+  return `<div class="podium" style="--k:${k};--cols:${n}">${order.map(col).join('')}</div>${rest ? `<div class="podium-rest" style="--n:${restN}">${rest}</div>` : ''}`;
 }
+function nextPodium() { if (!podiumDone()) setUi({ podiumStep: Math.min(podiumSlots(), (ui.podiumStep ?? 0) + 1) }); }
 function rowsForQuestion(q) {
   if (isRebound()) {   /* ausgewähltes Team zuerst, dann alle, die nachgebuzzert haben */
     const ids = [roomState.active_team_id, ...hostSubmissions.filter(s => s.submitted_at || s.points_awarded).map(s => s.team_id), roomState.buzzer_winner_team_id];
@@ -1868,8 +1884,9 @@ function renderHostPodium() {
       <div class="toolbar" style="justify-content:center;margin-top:22px"><button class="btn" onclick="hideRecap()">Zurück zur Siegerehrung</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
     return;
   }
+  const placeLeft = podiumSlots() - (ui.podiumStep ?? 99), nextLabel = placeLeft === 1 ? 'Sieg auflösen' : `Platz ${placeLeft} zeigen`;
   setHtml('hostPodium', `<div class="card"><h2 class="center">Siegerehrung</h2>${podiumHtml()}
-    <div class="toolbar" style="justify-content:center;margin-top:22px"><button class="btn primary" onclick="showRecap()">Rückblick zeigen</button><button class="btn" onclick="hidePodium()">Zurück zum Spiel</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
+    <div class="toolbar" style="justify-content:center;margin-top:22px">${podiumDone() ? '<button class="btn primary" onclick="showRecap()">Rückblick zeigen</button>' : `<button class="btn yellow" id="podiumNext" onclick="nextPodium()">${nextLabel}</button>`}<button class="btn" onclick="hidePodium()">Zurück zum Spiel</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
 }
 
 /* Rückblick: Punkteverlauf und Auszeichnungen (vom Host berechnet und an alle verteilt) */
@@ -1960,7 +1977,7 @@ function screenLobby() {
   <div class="scr-lobby ${size}">
     <div>
       <h1>Mitspielen</h1>
-      <div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div>
+      <div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div><div class="scr-code-label">Raumcode <b>${safe(current.code)}</b></div>
     </div>
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
@@ -2146,6 +2163,7 @@ function announcePlayer() {
   let text = '';
   if (ui.podium) text = 'Siegerehrung';
   else if (q && qType(q) === 'buzzer' && !roomState.buzzer_winner_team_id && roomState.buzzer_open) text = 'Buzzer offen';
+  else if (q && myGrade()) { const d = myDelta(); text = (myGrade() === 'is-good' ? 'Richtig' : 'Nicht richtig') + (d ? ', ' + signed(d) + ' Punkte' : ''); }
   else if (q && roomState.question_revealed) text = 'Antworten aufgedeckt';
   else if (q) text = 'Neue Frage: ' + promptText(q);
   if (text && text !== lastAnnounce) { lastAnnounce = text; const el = $('playerLive'); if (el) el.textContent = text; }
@@ -2155,13 +2173,14 @@ function miniBoard() {
 }
 function playerLobby() {
   const me = getTeam(current.teamId); const em = me ? splitTeam(me.name).emoji : null;
-  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei.</div>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}</div>`;
+  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei.</div><p class="waiting">Schaut auf den Bildschirm, gleich geht es los.</p>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}</div>`;
 }
 function playerBoardWait() {
   return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${ui.ranking ? miniBoard() : ''}`;
 }
 function playerPodium() {
   const r = rankOf(current.teamId), me = getTeam(current.teamId);
+  if (r <= podiumSlots() && podiumStep() < podiumSlots() - r + 1) return `<div class="waiting"><div class="status-big">Siegerehrung</div><div>Schaut auf den Bildschirm.</div></div>`;
   const anyPoints = teamsState.some(t => t.score !== 0), shared = teamsState.filter(t => t.score === me?.score).length > 1;
   /* Ohne Punkte gibt es kein Lob; bei Gleichstand steht der geteilte Platz */
   const title = !anyPoints ? 'Unentschieden' : r === 1 ? (shared ? 'Geteilter Sieg' : 'Ihr habt gewonnen!') : r <= 3 && me?.score > 0 ? `${shared ? 'Geteilter ' : ''}Platz ${r}` : `Platz ${r}`;
@@ -2689,7 +2708,7 @@ async function finishQuestion() {
 }
 async function finishToPodium() {
   if (!(await hostCall('host_finish_question'))) return;
-  setUi({ solution: null, final: null, podium: true });
+  setUi({ solution: null, final: null, podium: true, podiumStep: 0 });
   await refreshState();
 }
 /* Farb-, Tempo- und Schätzfrage: Haben alle abgegeben (oder ist die Zeit samt Nachfrist um),
@@ -2787,7 +2806,7 @@ function toggleSolution() {
   else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
-async function showPodium() { if (await askConfirm('Spiel beenden und Siegerehrung zeigen?', { ok: 'Spiel beenden' })) setUi({ podium: true, ranking: false, showJoin: false }); }
+async function showPodium() { if (await askConfirm('Spiel beenden und Siegerehrung zeigen?', { ok: 'Spiel beenden' })) setUi({ podium: true, podiumStep: 0, ranking: false, showJoin: false }); }
 const hidePodium = () => setUi({ podium: false, recap: null });
 async function showRecap() {
   try { const stats = await rpc('host_get_game_stats', hostArgs()); setUi({ recap: buildRecap(stats || {}) }); }
@@ -3146,7 +3165,7 @@ function screenDrawLobby() {
   const extra = teamsState.filter(t => !Array.isArray(t.members));
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
   <div class="scr-lobby has-draw">
-    <div><h1>Mitspielen</h1><div class="scr-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
+    <div><h1>Mitspielen</h1><div class="scr-url"><span class="scr-host">${safe(joinHost())}/</span><wbr>${safe(current.code)}</div><div class="scr-code-label">Raumcode <b>${safe(current.code)}</b></div></div>
     <div class="scr-qr">${qrSvg(joinUrl())}</div>
   </div>
   <div class="scr-draw" style="--cols:${cols}">${drawn.map(t => `<div class="sd-team ${t.claimed ? 'is-in' : ''}"><div class="sd-name">${t.claimed ? teamBadge(t) : safe(t.name)}</div><div class="sd-members">${t.members.map(m => `<span>${safe(m)}</span>`).join('')}</div></div>`).join('')}</div>

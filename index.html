@@ -105,6 +105,7 @@
         <div class="card side-teams">
           <div class="section-title"><h3 style="margin:0">Teams</h3><span class="small muted" id="teamCount">0</span></div>
           <div id="hostTeams"><p class="muted">Noch keine Teams.</p></div>
+          <button class="linkbtn history-link hidden" id="openHistory" type="button">Punkteverlauf</button>
         </div>
         <div class="card side-tools">
           <div class="stack">
@@ -199,6 +200,14 @@
   <div class="modal-card">
     <div class="section-title" style="margin-bottom:6px"><h3 id="keysTitle" style="margin:0">Tastenkürzel</h3><button class="modal-close" id="closeKeys" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <div id="keysList" class="keys-list"></div>
+  </div>
+</div>
+
+<div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+  <div class="modal-card history-card">
+    <div class="section-title" style="margin-bottom:4px"><h3 id="historyTitle" style="margin:0">Punkteverlauf</h3><button class="modal-close" id="closeHistory" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <p class="small muted history-sub">Jede Punkteänderung, die neueste zuoberst.</p>
+    <div id="historyList" class="history-list" aria-live="polite"></div>
   </div>
 </div>
 

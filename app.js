@@ -621,6 +621,27 @@ function fitView(points, minW = MAP_GEO.w / 3) {
   const w = Math.max(minW, x1 - x0, (y1 - y0) * MAP_GEO.w / MAP_GEO.h), h = w * MAP_GEO.h / MAP_GEO.w;
   return clampView({ w, x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2 });
 }
+/* Karten mit data-fit gleiten vom aktuellen Ausschnitt sanft zum Zielausschnitt */
+let lastMapFit = null;
+function zoomMapsToFit(root) {
+  const maps = root ? [...root.querySelectorAll('svg.ch-map[data-fit]')] : [];
+  if (!maps.length) { lastMapFit = null; return; }
+  maps.forEach(svg => {
+    if (svg.dataset.at === svg.dataset.fit) return;
+    const to = svg.dataset.fit.split(' ').map(Number), from = (svg.dataset.at || lastMapFit || svg.getAttribute('viewBox')).split(' ').map(Number);
+    svg.dataset.at = lastMapFit = svg.dataset.fit;
+    const set = a => svg.setAttribute('viewBox', a.map(n => n.toFixed(1)).join(' '));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); return; }
+    const t0 = performance.now(), dur = 1400;
+    const step = now => {
+      if (!svg.isConnected) return;
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      set(from.map((f, i) => f + (to[i] - f) * e));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
 const viewScale = v => (v?.w || MAP_GEO.w) / MAP_GEO.w;
 /* Zoomen und Verschieben: zwei Finger oder Mausrad zoomen, ein Finger verschiebt den Ausschnitt,
    ein kurzer Tipp setzt den Punkt, Ziehen an der eigenen Nadel verschiebt sie */
@@ -1315,7 +1336,7 @@ function onBroadcast(event, p) {
     case 'tlist': onTeamList(p); break;
     case 'chain': if (current.mode === 'host') onChainAttempt(p); break;
     case 'room-closed': if (current.mode !== 'host') roomGone('Der Raum wurde geschlossen.'); break;
-    case 'screen-alive': lastScreenAlive = Date.now(); if (current.mode === 'host') { $('host').classList.add('screen-on'); $('openScreen').textContent = 'Beamer ist offen'; } break;
+    case 'screen-alive': lastScreenAlive = Date.now(); try { if (current.roomId) sessionStorage.setItem('moquizScreenSeen', current.roomId); } catch { /* egal */ } if (current.mode === 'host') { $('host').classList.add('screen-on'); $('openScreen').textContent = 'Beamer ist offen'; } break;
     case 'grade': onGradeEvent(p); break;
     case 'award': if (current.mode === 'player' && p.teamId === current.teamId) toast(signed(p.delta) + ' Punkte vom Host'); break;
     case 'audio':
@@ -1390,7 +1411,11 @@ function bindZoom() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('zoomModal').classList.contains('hidden')) closeZoom(); });
 }
 /* Töne spielen auf dem Beamer. Ist keiner offen, spielt die Host-Steuerung. */
-function soundOwner() { return current.mode === 'screen' || (current.mode === 'host' && Date.now() - lastScreenAlive > 10000); }
+/* Ton läuft immer am Beamer. Host (Laptop oder Handy-Steuerung) spielt nur ab, wenn in diesem Raum noch nie
+   ein Beamer da war und seit dem Laden mindestens 12 Sekunden keiner gemeldet hat. */
+const pageStart = Date.now();
+function screenEverSeen() { try { return !!current.roomId && sessionStorage.getItem('moquizScreenSeen') === current.roomId; } catch { return false; } }
+function soundOwner() { return current.mode === 'screen' || (current.mode === 'host' && !lastScreenAlive && !screenEverSeen() && Date.now() - pageStart > 12000); }
 function playFx(name) { if (name && soundOwner()) Sfx.play(name); }
 /* Ton ein oder aus: gilt für Host, Beamer und Handy-Steuerung gleichzeitig */
 function setSound(on) {
@@ -1473,10 +1498,8 @@ function primeAudio(q) {
 }
 function onScreenAudioBlocked(qid) {
   if (current.mode !== 'host' || audioHere() || qid !== roomState?.active_question_id || Date.now() - audioAskedAt > 6000) return;
-  audioHereQid = qid; remoteAudioPlaying = false;
-  sendBroadcast('audio', { cmd: 'fallback', qid });
-  audioCmd('play');
-  toast('Der Beamer blockiert den Ton. Das Audio läuft hier.', 3500);
+  /* Ton bleibt am Beamer: Der Browser dort braucht einmal einen Klick, der Beamer zeigt dafür einen grossen Knopf */
+  toast('Der Beamer-Browser blockiert den Ton. Einmal auf «Ton einschalten» am Beamer klicken.', 5000);
 }
 async function audioTimerGo() {
   const q = activeQuestion;
@@ -1570,7 +1593,7 @@ function roomGone(text = 'Dieser Raum existiert nicht mehr.') {
   const place = me && anyPoints && teamsState.length > 1 ? `Ihr seid auf Platz ${rankOf(me.id)} von ${teamsState.length} gelandet.` : '';
   leaveRoom(); show('home');
   if (mode === 'player' && closed) { showFarewell(me, place); return; }
-  ['teamModal', 'teamPhoneModal', 'emojiModal', 'phoneModal', 'finalModal', 'keysModal'].forEach(id => $(id)?.classList.add('hidden'));
+  ['teamModal', 'teamPhoneModal', 'emojiModal', 'phoneModal', 'finalModal', 'keysModal', 'historyModal'].forEach(id => $(id)?.classList.add('hidden'));
   setMsg(mode === 'host' ? 'hostHomeError' : 'joinError', text);
   if (mode === 'screen') { show('screen'); setHtml('screenBody', closed ? screenFarewell() : screenMessage(text)); }
 }
@@ -1784,6 +1807,10 @@ function renderHost() {
 function renderTeamList() {
   const teams = sortedTeams();
   $('teamCount').textContent = plural(teams.length, 'Team', 'Teams');
+  $('openHistory').classList.toggle('hidden', !teams.length);
+  /* Teamstände geändert: offenen Verlauf nachladen */
+  const sig = teams.map(t => t.id + ':' + t.score).join('|');
+  if (sig !== renderTeamList.sig) { renderTeamList.sig = sig; if (historyOpen()) loadHistory(); else historyLog = null; }
   const q = activeQuestion, turnId = q && roomState?.active_question_id === q.id && qType(q) === 'team' ? roomState.active_team_id : null;
   $('hostTeams').classList.toggle('is-dense', teams.length > 8);
   setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="${safe(t.name)}: 100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="${safe(t.name)}: 100 Punkte geben">+100</button></span><span class="team-manage"><button class="icon-btn" onclick="renameTeam('${t.id}')" aria-label="${safe(t.name)} umbenennen" title="Umbenennen">${ICON_EDIT}</button><button class="icon-btn danger" onclick="removeTeam('${t.id}')" aria-label="${safe(t.name)} entfernen" title="Entfernen">${ICON_TRASH}</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
@@ -2022,6 +2049,7 @@ function renderScreen() {
   else if (ui.final?.stage === 'wager') html = screenFinalWager();
   else html = screenBoard();
   setHtml('screenBody', html);
+  zoomMapsToFit($('screenBody'));
   if (drawShow && roomState && !((!roomState.quiz_set_id || ui.showJoin) && drawnState.length && !ui.podium)) stopDrawShow();
 }
 function screenLobby() {
@@ -2099,7 +2127,7 @@ function screenQuestion() {
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
     ${lq && !/wie möglich/i.test(promptText(q)) ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
-    ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : ''}
+    ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn yellow big" id="screenAudioUnlock" onclick="screenAudioPlay()">Ton einschalten</button>` : audioPlaying() ? 'Audio läuft' : 'Hörfrage'}</div>` : ''}
     ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
     ${solution}
@@ -2139,33 +2167,34 @@ function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner)
 /* Tempofrage auf dem Beamer: zuerst nur «Gut zuhören», danach die Aufgabe.
    Mit der Lösung zeigt jede Zeile, wie weit das Team daneben lag (halbes oder doppeltes Tempo umgerechnet). */
 function screenTempoQuestion(q, rows, showAnswers, solShown, status, winner) {
-  const audio = q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn primary big" onclick="screenAudioPlay()">🎵 Audio abspielen</button>` : audioPlaying() ? '🎵 Audio läuft' : '🎵 Hörfrage'}</div>` : '';
+  const audio = q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn yellow big" id="screenAudioUnlock" onclick="screenAudioPlay()">Ton einschalten</button>` : audioPlaying() ? 'Audio läuft' : 'Hörfrage'}</div>` : '';
   if (tempoExplain(q)) return `<div class="scr-q scr-q-tempo"><div class="chips">${questionBadges(q)}</div><div class="scr-tempo-listen"><div class="scr-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="scr-tempo-howto">${TEMPO_HOWTO} Gemessen werden ${TEMPO_WINDOW / 1000} Sekunden ab dem ersten Tipp.</p><div class="scr-status">Gleich geht es los</div></div></div>`;
   if (!tempoOpen(q)) return `<div class="scr-q scr-q-tempo"><div class="chips">${questionBadges(q)}</div><div class="scr-tempo-listen"><div class="scr-prompt">Gut zuhören</div>${audio}</div></div>`;
   const target = solShown ? tempoTarget(ui.solution.text) : null, R = 15;
-  const lanes = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }) => {
-    const bpm = parseNumber(answerOnly(sub.answer_text));
-    return { team, sub, bpm, fo: target ? tempoFold(bpm, target) : null };
+  /* Eine gemeinsame Skala für alle Teams und darunter dieselbe Rangliste wie bei Karte und Winkel */
+  const items = showAnswers ? rows.filter(r => r.sub?.submitted_at).map(({ team, sub }, i) => {
+    const bpm = parseNumber(answerOnly(sub.answer_text)), fo = target ? tempoFold(bpm, target) : null;
+    return { team, sub, color: LINE_COLORS[i % LINE_COLORS.length], fo, e: fo ? Math.abs(fo.d) : null,
+      main: fo ? fmtDev(fo.d) : bpm ? fmtBpm(bpm) : '(leer)', sub2: fo ? fmtBpm(bpm) + foldNote(fo.f).replace(/<[^>]+>/g, '') : '' };
   }) : [];
-  if (target) lanes.sort((a, b) => (a.fo ? Math.abs(a.fo.d) : 1e9) - (b.fo ? Math.abs(b.fo.d) : 1e9));
-  const best = lanes[0]?.fo ? Math.abs(lanes[0].fo.d) : null;
-  const zone = (t, cls) => `<i class="tz ${cls}" style="left:${50 - Math.min(t, R) / R * 50}%;width:${Math.min(t, R) / R * 100}%"></i>`;
-  const laneHtml = lanes.map((l, i) => {
-    const g = gradeOf(l.team.id, l.sub), cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
-    const dot = l.fo ? `<i class="tdot ${Math.abs(l.fo.d) > R ? 'out' : ''}" style="left:${50 + Math.max(-R, Math.min(R, l.fo.d)) / R * 50}%"></i>` : '';
-    return `<div class="tlane ${cls} ${best != null && l.fo && Math.abs(l.fo.d) === best ? 'is-best' : ''}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : g < 0 ? '✗' : '0'}</span>` : ''}${g ? `<span class="pts">${signed(g)}</span>` : ''}
-      ${target ? `<b class="tl-rank">${i + 1}.</b>` : ''}<div class="tl-team">${teamBadge(l.team)}</div>
-      ${target ? `<div class="tl-track">${zone(10, 'z1')}${zone(TEMPO_PASS, 'z2')}<i class="tmid"></i>${dot}</div>` : ''}
-      <div class="tl-val"><b>${l.fo ? fmtDev(l.fo.d) : l.bpm ? safe(fmtBpm(l.bpm)) : '(leer)'}</b>${l.fo ? `<span>${safe(fmtBpm(l.bpm))}${foldNote(l.fo.f)}</span>` : ''}</div></div>`;
-  }).join('');
+  if (target) items.sort((a, b) => (a.e ?? 1e9) - (b.e ?? 1e9));
+  let scale = '';
+  if (target && items.some(it => it.fo)) {
+    const zone = (t, cls) => `<i class="tz ${cls}" style="left:${50 - Math.min(t, R) / R * 50}%;width:${Math.min(t, R) / R * 100}%"></i>`;
+    const marks = items.filter(it => it.fo).map(it => ({ it, x: 50 + Math.max(-R, Math.min(R, it.fo.d)) / R * 50 })).sort((a, b) => a.x - b.x);
+    const lv = []; marks.forEach((m, i) => { m.lv = 0; for (let j = i - 1; j >= 0 && m.x - marks[j].x < 5; j--) if (marks[j].lv >= m.lv) m.lv = marks[j].lv + 1; lv.push(m.lv); });
+    const maxLv = Math.max(0, ...lv);
+    scale = `<div class="tscale" style="--lv:${maxLv}"><div class="ts-track">${zone(10, 'z1')}${zone(TEMPO_PASS, 'z2')}<i class="tmid"></i>${marks.map(m => `<span class="tmark ${Math.abs(m.it.fo.d) > R ? 'out' : ''}" style="left:${m.x.toFixed(1)}%;--c:${m.it.color};--l:${m.lv}" title="${safe(teamLabel(m.it.team))}">${safe(teamEmoji(m.it.team) || teamLabel(m.it.team).slice(0, 1))}</span>`).join('')}</div><div class="ts-labels"><span>langsamer</span><span>genau</span><span>schneller</span></div></div>`;
+  }
+  const list = items.length ? geoListHtml(items, !!target) : '';
   return `<div class="scr-q scr-q-tempo ${isFinalActive() ? 'is-final' : ''}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div>
     ${target ? `<div class="scr-tempo-sol"><small>Lösung</small>${safe(fmtBpm(target))}</div>` : `<div class="scr-tempo-sub">Halbes oder doppeltes Tempo zählt auch.</div>`}
     ${target ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
-    ${status && !winner && !laneHtml ? `<div class="scr-status">${status}</div>` : ''}
-    ${laneHtml ? `<div class="tlanes ${target ? 'has-sol' : ''}">${target ? '<div class="tl-scale"><div><span>langsamer</span><span>genau</span><span>schneller</span></div></div>' : ''}${laneHtml}</div>` : ''}
+    ${status && !winner && !list ? `<div class="scr-status">${status}</div>` : ''}
+    ${list ? `<div class="tresult">${scale}${list}</div>` : ''}
   </div>`;
 }
 function screenFinalWager() {
@@ -2381,15 +2410,18 @@ function screenAngleQuestion(q, rows, showAnswers, solShown, status, winner) {
 function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
   const target = solShown ? parseGeo(ui.solution.text) : null;
   const items = geoItems(q, rows, showAnswers, target);
+  /* Bei der Auflösung nur so weit zoomen, dass alle Nadeln und die Lösung sichtbar sind */
+  const pts = items.filter(it => it.g).map(it => geoToMap(it.g.lat, it.g.lon)).concat(target ? [geoToMap(target.lat, target.lon)] : []);
+  const fit = pts.length ? fitView(pts, MAP_GEO.w / 6) : null, s = fit ? viewScale(fit) : 1;
   const pins = items.filter(it => it.g).map(it => (target ? `<line class="map-dist" x1="${geoToMap(it.g.lat, it.g.lon).x.toFixed(1)}" y1="${geoToMap(it.g.lat, it.g.lon).y.toFixed(1)}" x2="${geoToMap(target.lat, target.lon).x.toFixed(1)}" y2="${geoToMap(target.lat, target.lon).y.toFixed(1)}" style="--c:${it.color}"/>` : '')
-    + pinMarker(it.g.lat, it.g.lon, { label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1), color: it.color, size: 1.15 })).join('');
-  const sol = target ? pinMarker(target.lat, target.lon, { cls: 'is-solution', size: 1.4 }) : '';
+    + pinMarker(it.g.lat, it.g.lon, { label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1), color: it.color, size: 1.15 * Math.max(s, .35) })).join('');
+  const sol = target ? pinMarker(target.lat, target.lon, { cls: 'is-solution', size: 1.4 * Math.max(s, .35) }) : '';
   const clock = target || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
   return `<div class="scr-q scr-q-geo ${items.length ? 'has-answers is-revealed' : ''} ${isFinalActive() ? 'is-final' : ''}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${target ? `<div class="scr-solution"><small>Lösung</small>${safe(pinSolutionLabel(ui.solution.text))}</div>` : ''}
-    <div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol)}<span class="map-credit">Karte: BFS GEOSTAT</span></div>${items.length ? geoListHtml(items, !!target) : ''}</div>
+    <div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol, fit ? { attrs: `data-fit="${fit.x.toFixed(1)} ${fit.y.toFixed(1)} ${fit.w.toFixed(1)} ${fit.h.toFixed(1)}"` } : {})}<span class="map-credit">Karte: BFS GEOSTAT</span></div>${items.length ? geoListHtml(items, !!target) : ''}</div>
     ${clock}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
     ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
@@ -4180,6 +4212,8 @@ function bindStatic() {
   $('copyTeamLink').onclick = () => copyText(teamLink(), 'Link fürs Team kopiert');
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
   $('openKeysLink').onclick = openKeys;
+  $('openHistory').onclick = openHistory;
+  $('closeHistory').onclick = () => $('historyModal').classList.add('hidden');
   $('scrTheme').onclick = () => setBeamerDark(!document.body.classList.contains('beamer-dark'));
   setBeamerDark(storageGet('moquizBeamerDark') === '1', false);
   document.addEventListener('fullscreenchange', () => { if (current.mode === 'screen') render(); });
@@ -4205,13 +4239,49 @@ function bindStatic() {
 const SHORTCUTS = [
   ['Leertaste', 'Timer pausieren oder fortsetzen'], ['L', 'Lösung allen zeigen oder verbergen'], ['A', 'Antworten jetzt aufdecken'],
   ['V', 'Vorschläge übernehmen oder automatisch bewerten'], ['J', 'Richtig (Zeile mit Fokus, sonst die nächste)'], ['N', 'Keine Punkte'], ['M', 'Falsch mit Abzug'], ['+', '10 Sekunden mehr'], ['P', 'Audio abspielen oder pausieren'],
-  ['T', 'Tempofrage: Aufgabe zeigen, dann Timer starten'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['?', 'Diese Übersicht'],
+  ['T', 'Tempofrage: Aufgabe zeigen, dann Timer starten'], ['B', 'Zurück zum Board'], ['R', 'Rangliste zeigen oder ausblenden'], ['H', 'Punkteverlauf'], ['?', 'Diese Übersicht'],
 ];
 /* Beamer im dunklen Saal: dunkles Thema, im Browser gemerkt */
 function setBeamerDark(on, save = true) {
   document.body.classList.toggle('beamer-dark', on);
   $('scrTheme').setAttribute('aria-pressed', String(on)); $('scrTheme').textContent = on ? 'Hell' : 'Dunkel';
   if (save) storageSet('moquizBeamerDark', on ? '1' : '0');
+}
+/* Punkteverlauf: jede Änderung eines Teamstands (Bewertung, Korrektur, manuelle Punkte), gruppiert nach Frage */
+let historyLog = null, historyBusy = false, historyAgain = false;
+async function openHistory() {
+  $('historyModal').classList.remove('hidden');
+  if (!historyLog) setHtml('historyList', '<p class="muted">Wird geladen …</p>');
+  await loadHistory();
+  $('closeHistory').focus({ preventScroll: true });
+}
+async function loadHistory() {
+  if (historyBusy) { historyAgain = true; return; }
+  historyBusy = true;
+  try { historyLog = await rpc('host_get_score_log', hostArgs()) || []; renderHistory(); }
+  catch (e) { setHtml('historyList', `<p class="error">${safe(e.message || 'Der Verlauf liess sich nicht laden.')}</p>`); }
+  historyBusy = false;
+  if (historyAgain) { historyAgain = false; loadHistory(); }
+}
+function historyOpen() { return !$('historyModal').classList.contains('hidden'); }
+function renderHistory() {
+  const log = historyLog || [];
+  if (!log.length) { setHtml('historyList', '<p class="muted history-empty">Noch keine Punkte vergeben.</p>'); return; }
+  /* Korrektur: dasselbe Team hatte bei derselben Frage schon früher eine Änderung */
+  const seen = new Set(), fix = new Set();
+  [...log].reverse().forEach(e => { if (e.manual || !e.question_id) return; const k = e.team_id + ':' + e.question_id; if (seen.has(k)) fix.add(e.id); seen.add(k); });
+  const groups = [];
+  log.forEach(e => {
+    const key = e.manual ? 'm' : 'q:' + (e.question_id || '');
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(e); else groups.push({ key, e, items: [e] });
+  });
+  const time = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }); };
+  const head = g => g.e.manual ? 'Manuell vergeben' : g.e.category ? `${g.e.category}, ${g.e.points} Punkte` : 'Ohne Frage';
+  setHtml('historyList', groups.map(g => `<section class="hist-group"><h4>${safe(head(g))}<span>${time(g.items[g.items.length - 1].at)}</span></h4>${g.items.map(e => {
+    const t = getTeam(e.team_id), cls = e.delta > 0 ? 'up' : 'down';
+    return `<div class="hist-row" data-hist="${e.id}"><span class="hist-team">${t ? teamBadge(t) : '<span class="muted">Entferntes Team</span>'}</span>${fix.has(e.id) ? '<span class="hist-tag">Korrektur</span>' : ''}<b class="hist-delta ${cls}">${signed(e.delta)}</b><span class="hist-score">Stand ${safe(String(e.score))}</span></div>`;
+  }).join('')}</section>`).join(''));
 }
 function openKeys() {
   $('keysList').innerHTML = SHORTCUTS.map(([k, d]) => `<div class="key-row"><kbd>${safe(k)}</kbd><span>${safe(d)}</span></div>`).join('');
@@ -4247,6 +4317,7 @@ function onHostKey(e) {
   else if ((k === 'j' || k === 'n' || k === 'm') && q) act = () => gradeByKey(k);
   else if ((k === 'ArrowRight' || (k === ' ' && tag !== 'BUTTON')) && ui.podium && !ui.recap && !podiumDone()) act = nextPodium;
   else if (k === '?') act = openKeys;
+  else if (k === 'h' && sortedTeams().length) act = () => (historyOpen() ? $('historyModal').classList.add('hidden') : openHistory());
   if (act) { e.preventDefault(); act(); }
 }
 /* Dialoge: Beim Öffnen springt der Fokus hinein, Tab bleibt im Dialog, beim Schliessen geht er zurück */

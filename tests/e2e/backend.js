@@ -70,7 +70,7 @@ const BUZZ_WINDOW = 600;   // wie private.buzz_window() in der Datenbank
 const now = () => Date.now();
 
 function createWorld() {
-  const W = { rooms: {}, teams: {}, subs: {}, quizSets: {}, buzzed: {}, attempts: {}, buzzMs: {}, used: {}, usedAt: {}, fifty: {}, startedAt: {}, pages: [], log: [] };
+  const W = { rooms: {}, teams: {}, subs: {}, quizSets: {}, buzzed: {}, attempts: {}, buzzMs: {}, used: {}, usedAt: {}, fifty: {}, startedAt: {}, pages: [], log: [], scoreLog: {} };
 
   // ---------- sample quiz ----------
   const qs = { id: 'quiz1', title: 'Freitagabend Quiz', owner: 'u1', categories: [] };
@@ -103,6 +103,11 @@ function createWorld() {
   const roomByCode = (code) => Object.values(W.rooms).find(r => r.code === code);
   const hostRoom = (a) => { const r = roomByCode(a.p_code); return r && r.host_secret === a.p_host_secret ? r : null; };
   const teamByToken = (r, tok) => Object.values(W.teams).find(t => t.room_id === r.id && t.team_token === tok);
+  const scoreChange = (r, teamId, delta, manual) => {
+    const t = W.teams[teamId]; if (!t || !delta) return;
+    t.score += delta; const L = W.scoreLog[r.id] || (W.scoreLog[r.id] = []);
+    L.push({ id: L.length + 1, team_id: teamId, question_id: r.active_question_id || null, delta, score: t.score, manual, at: new Date(now()).toISOString() });
+  };
   const subKey = (r, teamId) => `${r.id}:${r.active_question_id}:${teamId}`;
   const roomPublic = (r) => { const { host_secret, ...rest } = r; return rest; };
   const teamPublic = (t) => { const { team_token, ...rest } = t; return rest; };
@@ -297,7 +302,7 @@ function createWorld() {
     },
     host_grade_submission: (a) => {
       const r = hostRoom(a); const k = subKey(r, a.p_team_id); const s = W.subs[k] || (W.subs[k] = { team_id: a.p_team_id, answer_text: null, submitted_at: null, points_awarded: 0 });
-      W.teams[a.p_team_id].score += a.p_delta - (s.points_awarded || 0); s.points_awarded = a.p_delta; s.graded = true;
+      scoreChange(r, a.p_team_id, a.p_delta - (s.points_awarded || 0), false); s.points_awarded = a.p_delta; s.graded = true;
       W.log.push(['grade', W.teams[a.p_team_id].name, a.p_delta]);
       notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },
@@ -322,7 +327,11 @@ function createWorld() {
       if (r.active_team_id === t.id) r.active_team_id = null; if (r.buzzer_winner_team_id === t.id) r.buzzer_winner_team_id = null;
       W.log.push(['remove', t.name]); notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },
-    host_award_points: (a) => { const r = hostRoom(a); W.teams[a.p_team_id].score += a.p_delta; notify('teams', r.id); return ok(null); },
+    host_award_points: (a) => { const r = hostRoom(a); scoreChange(r, a.p_team_id, a.p_delta, true); notify('teams', r.id); return ok(null); },
+    host_get_score_log: (a) => {
+      const r = hostRoom(a); if (!r) return err('Kein Zugriff');
+      return ok((W.scoreLog[r.id] || []).filter(e => W.teams[e.team_id]).map(e => { const q = e.question_id && allQ().find(x => x.id === e.question_id); return { ...e, category: q?.category_title || null, points: q?.points || null }; }).reverse());
+    },
     player_arm_joker: (a) => {
       const r = roomByCode(a.p_code); const t = teamByToken(r, a.p_team_token);
       if (r.active_question_id) return err('Den Joker könnt ihr nur zwischen den Fragen setzen.');

@@ -514,4 +514,19 @@ check(call('authenticated', "select public.is_admin()", uid=U2)[0][0] is False, 
 txt = json.dumps(u)
 check(U1 not in txt and U2 not in txt and '@' not in txt, 'Keine Kennungen oder Adressen in der Auswertung')
 
+# ---------- Version 14: Punkteverlauf ----------
+log = call('anon', "select public.host_get_score_log(%s, %s)", (code, sec))[0][0]
+print('     Verlauf:', len(log), 'Einträge')
+t1 = [e for e in log if e['team_id'] == str(T1)]
+t2 = [e for e in log if e['team_id'] == str(T2)]
+check(len(log) > 0 and all(set(e) >= {'delta', 'score', 'manual', 'at', 'category', 'points'} for e in log), 'Verlauf mit allen Feldern')
+check([e['id'] for e in log] == sorted([e['id'] for e in log], reverse=True), 'Neueste Einträge zuerst')
+first2 = sorted(t2, key=lambda e: e['id'])[:2]
+check([e['delta'] for e in first2] == [-100, 100] and first2[1]['score'] == 0, 'Korrektur erscheint als eigener Eintrag (-100, dann +100)')
+check(any(e['manual'] and e['delta'] == 100 for e in t2), 'Manuelle Punkte markiert')
+check(not any(e['manual'] for e in t1 if e['category']), 'Bewertungen sind nicht manuell')
+check(all(e['delta'] != 0 for e in log), 'Nur echte Änderungen im Verlauf')
+call('anon', "select public.host_get_score_log(%s, %s)", (code, 'falsch'), expect_error='Kein Zugriff')
+call('anon', "select * from private.score_log", expect_error='permission denied')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

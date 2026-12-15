@@ -108,8 +108,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(team('Fondue').score === 0, 'Team 2: ' + team('Fondue').score);
     expect(await host.isVisible('text=Lösung verbergen'), 'Lösung nicht automatisch gezeigt');
     expect((await screen.textContent('.scr-tempo-sol')).includes('120 BPM'), 'Lösung auf dem Beamer fehlt');
-    expect(await screen.locator('.tlane').count() === 2, 'Zeilen auf dem Beamer: ' + await screen.locator('.tlane').count());
-    const first = await screen.textContent('.tlane >> nth=0');
+    expect(await screen.locator('.tresult .geo-row').count() === 2 && await screen.locator('.tscale .tmark').count() === 2, 'Zeilen auf dem Beamer: ' + await screen.locator('.tresult .geo-row').count());
+    const first = await screen.textContent('.tresult .geo-row >> nth=0');
     expect(first.includes('Quizzards') && /[+−±]\d+[.,]\d %/.test(first), 'erste Zeile: ' + first.replace(/\s+/g, ' '));
     expect((await p1.textContent('#playerBody')).includes('neben der Lösung'), 'Handy zeigt die Abweichung nicht');
     await shot(screen, 't04-beamer-loesung'); await shot(host, 't04-host', true); await sleep(1800); await shot(p1, 't04-handy-loesung', true);
@@ -124,18 +124,16 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(r.ok === 'match' && r.no === 'wrong' && r.fin === 'match', 'Ein Team: ' + JSON.stringify(r));
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
-  await step('Blockiert der Beamer den Ton, spielt der Host das Audio ab', async () => {
-    await screen.evaluate(() => { HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('blockiert', 'NotAllowedError')); }; });
+  await step('Blockiert der Beamer den Ton, bleibt er trotzdem am Beamer', async () => {
+    await screen.evaluate(() => { window.__realPlay = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('blockiert', 'NotAllowedError')); }; });
     await host.click('button.qcell[aria-label="Musik 200 Punkte"]'); await sleep(1000);
     await host.click('.audio-bar >> text=Abspielen'); await sleep(1500);
-    expect(await host.evaluate(() => audioPlaying()), 'Host spielt das Audio nicht ab');
-    expect(!(await screen.evaluate(() => audioPlaying())), 'Beamer spielt trotzdem');
-    expect((await host.textContent('.audio-bar')).includes('Pause'), 'Host zeigt die Wiedergabe nicht');
-    expect(room().question_paused === true, 'Timer startet schon beim Abspielen');
-    await host.click('.audio-bar >> text=Pause'); await sleep(300);
-    expect(!(await host.evaluate(() => audioPlaying())), 'Pause wirkt nicht');
-    /* Auch wenn das Audio beim Host läuft: Der Timer startet, sobald es einmal ganz gelaufen ist */
-    await host.click('.audio-bar >> text=Von vorne');
+    expect(!(await host.evaluate(() => audioPlaying())), 'Host spielt das Audio ab, obwohl ein Beamer da ist');
+    expect(await screen.isVisible('#screenAudioUnlock'), 'Beamer zeigt keinen Knopf «Ton einschalten»');
+    expect(room().question_paused === true, 'Timer startet schon');
+    await screen.evaluate(() => { HTMLMediaElement.prototype.play = window.__realPlay; });
+    await screen.click('#screenAudioUnlock'); await sleep(800);
+    expect(await screen.evaluate(() => audioPlaying()), 'Beamer spielt nach dem Klick nicht');
     for (let i = 0; i < 30 && room().question_paused; i++) await sleep(250);
     expect(room().question_paused === false, 'Timer startet nach dem Audio nicht');
     await host.click('text=Zurück zum Board'); await sleep(700);

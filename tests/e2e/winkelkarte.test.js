@@ -147,6 +147,13 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await screen.locator('.geo-map .map-pin').count() === 3, 'Beamer: Pins fehlen');
     await host.click('text=Lösung allen zeigen'); await sleep(800);
     expect(await screen.isVisible('.geo-map .map-pin.is-solution') && (await screen.textContent('.scr-solution')).includes('Grindelwald'), 'Beamer: Lösung fehlt');
+    await sleep(1200);
+    const fit = await screen.$eval('.geo-map svg.ch-map', svg => {
+      const r = svg.getBoundingClientRect(), w = +svg.getAttribute('viewBox').split(' ')[2];
+      const out = [...svg.querySelectorAll('.map-pin path')].filter(p => { const b = p.getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1; }).length;
+      return { w, full: MAP_GEO.w, out };
+    });
+    expect(fit.w < fit.full * .95 && fit.out === 0, 'Beamer: Karte zoomt nicht auf die Nadeln ' + JSON.stringify(fit));
     expect(/km daneben|m daneben/.test(await p1.textContent('.geo-result')), 'Handy-Ergebnis: ' + await p1.textContent('#playerBody'));
     await beamerFits('Karte'); await shot(screen, 'w05-beamer-karte'); await shot(p2, 'w06-handy-karte-ergebnis');
     await host.click('text=Vorschläge übernehmen'); await sleep(500);

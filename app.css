@@ -972,7 +972,14 @@ h1{text-transform:none;letter-spacing:-.045em}
 
 /* Startseite: Konto-Link schwebt oben rechts, alles andere ist vertikal zentriert */
 body[data-mode=home] .topbar{position:absolute;top:max(10px,env(safe-area-inset-top));right:18px;margin:0;z-index:5}
+/* Menüpunkte bleiben in einer Zeile oben rechts und überlappen das Logo nie, auch mit «Statistik» für Admins */
+body[data-mode=home] .topbar{left:18px;justify-content:flex-end}
+body[data-mode=home] .brand{display:none}
+body[data-mode=home] .topbar .toolbar{flex-wrap:nowrap;gap:4px;min-width:0;justify-content:flex-end}
+body[data-mode=home] .topbar .toolbar .btn{flex:0 1 auto;min-width:0;padding-inline:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body[data-mode=home] .wrap{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;padding-top:max(14px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom))}
+/* Angemeldet auf schmalen Bildschirmen: Platz für die Menüzeile reservieren (Mitspielende ohne Konto sehen nur «Anmelden») */
+@media (max-width:700px){body[data-mode=home]:has(#openBuilder:not(.hidden)) .wrap{padding-top:max(64px,calc(env(safe-area-inset-top) + 54px))}}
 .home-logo{margin:0 0 clamp(10px,3vh,34px)}
 .home-logo img{width:auto;height:clamp(56px,13vh,132px);max-width:88vw}
 .home-title{font-size:clamp(26px,5.2vh,46px);margin:0 0 clamp(8px,1.8vh,18px)}

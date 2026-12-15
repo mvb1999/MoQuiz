@@ -78,6 +78,22 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.locator('.stats-bars rect[height]:not([height="0"])').count() === 1, 'Balken für heute fehlt');
     await shot(host, 'r2-03-statistik');
     await host.click('#statsClose'); await sleep(200);
+    /* Admin auf dem Handy: drei Menüpunkte in einer Zeile, nichts überlappt das Logo */
+    const admCtx = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
+    await W.attachContext(admCtx, { user: true, name: 'admin' });
+    const adm = await admCtx.newPage();
+    await adm.goto(BASE + '/'); await sleep(900);
+    for (const [w, h] of [[320, 568], [375, 667], [390, 844], [430, 932]]) {
+      await adm.setViewportSize({ width: w, height: h }); await sleep(250);
+      const m = await adm.evaluate(() => {
+        const r = id => document.getElementById(id).getBoundingClientRect();
+        const btns = ['openStats', 'openBuilder', 'accountButton'].map(r), logo = document.querySelector('.home-logo img').getBoundingClientRect();
+        return { tops: btns.map(b => Math.round(b.top)), bottom: Math.max(...btns.map(b => b.bottom)), logo: logo.top, right: Math.max(...btns.map(b => b.right)), left: Math.min(...btns.map(b => b.left)), vw: innerWidth, scroll: document.documentElement.scrollWidth };
+      });
+      expect(new Set(m.tops).size === 1 && m.bottom <= m.logo && m.left >= 0 && m.right <= m.vw && m.scroll <= m.vw, `Menü überlappt bei ${w}x${h}: ` + JSON.stringify(m));
+      if (w === 390) await shot(adm, 'r2-04-admin-handy');
+    }
+    await admCtx.close();
     expect(!(await host.isVisible('#statsPage')), 'schliesst nicht');
   });
   const failed = done();

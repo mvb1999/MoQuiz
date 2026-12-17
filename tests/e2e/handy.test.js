@@ -31,7 +31,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Dieses Quiz spielen'); await sleep(900);
   });
   await step('Frage: Zeitbalken oben, keine Nebenlinks, Ansage für Screenreader', async () => {
-    expect(await p1.isVisible('#addPhone'), 'Nebenlinks fehlen auf dem Board');
+    expect(await p1.isVisible('#leavePlayer') && !(await p1.isVisible('#addPhone')), 'Board: «Raum verlassen» fehlt oder «Weiteres Handy» noch sichtbar');
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(1300);
     expect(await p1.isVisible('.ph-time') && !(await p1.isVisible('#addPhone')) && !(await p1.isVisible('#leavePlayer')), 'Zeitbalken fehlt oder Nebenlinks sichtbar');
     expect(!(await p1.isVisible('#playerBody [data-timer]')), 'Handy zeigt Zahlen');

@@ -58,7 +58,21 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Selfie aufnehmen ersetzt das Emoji', async () => {
     await p2.goto(BASE + '/' + code); await sleep(500);
-    expect(await p2.getAttribute('#selfieInput', 'capture') === 'user', 'Frontkamera nicht vorgewählt');
+    expect(await p2.getAttribute('#selfieInput', 'capture') === null, 'Kamera erzwungen: Mediathek nicht wählbar');
+    /* Kein Bild und HEIC, das der Browser nicht lesen kann: klare Meldung statt stillem Fehler */
+    await p2.setInputFiles('#selfieInput', { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('hallo') }); await sleep(300);
+    expect((await p2.textContent('#joinError')).includes('kein Bild'), 'keine Meldung bei Textdatei: ' + await p2.textContent('#joinError'));
+    await p2.setInputFiles('#selfieInput', { name: 'IMG_1234.HEIC', mimeType: 'image/heic', buffer: Buffer.from('ftypheic-kaputt') }); await sleep(400);
+    expect((await p2.textContent('#joinError')).includes('HEIC'), 'keine HEIC-Meldung: ' + await p2.textContent('#joinError'));
+    /* Grosses Handyfoto (4000 x 3000) wird klein genug für den Server */
+    const big = await p2.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 4000; c.height = 3000; const g = c.getContext('2d');
+      for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${i * 37 % 360},70%,${30 + i % 50}%)`; g.fillRect(Math.random() * 4000, Math.random() * 3000, 300, 300); }
+      const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .95)); return Array.from(new Uint8Array(await b.arrayBuffer()));
+    });
+    await p2.setInputFiles('#selfieInput', { name: 'gross.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(big) }); await sleep(1500);
+    const len = await p2.evaluate(() => selfieData?.length || 0);
+    expect(len > 1000 && len < 78000 && (await p2.textContent('#joinError')) === '', 'grosses Foto: ' + len + ' ' + await p2.textContent('#joinError'));
     const buffer = await (await p2.request.get(BASE + '/__test/logo.png')).body();
     await p2.setInputFiles('#selfieInput', { name: 'selfie.png', mimeType: 'image/png', buffer }); await sleep(600);
     expect(await p2.isVisible('#takeSelfie img'), 'Selfie wird nicht angezeigt');

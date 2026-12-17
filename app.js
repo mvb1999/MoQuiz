@@ -2229,6 +2229,8 @@ function renderPlayer() {
   /* Dünner Zeitbalken ganz oben, ohne Zahlen (wer den Beamer nicht sieht, merkt so, wie viel Zeit bleibt) */
   if (inQuestion && !isChain(activeQuestion) && !introPending(activeQuestion) && !roomState.question_revealed) html = `<div class="ph-time" data-tbar aria-hidden="true"><i></i></div>` + html;
   $('player').classList.toggle('in-question', playerFootHidden());
+  /* Weiteres Handy: nur vor Spielbeginn, im Spiel dort, wo es zählt (Aufzählen vor dem Start) */
+  $('addPhone').classList.toggle('hidden', !!roomState?.quiz_set_id);
   announcePlayer();
   const body = $('playerBody'); body.className = 'player-card ' + cls;
   $('leavePlayer').textContent = current.extra ? 'Dieses Handy abmelden' : 'Raum verlassen';
@@ -2315,7 +2317,7 @@ function playerQuestion() {
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">Zuerst gebuzzert: ${safe(teamLabel(winner))}</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
   if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + (solShown ? '' : `<div class="waiting">Am Zug: ${safe(teamLabel(getTeam(roomState.active_team_id)))}</div>`) + solution;
-  if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p><div class="status-big muted">Gleich geht es los</div>`;
+  if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p>${parseList(q.prompt) && !isChain(q) ? `<button class="btn secondary intro-phone" id="introAddPhone" type="button" onclick="openTeamPhone()">Weiteres Handy verbinden</button>` : ''}<div class="status-big muted">Gleich geht es los</div>`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
     const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null;
@@ -2964,25 +2966,44 @@ function renderEmojiPicker() {
   const list = TEAM_EMOJIS.includes(selectedEmoji) || !selectedEmoji ? TEAM_EMOJIS : [selectedEmoji, ...TEAM_EMOJIS.slice(0, -1)];
   $('emojiPicker').innerHTML = list.map(e => `<button type="button" data-emoji="${e}" aria-pressed="${!selfieData && e === selectedEmoji}" aria-label="Emoji ${e}">${e}</button>`).join('')
     + `<button type="button" class="pick-more" id="moreEmoji" aria-label="Alle Emojis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>`
-    + `<button type="button" class="pick-selfie" id="takeSelfie" aria-pressed="${!!selfieData}" aria-label="${selfieData ? 'Selfie neu aufnehmen' : 'Selfie aufnehmen'}">${selfieData ? `<img src="${selfieData}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'}</button>`;
+    + `<button type="button" class="pick-selfie" id="takeSelfie" aria-pressed="${!!selfieData}" aria-label="${selfieData ? 'Teamfoto ändern' : 'Teamfoto aufnehmen oder auswählen'}">${selfieData ? `<img src="${selfieData}" alt="">` : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'}</button>`;
   $('emojiPicker').querySelectorAll('[data-emoji]').forEach(b => b.onclick = () => { selectedEmoji = b.dataset.emoji; selfieData = null; renderEmojiPicker(); });
   $('moreEmoji').onclick = openEmojiSheet;
   $('takeSelfie').onclick = () => $('selfieInput').click();
 }
-/* Selfie: quadratisch zuschneiden und auf 192 Pixel verkleinern (rund 15 KB) */
+/* Teamfoto: quadratisch zuschneiden und auf 192 Pixel verkleinern (rund 15 KB).
+   Jedes Format, das der Browser lesen kann, geht; sehr grosse Fotos werden schon beim Lesen verkleinert.
+   HEIC (iPhone-Fotos) können Chrome und Android nicht lesen: dafür gibt es einen klaren Hinweis. */
+const isHeic = f => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || '');
+async function decodeImage(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* weiter mit <img> */ }
+  const url = URL.createObjectURL(file);
+  try { return await new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = fail; im.src = url; }); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
 async function selfieFromFile(file) {
+  if (file.type && !file.type.startsWith('image/') && !isHeic(file)) throw new Error('Das ist kein Bild. Wähle ein Foto aus.');
   let src;
-  try { src = await createImageBitmap(file); }
-  catch { src = await new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = fail; im.src = URL.createObjectURL(file); }); }
-  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
-  c.width = c.height = 192;
-  c.getContext('2d').drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 192, 192);
-  return c.toDataURL('image/jpeg', 0.8);
+  try { src = await decodeImage(file); }
+  catch { throw new Error(isHeic(file) ? 'Dieses Handy kann das HEIC-Foto nicht öffnen. Mach direkt ein neues Foto oder wähle ein JPG.' : 'Dieses Foto lässt sich nicht öffnen. Mach direkt ein neues Foto oder wähle ein anderes.'); }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, s = Math.min(w, h);
+  if (!s) throw new Error('Dieses Foto lässt sich nicht öffnen. Wähle ein anderes.');
+  const c = document.createElement('canvas'); c.width = c.height = 192;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 192, 192);
+  g.drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 192, 192);
+  src.close?.();
+  /* Immer unter der Grenze des Servers (80 000 Zeichen) bleiben, auch wenn der Browser kein JPEG kann */
+  for (const [type, qual] of [['image/jpeg', .8], ['image/jpeg', .6], ['image/webp', .7], ['image/jpeg', .4]]) {
+    const d = c.toDataURL(type, qual);
+    if (d.startsWith('data:' + type) && d.length < 78000) return d;
+  }
+  throw new Error('Das Foto ist zu gross. Wähle ein anderes.');
 }
 async function onSelfie(e) {
   const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  setMsg('joinError', '');
   try { selfieData = await selfieFromFile(file); renderEmojiPicker(); }
-  catch { setMsg('joinError', 'Das Foto konnte nicht verwendet werden. Versuche es nochmals.'); }
+  catch (err) { setMsg('joinError', err.message || 'Das Foto konnte nicht verwendet werden. Versuche es nochmals.'); }
 }
 /* Alle Emojis: Liste wird erst beim Öffnen geladen */
 let emojiData = null;
@@ -3332,7 +3353,7 @@ async function joinRoom(e) {
     const r = data[0];
     resetRoomState();
     current = { mode: 'player', roomId: r.room_id, code, hostSecret: null, teamId: r.team_id, teamToken: r.team_token }; saveSession();
-    if (selfieData) { try { await rpc('player_set_avatar', teamArgs({ p_data: selfieData })); avatarCache.set(r.team_id, selfieData); } catch { toast('Das Selfie konnte nicht gespeichert werden'); } }
+    if (selfieData) { try { await rpc('player_set_avatar', teamArgs({ p_data: selfieData })); avatarCache.set(r.team_id, selfieData); } catch { toast('Das Teamfoto konnte nicht gespeichert werden. Ihr spielt mit dem Emoji.', 4500); } }
     if (location.pathname !== '/') history.replaceState(null, '', '/');
     vibrate(30); show('player'); render(); await startLive();
   } catch (err) { setMsg('joinError', errText(err)); }

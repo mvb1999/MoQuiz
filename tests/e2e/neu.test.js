@@ -115,7 +115,8 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(await host.isVisible('#hostBoard'), 'nicht zurück zum Board');
   });
   await step('Weiteres Handy spielt im gleichen Team', async () => {
-    await p1.click('#addPhone'); await sleep(200);
+    expect(!(await p1.isVisible('#addPhone')), '«Weiteres Handy» auf dem Board sichtbar');
+    await p1.evaluate(() => openTeamPhone()); await sleep(200);
     expect(await p1.isVisible('#teamPhoneQr svg'), 'kein QR-Code');
     const link = await p1.evaluate(() => teamLink());
     const c = await browser.newContext({ ...phone, hasTouch: true }); await W.attachContext(c, { name: 'p1b' });

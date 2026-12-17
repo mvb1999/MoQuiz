@@ -11,6 +11,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
   const geo = Object.values(W.quizSets)[0].categories.find(c => c.title === 'Geografie');
   Object.assign(geo.questions[2], { prompt: 'Wie steil ist die Lauberhornabfahrt am Hundschopf?\n\n[Winkel]', correct_answer: '37', question_type: 'all' });
   Object.assign(geo.questions[3], { prompt: 'Wo liegt Grindelwald?\n\n[Karte]', correct_answer: '46.6242, 8.0414 | Grindelwald', question_type: 'all' });
+  Object.assign(geo.questions[4], { prompt: 'Wo wurde dieses Foto aufgenommen?\n\n[Karte: Welt]', correct_answer: '-33.8568, 151.2153 | Sydney', question_type: 'all', image_url: '/__test/logo.png' });
   const browser = await chromium.launch();
   const { step, shot, done } = runner('Winkel und Karte');
   const team = part => Object.values(W.teams).find(t => t.name.includes(part));
@@ -151,12 +152,31 @@ const { BASE, sleep, runner, expect } = require('./lib');
     const fit = await screen.$eval('.geo-map svg.ch-map', svg => {
       const r = svg.getBoundingClientRect(), w = +svg.getAttribute('viewBox').split(' ')[2];
       const out = [...svg.querySelectorAll('.map-pin path')].filter(p => { const b = p.getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1; }).length;
-      return { w, full: MAP_GEO.w, out };
+      return { w, full: MAPS.schweiz.w, out };
     });
     expect(fit.w < fit.full * .95 && fit.out === 0, 'Beamer: Karte zoomt nicht auf die Nadeln ' + JSON.stringify(fit));
     expect(/km daneben|m daneben/.test(await p1.textContent('.geo-result')), 'Handy-Ergebnis: ' + await p1.textContent('#playerBody'));
     await beamerFits('Karte'); await shot(screen, 'w05-beamer-karte'); await shot(p2, 'w06-handy-karte-ergebnis');
     await host.click('text=Vorschläge übernehmen'); await sleep(500);
+    await host.click('text=Zurück zum Board'); await sleep(700);
+  });
+  await step('«Wo ist das?» auf der Weltkarte: Beamer zeigt zuerst das Bild, Pins weltweit', async () => {
+    await host.click('button.qcell[aria-label="Geografie 500 Punkte"]'); await sleep(1100);
+    expect(await screen.isVisible('.geo-photo img') && !(await screen.isVisible('.geo-map')), 'Beamer zeigt nicht zuerst das Bild');
+    expect(await p1.isVisible('.player-question-image') && await p1.getAttribute('#pinSvg', 'data-map') === 'welt', 'Handy: Bild oder Weltkarte fehlt');
+    await sleep(600);
+    expect(await p1.locator('#pinSvg .ch-land').count() === 1, 'Weltkarte nicht geladen');
+    await shot(screen, 'w08-beamer-foto'); await shot(p1, 'w09-handy-welt');
+    await tapGeo(p1, -33.87, 151.21); await p1.click('#pinSubmit');
+    await tapGeo(p2, 35.68, 139.69); await p2.click('#pinSubmit');
+    await tapGeo(p3, 48.86, 2.35); await p3.click('#pinSubmit'); await sleep(1500);
+    const [la, lo] = sub('Quizzards').answer_text.split(',').map(Number);
+    expect(Math.abs(la + 33.87) < 1.5 && Math.abs(lo - 151.21) < 1.5, 'Pin in Australien nicht angekommen: ' + sub('Quizzards').answer_text);
+    expect((await host.textContent('#hostQuestion .submission:has-text("Quizzards")')).includes('Am nächsten'), 'Host: kein «Am nächsten» bei der Weltkarte');
+    expect(await screen.isVisible('.geo-map svg.map-welt') && await screen.isVisible('.geo-thumb') && await screen.locator('.geo-map .map-pin').count() === 3, 'Beamer: Weltkarte mit Pins und Bild fehlt');
+    await host.click('text=Lösung allen zeigen'); await sleep(2000);
+    expect((await screen.textContent('.geo-row.is-best')).includes('Quizzards') && /\d+ km/.test(await screen.textContent('.geo-list')), 'Beamer: Rangliste mit km fehlt');
+    await beamerFits('Weltkarte'); await shot(screen, 'w10-beamer-welt');
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
   await step('Editor: Winkel als Steigung und Karte anlegen', async () => {
@@ -171,11 +191,17 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.fill('[data-pincoords="0:1"]', '46.9480, 7.4474'); await sleep(200);
     expect(await host.locator('[data-pinmap="0:1"] .map-pin').count() === 1, 'Pin im Editor fehlt');
     await shot(host, 'w07-editor');
+    /* Europakarte wählen: die Lösung in Bern bleibt; Kartenfragen bieten ein Bild an («Wo ist das?») */
+    await host.click('[data-pin-mapkey="0:1:europa"]'); await sleep(500);
+    expect(await host.getAttribute('[data-pinmap="0:1"]', 'data-map') === 'europa' && await host.locator('[data-pinmap="0:1"] .map-pin').count() === 1, 'Europakarte im Editor');
+    expect(await host.isVisible('label.file-btn:has([data-img="0:1"])'), 'Kartenfrage bietet kein Bild an');
+    await sleep(400); await shot(host, 'w11-editor-europa');
     await host.click('#saveQuiz'); await sleep(900);
     const saved = Object.values(W.quizSets).find(s => s.title === 'Handy-Quiz');
     const qs = saved?.categories[0]?.questions || [];
     expect(qs[0]?.prompt.endsWith('[Winkel]') && qs[0].correct_answer === '12 %', 'Winkel gespeichert: ' + JSON.stringify(qs[0]));
-    expect(qs[1]?.prompt.endsWith('[Karte]') && qs[1].correct_answer === '46.9480, 7.4474 | Bern', 'Karte gespeichert: ' + JSON.stringify(qs[1]));
+    expect(qs[1]?.prompt.endsWith('[Karte: Europa]') && qs[1].correct_answer === '46.9480, 7.4474 | Bern', 'Karte gespeichert: ' + JSON.stringify(qs[1]));
+
   });
 
   await browser.close(); server.close();

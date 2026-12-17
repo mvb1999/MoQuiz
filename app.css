@@ -1657,3 +1657,20 @@ body.beamer-dark[data-mode=screen] .btn.is-on,body.beamer-dark[data-mode=screen]
 .stats-bars{width:100%;height:110px;display:block}.stats-bars rect{fill:var(--ink)}
 .stats-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
 .stats-note{font-size:13px;color:var(--muted);margin-top:18px;line-height:1.45}
+
+/* Europa- und Weltkarte: Meer leicht blau, Land weiss, feinere Küstenlinie; nur der Kartenrahmen ist sichtbar */
+.ch-map.map-europa[data-map],.ch-map.map-welt[data-map]{overflow:hidden;background:#d6e6f7;border-radius:12px}
+.ch-map.map-europa .ch-land,.ch-map.map-welt .ch-land{stroke-width:1}
+.ch-map.map-europa .ch-kantone,.ch-map.map-welt .ch-kantone{stroke:#aab3c0;stroke-width:.8}
+.map-inset.map-welt{width:128px}
+/* «Wo ist das?»: Beamer zeigt zuerst das Bild, nach der Abgabe die Karte mit dem Bild als Vorschau */
+.geo-stage.is-photo{display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.2vh,14px)}
+.geo-photo{margin:0}
+.geo-photo .question-image{height:min(58vh,760px);width:auto;max-width:100%;object-fit:contain}
+.geo-photo-hint{margin:0;font-size:clamp(16px,1.6vw,26px);color:var(--muted)}
+.geo-map{position:relative}
+.geo-thumb{position:absolute;top:10px;left:10px;width:clamp(90px,14%,200px);aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:3px solid #fff;box-shadow:0 2px 10px rgba(17,17,17,.3)}
+/* Handy: Bild über der Karte bleibt klein, damit die Karte Platz hat */
+.player-card:has(.pin-game) .player-question-image{max-height:clamp(70px,18dvh,170px);margin-bottom:8px}
+/* Flache Weltkarte: Zoomknöpfe unter der Karte, damit sie kein Land verdecken */
+.pin-map:has(.map-welt) .map-zoom{position:static;flex-direction:row-reverse;justify-content:flex-start;align-items:center;margin-top:8px}

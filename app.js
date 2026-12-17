@@ -3658,7 +3658,7 @@ const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
 const fileButton = (label, accept, attr) => `<label class="btn ghost smallbtn file-btn">${label}<input type="file" class="file-input" accept="${accept}" ${attr}></label>`;
-const IMG_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
+const IMG_ACCEPT = 'image/*,.heic,.heif,.avif';
 const AUDIO_ACCEPT = 'audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.aac,.wav,.ogg';
 const ICON_UP = '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 6.5l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_GRIP = '<svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></g></svg>';
@@ -3695,7 +3695,7 @@ function questionSummary(q) {
 }
 function imageBlock(q, key, ci, qi) {
   const img = q._imagePreview || q.image_url || '';
-  return `<div class="media-row"><span class="media-label">Bild</span>${fileButton(img ? 'Anderes Bild' : 'Bild wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Bild entfernen') : ''}</div>
+  return `<div class="media-row"><span class="media-label">Bild</span>${fileButton(img ? 'Anderes Bild' : 'Bild wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Bild entfernen') : ''}${q._imageBusy ? '<span class="media-note">Bild wird vorbereitet …</span>' : ''}</div>${q._imageError ? `<p class="error media-error" role="alert">${safe(q._imageError)}</p>` : ''}
     ${img && q.format !== 'color' ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}`;
 }
 function audioBlock(q, key, ci, qi) {
@@ -3856,10 +3856,14 @@ function renderCategoryEditors() {
     const [ci, qi, f] = e.currentTarget.dataset.format.split(':'); const q = builderState.categories[+ci].questions[+qi];
     if (q.format === f) return; q.format = f; builderOpen.add(ci + ':' + qi); markDirty(); renderCategoryEditors();
   });
-  root.querySelectorAll('[data-img]').forEach(el => el.onchange = e => {
-    const file = e.target.files?.[0]; if (!file) return;
-    if (file.size > 8 * 1024 * 1024) { setMsg('builderError', 'Das Bild darf maximal 8 MB gross sein.'); e.target.value = ''; return; }
+  root.querySelectorAll('[data-img]').forEach(el => el.onchange = async e => {
+    const picked = e.target.files?.[0]; e.target.value = ''; if (!picked) return;
     const [ci, qi] = e.target.dataset.img.split(':').map(Number); const q = builderState.categories[ci].questions[qi];
+    q._imageError = ''; q._imageBusy = true; builderOpen.add(ci + ':' + qi); renderCategoryEditors();
+    let file;
+    try { file = await prepareQuestionImage(picked); }
+    catch (err) { q._imageBusy = false; q._imageError = err.message; renderCategoryEditors(); toast(err.message, 5000); return; }
+    q._imageBusy = false;
     if (q._imagePreview) URL.revokeObjectURL(q._imagePreview);
     q._imageFile = file; q._imagePreview = URL.createObjectURL(file); builderOpen.add(ci + ':' + qi);
     if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null, correct_answer: '' });
@@ -3909,14 +3913,14 @@ function removeQuestion(ci, qi) {
     cat.questions.splice(qi, 0, removed); builderOpen = new Set([ci + ':' + qi]); markDirty(); renderCategoryEditors();
   });
 }
-function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
+function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null, _imageError: '' }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
 
 /* Farbfrage im Editor: auf die gesuchte Farbe tippen, der Bereich wird grau */
 const CE_MAX = 1000, CE_MIN = 480, CE_GREY = [168, 168, 168], ceCache = new Map();
 function colorEditorHtml(q, key, ci, qi) {
   const img = q._imagePreview || q.image_url || '', hex = isHexColor(q.correct_answer) ? q.correct_answer.toUpperCase() : '';
   return `<div class="color-editor">
-    <div class="media-row"><span class="media-label">Logo</span>${fileButton(img ? 'Anderes Logo' : 'Logo wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Logo entfernen') : ''}</div>
+    <div class="media-row"><span class="media-label">Logo</span>${fileButton(img ? 'Anderes Logo' : 'Logo wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Logo entfernen') : ''}${q._imageBusy ? '<span class="media-note">Bild wird vorbereitet …</span>' : ''}</div>${q._imageError ? `<p class="error media-error" role="alert">${safe(q._imageError)}</p>` : ''}
     ${img ? `<div class="ce-pair">
         <figure><canvas class="ce-src" data-cpick="${key}" aria-label="Originalbild: auf die gesuchte Farbe tippen"></canvas><figcaption>Auf die gesuchte Farbe tippen</figcaption></figure>
         <figure><canvas class="ce-out ${q.colorPick ? '' : 'is-empty'}" data-cprev="${key}"></canvas><figcaption>${q.colorPick ? 'So sehen es die Teams' : 'Noch keine Farbe gewählt'}</figcaption></figure>
@@ -4022,13 +4026,48 @@ async function prepareColorTask(q, quizId) {
   q.color_task = { grey_url, mask_url, pick: q.colorPick.map(v => Math.round(v * 10000) / 10000), tol: q.colorTol };
   q._colorDirty = false;
 }
+/* Fragebilder: Formate, die der Speicher direkt annimmt, gehen unverändert hoch, solange sie klein genug sind.
+   Alles andere (HEIC, AVIF, TIFF, BMP, grosse Fotos) liest der Browser ein und speichert es neu:
+   höchstens 2400 Pixel lang, als JPEG oder bei möglicher Transparenz als WebP. */
+const IMG_DIRECT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const IMG_MAX_BYTES = 6 * 1024 * 1024, IMG_MAX_SIDE = 2400;
+async function prepareQuestionImage(file) {
+  const type = (file.type || '').toLowerCase(), heic = /hei[cf]/.test(type) || /\.hei[cf]$/i.test(file.name || '');
+  if (type && !type.startsWith('image/') && !heic) throw new Error('Das ist keine Bilddatei. Bitte ein Bild wählen (JPG, PNG, WebP oder GIF).');
+  if (type === 'image/gif' && file.size <= IMG_MAX_BYTES) return file;
+  let src;
+  try { src = await decodeImage(file); }
+  catch {
+    if (IMG_DIRECT.includes(type) && file.size <= IMG_MAX_BYTES) return file;
+    throw new Error(heic ? 'Dieser Browser kann HEIC-Bilder (iPhone-Fotos) nicht lesen. Exportiere das Bild als JPG oder öffne MOQUIZ in Safari.' : 'Dieses Bild lässt sich nicht öffnen. Speichere es als JPG oder PNG und versuche es nochmals.');
+  }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  if (IMG_DIRECT.includes(type) && file.size <= IMG_MAX_BYTES && Math.max(w, h) <= IMG_MAX_SIDE) { src.close?.(); return file; }
+  const k = Math.min(1, IMG_MAX_SIDE / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); src.close?.();
+  const alpha = type === 'image/png' || type === 'image/webp' || type === 'image/gif' || type === 'image/avif';
+  const toBlob = (t, q) => new Promise(ok => c.toBlob(ok, t, q));
+  let out = alpha ? await toBlob('image/webp', .9) : null;
+  if (!out || out.type !== 'image/webp') out = alpha ? await toBlob('image/png') : null;
+  if (!out || out.size > IMG_MAX_BYTES) out = await toBlob('image/jpeg', .86);
+  if (!out || out.size > IMG_MAX_BYTES) out = await toBlob('image/jpeg', .7);
+  if (!out || out.size > IMG_MAX_BYTES) throw new Error('Das Bild ist zu gross. Bitte ein kleineres Bild wählen.');
+  const ext = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }[out.type] || 'jpg';
+  return new File([out], (file.name || 'bild').replace(/\.[^.]*$/, '') + '.' + ext, { type: out.type });
+}
 async function uploadQuestionImage(file, quizId, contentType = file.type) {
   await ensureDb();
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
   if (!authUser) throw new Error('Bitte zuerst anmelden');
   const path = authUser.id + '/' + quizId + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + '.' + ext;
   const { error } = await db.storage.from('quiz-question-images').upload(path, file, { cacheControl: '3600', upsert: false, contentType: contentType || undefined });
-  if (error) throw error;
+  if (error) {
+    const m = String(error.message || '');
+    if (/mime|type/i.test(m)) throw new Error(`«${file.name}» hat ein Format, das nicht gespeichert werden kann. Bitte JPG, PNG, WebP oder GIF wählen.`);
+    if (/size|large|exceed/i.test(m)) throw new Error(`«${file.name}» ist zu gross. Bitte eine kleinere Datei wählen.`);
+    throw new Error(`«${file.name}» konnte nicht hochgeladen werden: ${m || 'unbekannter Fehler'}`);
+  }
   return db.storage.from('quiz-question-images').getPublicUrl(path).data.publicUrl;
 }
 async function uploadPendingQuestionImages() {

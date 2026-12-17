@@ -103,6 +103,17 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.fill('#quizTitle', 'Formate'); await host.fill('[data-q="0:0:prompt"]', 'Was ist das?');
     await host.click('#saveQuiz'); await sleep(300);
     expect((await host.textContent('#builderError')).includes('Bitte ein Bild wählen'), 'keine Meldung: ' + await host.textContent('#builderError'));
+    /* Fragebild: HEIC, das der Browser nicht lesen kann, gibt eine Meldung direkt beim Feld */
+    await host.setInputFiles('[data-img="0:0"]', { name: 'IMG_0042.HEIC', mimeType: 'image/heic', buffer: Buffer.from('ftypheic-kaputt') }); await sleep(600);
+    expect((await host.textContent('.media-error')).includes('HEIC'), 'keine HEIC-Meldung beim Feld');
+    /* Grosses BMP (3000 x 2000, 18 MB): wird gelesen, verkleinert und als JPEG gespeichert */
+    const W2 = 3000, H2 = 2000, row = W2 * 3, bmp = Buffer.alloc(54 + row * H2);
+    bmp.write('BM'); bmp.writeUInt32LE(bmp.length, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14); bmp.writeInt32LE(W2, 18); bmp.writeInt32LE(H2, 22);
+    bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28); bmp.writeUInt32LE(row * H2, 34);
+    for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x += 7) { const o = 54 + y * row + x * 3; bmp[o] = x % 256; bmp[o + 1] = y % 256; bmp[o + 2] = (x + y) % 256; }
+    await host.setInputFiles('[data-img="0:0"]', { name: 'scan.bmp', mimeType: 'image/bmp', buffer: bmp }); await sleep(2500);
+    const f = await host.evaluate(() => { const q = builderState.categories[0].questions[0]; return q._imageFile && { type: q._imageFile.type, size: q._imageFile.size, err: q._imageError }; });
+    expect(f && f.type === 'image/jpeg' && f.size < 6 * 1024 * 1024 && !f.err && !(await host.isVisible('.media-error')) && await host.isVisible('.image-preview img'), 'BMP nicht umgewandelt: ' + JSON.stringify(f));
     await shot(host, 'e07-editor', true);
     await host.click('[data-cat-toggle="1"]'); await sleep(200);
     expect(await host.locator('.cat-body').count() === 2, 'zweite Kategorie öffnet nicht');

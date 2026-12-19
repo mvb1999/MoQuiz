@@ -1584,12 +1584,15 @@ const audioHere = () => soundOwner() || (!!audioHereQid && audioHereQid === room
 const heldForAudio = q => !!q && (!!q.audio_url || isTempo(q)) && q.question_type !== 'buzzer';
 /* Aufgaben mit mehreren Schritten (Farbe mischen, aufzählen): zuerst erklären Beamer und Handys
    die Aufgabe, der Timer wartet; der Host startet mit «Aufgabe starten». */
-const needsIntro = q => !!q && (isChain(q) || ((!!colorTaskOf(q) || !!parseList(q.prompt)) && q.question_type !== 'buzzer' && !(q.question_type === 'team' && roomState?.rebound)));
+/* «Wo war das?» (Kartenfrage mit Bild): zuerst nur das Bild, die Karte erscheint erst mit «Timer starten» */
+const isPhotoPin = q => !!q && isPin(q) && !!q.image_url;
+const needsIntro = q => !!q && (isChain(q) || ((!!colorTaskOf(q) || !!parseList(q.prompt) || isPhotoPin(q)) && q.question_type !== 'buzzer' && !(q.question_type === 'team' && roomState?.rebound)));
 const introPending = q => needsIntro(q) && ui.intro?.qid !== q.id;
 function introText(q) {
   const all = qType(q) === 'all';
   if (isChain(q)) return 'Reihum nennt jedes Team einen passenden Begriff, pro Zug habt ihr 10 Sekunden. Wer nichts Gültiges abgibt, scheidet aus. Schon genannte Begriffe zählen nicht, Tippfehler sind erlaubt. Das letzte Team gewinnt.';
-  if (colorTaskOf(q)) return 'Mischt mit den drei Reglern die Farbe, die im grauen Teil des Logos fehlt. ' + (all ? 'Das Team, das der Originalfarbe am nächsten kommt, gewinnt.' : 'Ab 90 % Übereinstimmung gibt es die Punkte.');
+  if (colorTaskOf(q)) return '';   // Farbfrage: der Host erklärt die Regeln mündlich
+  if (isPhotoPin(q)) return '';     // «Wo ist das?»: zuerst nur das Bild
   return 'Tippt in 45 Sekunden so viele Antworten wie möglich ein, jede mit Enter. Tippfehler sind erlaubt, doppelte zählen einmal. ' + (all ? 'Das Team mit den meisten gültigen Antworten gewinnt.' : '') + ' Mehrere Handys im selben Team zählen zusammen.';
 }
 async function startIntro() {
@@ -2031,7 +2034,7 @@ function renderHostQuestion() {
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
   else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet, wenn das Audio einmal ganz gelaufen ist';
-  if (introPending(q) && !winner) status = 'Die Teams lesen die Aufgabe. Starte, wenn alle bereit sind.';
+  if (introPending(q) && !winner) status = isPhotoPin(q) ? 'Die Teams sehen nur das Bild. Mit «Timer starten» erscheint die Karte.' : 'Die Teams lesen die Aufgabe. Starte, wenn alle bereit sind.';
 
   /* Antworten als kompakte Kacheln: Team, Antwort, Vorschlag, Wertung */
   const lq = parseList(q.prompt);
@@ -2056,7 +2059,7 @@ function renderHostQuestion() {
   const tools = [];
   if (tStage === 'listen' && !winner) tools.push(`<button class="btn secondary" onclick="advanceTempo()">Aufgabe zeigen</button>`);
   if (tStage === 'explain' && !winner) tools.push(`<button class="btn primary" onclick="advanceTempo()">Timer starten</button>`);
-  if (introPending(q)) tools.unshift(`<button class="btn primary" onclick="startIntro()">Aufgabe starten</button>`);
+  if (introPending(q)) tools.unshift(`<button class="btn primary" onclick="startIntro()">${isPhotoPin(q) ? 'Timer starten' : 'Aufgabe starten'}</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
     if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Nachbuzzern öffnen (halbe Punkte)</button>`);
@@ -2239,7 +2242,7 @@ function screenQuestion() {
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
   if (isChain(q) && !introPending(q)) return screenChain(q);
-  if (introPending(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}<p class="scr-intro-howto">${safe(introText(q))}</p><div class="scr-status">Gleich geht es los</div></div></div>`;
+  if (introPending(q) && !isPhotoPin(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}${introText(q) ? `<p class="scr-intro-howto">${safe(introText(q))}</p>` : ''}<div class="scr-status">Gleich geht es los</div></div></div>`;
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
   if (isAngle(q)) return screenAngleQuestion(q, rows, showAnswers, solShown, status, winner);
@@ -2468,7 +2471,7 @@ function playerQuestion() {
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">Zuerst gebuzzert: ${safe(teamLabel(winner))}</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
   if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + (solShown ? '' : `<div class="waiting">Am Zug: ${safe(teamLabel(getTeam(roomState.active_team_id)))}</div>`) + solution;
-  if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p>${parseList(q.prompt) && !isChain(q) ? `<button class="btn secondary intro-phone" id="introAddPhone" type="button" onclick="openTeamPhone()">Weiteres Handy verbinden</button>` : ''}<div class="status-big muted">Gleich geht es los</div>`;
+  if (introPending(q) && !mySubmission) return body + `${introText(q) ? `<p class="intro-howto">${safe(introText(q))}</p>` : ''}${parseList(q.prompt) && !isChain(q) ? `<button class="btn secondary intro-phone" id="introAddPhone" type="button" onclick="openTeamPhone()">Weiteres Handy verbinden</button>` : ''}<div class="status-big muted">Gleich geht es los</div>`;
   if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:var(--space-2)"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
     const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null;
@@ -2569,13 +2572,13 @@ function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
   const pins = items.filter(it => it.g).map(it => (target ? `<line class="map-dist" x1="${geoToMap(it.g.lat, it.g.lon).x.toFixed(4)}" y1="${geoToMap(it.g.lat, it.g.lon).y.toFixed(4)}" x2="${geoToMap(target.lat, target.lon).x.toFixed(4)}" y2="${geoToMap(target.lat, target.lon).y.toFixed(4)}" style="--c:${it.color}"/>` : '')
     + pinMarker(it.g.lat, it.g.lon, { label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1), color: it.color, size: 1.15 * Math.max(s, .35) })).join('');
   const sol = target ? pinMarker(target.lat, target.lon, { cls: 'is-solution', size: 1.4 * Math.max(s, .35) }) : '';
-  const clock = target || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
+  const clock = target || items.length || introPending(q) ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
   return `<div class="scr-q scr-q-geo ${items.length ? 'has-answers is-revealed' : ''} ${isFinalActive() ? 'is-final' : ''}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${target ? `<div class="scr-solution"><small>Lösung</small>${safe(pinSolutionLabel(ui.solution.text))}</div>` : ''}
     ${q.image_url && !items.length && !target
-      ? `<div class="geo-stage is-photo"><div class="question-image-wrap geo-photo"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div><p class="geo-photo-hint">Setzt euren Pin auf dem Handy.</p></div>`
+      ? `<div class="geo-stage is-photo"><div class="question-image-wrap geo-photo"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>${introPending(q) ? '' : '<p class="geo-photo-hint">Setzt euren Pin auf dem Handy.</p>'}</div>`
       : `<div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol, fit ? { attrs: `data-fit="${fit.x.toFixed(4)} ${fit.y.toFixed(4)} ${fit.w.toFixed(4)} ${fit.h.toFixed(4)}"` } : {})}${mapCredit()}${q.image_url ? `<img class="geo-thumb" src="${safe(q.image_url)}" alt="">` : ''}</div>${items.length ? geoListHtml(items, !!target) : ''}</div>`}
     ${clock}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}

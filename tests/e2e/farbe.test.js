@@ -42,8 +42,8 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Zuerst der Hinweis, der Host startet die Aufgabe', async () => {
     await host.click('button.qcell[aria-label="Film & Serien 300 Punkte"]'); await sleep(1100);
-    expect(!(await p1.isVisible('#colorGame')) && (await p1.textContent('.intro-howto')).includes('Mischt mit den drei Reglern'), 'Handy zeigt den Hinweis nicht');
-    expect((await screen.textContent('.scr-intro-howto')).includes('Originalfarbe am nächsten'), 'Beamer zeigt den Hinweis nicht');
+    expect(!(await p1.isVisible('#colorGame')) && (await p1.textContent('#playerBody')).includes('Gleich geht es los'), 'Handy wartet nicht auf den Start');
+    expect(await p1.locator('.intro-howto').count() === 0 && await screen.locator('.scr-intro-howto').count() === 0, 'Farbfrage zeigt noch einen Regeltext');
     expect(Object.values(W.rooms)[0].question_paused, 'Timer läuft schon während des Hinweises');
     await shot(p1, 'f00-hinweis', true); await shot(screen, 'f00-hinweis-beamer');
     await host.click('text=Aufgabe starten'); await sleep(900);

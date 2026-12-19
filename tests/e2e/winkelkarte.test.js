@@ -168,7 +168,10 @@ const { BASE, sleep, runner, expect } = require('./lib');
   await step('«Wo ist das?» auf der Weltkarte: Beamer zeigt zuerst das Bild, Pins weltweit', async () => {
     await host.click('button.qcell[aria-label="Geografie 500 Punkte"]'); await sleep(1100);
     expect(await screen.isVisible('.geo-photo img') && !(await screen.isVisible('.geo-map')), 'Beamer zeigt nicht zuerst das Bild');
-    expect(await p1.isVisible('.player-question-image') && await p1.getAttribute('#pinSvg', 'data-map') === 'welt', 'Handy: Bild oder Weltkarte fehlt');
+    expect(await p1.isVisible('.player-question-image') && !(await p1.isVisible('#pinSvg')), 'Handy zeigt vor dem Start schon die Karte');
+    expect(!(await screen.isVisible('.geo-photo-hint')) && !(await screen.isVisible('.scr-timer-row')), 'Beamer zeigt vor dem Start Pin-Hinweis oder Timer');
+    await host.click('#hostQuestion button:has-text("Timer starten")'); await sleep(900);
+    expect(await p1.isVisible('.player-question-image') && await p1.getAttribute('#pinSvg', 'data-map') === 'welt', 'Handy: Bild oder Weltkarte nach dem Start fehlt');
     await sleep(600);
     expect(await p1.locator('#pinSvg .ch-land').count() === 1, 'Weltkarte nicht geladen');
     await shot(screen, 'w08-beamer-foto'); await shot(p1, 'w09-handy-welt');

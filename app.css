@@ -1715,14 +1715,14 @@ img[src*="/umrisse/"].question-image,img[src*="/umrisse/"].player-question-image
 .image-preview.img-frame{display:inline-block}
 .image-preview .img-caption{font-size:var(--text-4);line-height:var(--lh-4)}
 
-/* Beamer-Frage, ruhiger: eine zentrierte Spalte, darin alles linksbündig. Keine Chips oben links. */
+/* Beamer-Frage, ruhiger: eine zentrierte Spalte, alles mittig ausgerichtet. Keine Chips oben links. */
 .scr-q > .chips{display:none}
-.scr-q-main{width:min(100%,1500px);margin:0 auto;align-items:stretch}
-.scr-q .scr-prompt{text-align:left;margin:0 0 calc(var(--space-4) * var(--beamer-scale));max-width:none}
-.scr-q .scr-unit,.scr-q .scr-audio,.scr-q .scr-status,.scr-q .scr-solution{text-align:left;align-self:flex-start;margin-left:0;margin-right:0}
-.scr-q .question-image-wrap{justify-content:flex-start;margin-left:0;margin-right:0}
-.scr-q .scr-winner{align-items:flex-start;margin-left:0;margin-right:0}
-.scr-q .scr-answers{margin-left:0;margin-right:0;justify-content:start}
+.scr-q-main{width:min(100%,1500px);margin:0 auto;align-items:center;text-align:center}
+.scr-q .scr-prompt{text-align:center;margin:0 auto calc(var(--space-4) * var(--beamer-scale))}
+.scr-q .scr-unit,.scr-q .scr-audio,.scr-q .scr-status,.scr-q .scr-solution{text-align:center;align-self:center;margin-left:auto;margin-right:auto}
+.scr-q .question-image-wrap{justify-content:center;margin-left:auto;margin-right:auto}
+.scr-q .scr-winner{align-items:center;margin-left:auto;margin-right:auto}
+.scr-q .scr-answers{margin-left:auto;margin-right:auto;justify-content:center}
 /* Bewertung: schlichter Kreis mit Haken, Kreuz oder 0, ohne Rand und Versatz */
 .scr-ans .mark,.ctile .mark{position:absolute;top:clamp(6px,.9vh,14px);right:0;width:clamp(26px,2vw,40px);height:clamp(26px,2vw,40px);border:0;border-radius:50%;display:grid;place-items:center;font-size:calc(var(--text-4) * var(--beamer-scale));font-weight:400;color:#fff;background:var(--ink);line-height:var(--lh-4)}
 .scr-ans .mark svg,.ctile .mark svg{width:clamp(15px,1.2vw,24px);height:clamp(15px,1.2vw,24px);display:block}
@@ -1731,7 +1731,7 @@ img[src*="/umrisse/"].question-image,img[src*="/umrisse/"].player-question-image
 .scr-ans.zero .mark{background:var(--fill2);color:var(--ink);border:0}
 .scr-ans.bad{border-top-color:var(--ink)}
 /* Buzzer auf dem Beamer: Statuszeile mit Punkt */
-.scr-buzz,.scr-buzz.is-open,.scr-buzz.is-hit{display:inline-flex;align-items:center;gap:calc(var(--space-2) * var(--beamer-scale));align-self:flex-start;width:auto;aspect-ratio:auto;margin:calc(var(--space-2) * var(--beamer-scale)) 0;padding:calc(var(--space-2) * var(--beamer-scale)) calc(var(--space-4) * var(--beamer-scale));border:0;border-radius:8px;box-shadow:none;background:var(--field);color:var(--ink);font-size:calc(var(--text-3) * var(--beamer-scale));font-weight:700;transform:none;animation:none;line-height:var(--lh-3)}
+.scr-buzz,.scr-buzz.is-open,.scr-buzz.is-hit{display:inline-flex;align-items:center;gap:calc(var(--space-2) * var(--beamer-scale));align-self:center;width:auto;aspect-ratio:auto;margin:calc(var(--space-2) * var(--beamer-scale)) auto;padding:calc(var(--space-2) * var(--beamer-scale)) calc(var(--space-4) * var(--beamer-scale));border:0;border-radius:8px;box-shadow:none;background:var(--field);color:var(--ink);font-size:calc(var(--text-3) * var(--beamer-scale));font-weight:700;transform:none;animation:none;line-height:var(--lh-3)}
 .scr-buzz i{width:.62em;height:.62em;border-radius:50%;background:var(--muted);flex:none}
 .scr-buzz.is-open i{background:var(--orange);animation:buzzDot 1.6s ease-in-out infinite}
 .scr-buzz.is-hit i{background:var(--yellow);animation:none}
@@ -1739,8 +1739,8 @@ img[src*="/umrisse/"].question-image,img[src*="/umrisse/"].player-question-image
 @media (prefers-reduced-motion:reduce){.scr-buzz.is-open i{animation:none}}
 body.beamer-dark[data-mode=screen] .scr-buzz{background:rgba(255,255,255,.08);color:var(--night-ink);box-shadow:none}
 
-.screen .scr-q .scr-q-main > *{margin-left:0;margin-right:0}
-.screen .scr-q .scr-q-main > .scr-prompt{align-self:stretch;text-align:left}
+.screen .scr-q .scr-q-main > *{margin-left:auto;margin-right:auto}
+.screen .scr-q .scr-q-main > .scr-prompt{align-self:stretch;text-align:center}
 
 /* Kopfzeile: Profilbild mit Menü (Klick oder Tippen, kein Hover) */
 .profile{position:relative}

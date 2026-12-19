@@ -598,9 +598,9 @@ const solutionDisplay = (q, text) => isPin(q) ? pinSolutionLabel(text) : text;
 /* Karten (Ordner karten/): dieselbe einfache Zylinderprojektion wie in brand/quelle/build_map.py und build_world_maps.py.
    zoom: wie weit man hineinzoomen kann; passKm: Ein-Team- und Buzzer-Fragen gelten bis hierhin als richtig */
 const MAPS = Object.fromEntries(Object.entries({
-  schweiz: { name: 'Schweiz', lon0: 5.9559, lon1: 10.4921, latMax: 47.8084, latRef: 46.8, h: 665, zoom: 8, passKm: 10, credit: 'Karte: BFS GEOSTAT', label: 'Karte der Schweiz' },
-  europa: { name: 'Europa', lon0: -25, lon1: 45, latMax: 72, latRef: 53, h: 926, zoom: 14, passKm: 50, credit: 'Karte: Natural Earth', label: 'Karte von Europa' },
-  welt: { name: 'Welt', lon0: -180, lon1: 180, latMax: 84, latRef: 0, h: 424, zoom: 28, passKm: 250, credit: 'Karte: Natural Earth', label: 'Weltkarte' },
+  schweiz: { name: 'Schweiz', lon0: 5.9559, lon1: 10.4921, latMax: 47.8084, latRef: 46.8, h: 665, zoom: 400, passKm: 10, credit: 'Karte: BFS GEOSTAT', label: 'Karte der Schweiz' },
+  europa: { name: 'Europa', lon0: -25, lon1: 45, latMax: 72, latRef: 53, h: 926, zoom: 6000, passKm: 50, credit: 'Karte: Natural Earth', label: 'Karte von Europa' },
+  welt: { name: 'Welt', lon0: -180, lon1: 180, latMax: 84, latRef: 0, h: 424, zoom: 30000, passKm: 250, credit: 'Karte: Natural Earth', label: 'Weltkarte' },
 }).map(([key, m]) => { const k = Math.cos(m.latRef * Math.PI / 180); return [key, { ...m, key, k, s: 1000 / ((m.lon1 - m.lon0) * k), pad: 12, w: 1024 }]; }));
 const pinMapKey = q => parsePin(q?.prompt)?.map || 'schweiz';
 /* Ohne Angabe gilt die Karte der laufenden Frage (Host, Beamer, Handy zeigen immer nur eine Frage) */
@@ -625,10 +625,69 @@ function loadMap(M) {
 function mapSvg(overlay = '', { cls = '', attrs = '', view = null, map = null } = {}) {
   const M = mapOf(map), inner = mapInner[M.key];
   if (inner == null) loadMap(M);
-  const vb = view ? `${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}` : `0 0 ${M.w} ${M.h}`;
+  const vb = view ? `${view.x.toFixed(4)} ${view.y.toFixed(4)} ${view.w.toFixed(4)} ${view.h.toFixed(4)}` : `0 0 ${M.w} ${M.h}`;
   return `<svg class="ch-map map-${M.key} ${cls}" viewBox="${vb}" data-map="${M.key}" ${inner == null ? 'data-empty' : ''} ${attrs} role="img" aria-label="${M.label}">${inner || ''}${overlay}</svg>`;
 }
-const mapCredit = M => `<span class="map-credit">${mapOf(M).credit}</span>`;
+const mapCredit = M => `<span class="map-credit" data-credit="${mapOf(M).credit}">${mapOf(M).credit}</span>`;
+/* Strassenkarte beim Hineinzoomen: Kacheln (Web-Mercator) werden einzeln an ihren Ecken in die Kartenprojektion gelegt.
+   Bei kleinen Ausschnitten ist der Unterschied der Projektionen innerhalb einer Kachel nicht sichtbar.
+   Schweiz: swisstopo (frei nutzbar, Quellenangabe), sonst OpenStreetMap über CARTO. */
+const TILE_SRC = {
+  schweiz: { url: (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/${z}/${x}/${y}.jpeg`, max: 18, credit: 'Karte: © swisstopo', bounds: [5.7, 10.7, 45.7, 47.95] },
+  osm: { url: (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${devicePixelRatio > 1 ? '@2x' : ''}.png`, max: 19, credit: 'Karte: © OpenStreetMap, © CARTO' },
+};
+const TILE_FROM_DEG = 1.6;   // ab dieser Ausschnittsbreite (Längengrade) erscheinen die Kacheln
+const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+function updateTiles(svg, v) {
+  if (!svg?.isConnected) return;
+  const M = mapOf(svg.dataset.map), px = svg.getBoundingClientRect().width || 0;
+  v = v || (() => { const a = (svg.getAttribute('viewBox') || '').split(' ').map(Number); return { x: a[0], y: a[1], w: a[2], h: a[3] }; })();
+  const g0 = mapToGeo(v.x, v.y, M), g1 = mapToGeo(v.x + v.w, v.y + v.h, M), span = g1.lon - g0.lon;
+  let layer = svg.querySelector(':scope > g.map-tiles');
+  const credit = svg.parentElement?.querySelector('.map-credit');
+  if (!(span < TILE_FROM_DEG) || !px) { if (layer) layer.style.opacity = 0; if (credit) credit.textContent = credit.dataset.credit; return; }
+  /* Schweizer Karte: swisstopo nur, solange der Ausschnitt in der Schweiz liegt */
+  const ch = TILE_SRC.schweiz.bounds, inCh = M.key === 'schweiz' && g0.lon > ch[0] && g1.lon < ch[1] && g1.lat > ch[2] && g0.lat < ch[3];
+  const src = inCh ? TILE_SRC.schweiz : TILE_SRC.osm;
+  if (!layer) {
+    layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'map-tiles');
+    const base = [...svg.children].filter(el => /(^|\s)ch-/.test(el.getAttribute('class') || '')).pop();
+    base ? base.after(layer) : svg.prepend(layer);
+  }
+  layer.style.opacity = Math.max(0, Math.min(1, (TILE_FROM_DEG - span) / (TILE_FROM_DEG * .45)));
+  if (credit) credit.textContent = src.credit;
+  const z = Math.max(1, Math.min(src.max, Math.ceil(Math.log2(px / span * 360 / 256)))), n = 2 ** z;
+  const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2 * n);
+  const x0 = Math.max(0, tx(g0.lon)), x1 = Math.min(n - 1, tx(g1.lon)), y0 = Math.max(0, ty(Math.min(85, g0.lat))), y1 = Math.min(n - 1, ty(Math.max(-85, g1.lat)));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 80) return;
+  const want = new Set();
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const key = `${src === TILE_SRC.schweiz ? 'ch' : 'o'}/${z}/${x}/${y}`; want.add(key);
+    if (layer.querySelector(`[data-t="${key}"]`)) continue;
+    const a = geoToMap(tileLat(y, n), x / n * 360 - 180, M), b = geoToMap(tileLat(y + 1, n), (x + 1) / n * 360 - 180, M);
+    const im = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+    im.setAttribute('data-t', key); im.setAttribute('preserveAspectRatio', 'none');
+    /* Kacheln minimal überlappen lassen, damit keine feinen Fugen sichtbar sind */
+    const ov = (b.x - a.x) * .004;
+    im.setAttribute('x', a.x - ov); im.setAttribute('y', a.y - ov); im.setAttribute('width', b.x - a.x + 2 * ov); im.setAttribute('height', b.y - a.y + 2 * ov);
+    im.setAttribute('href', src.url(z, x, y));
+    layer.appendChild(im);
+  }
+  /* Kacheln anderer Ausschnitte erst entfernen, wenn alle neuen geladen sind: so bleibt die Karte beim Zoomen gefüllt */
+  layer._want = want;
+  const sweep = () => {
+    const now = [...layer._want].map(k => layer.querySelector(`[data-t="${k}"]`)).filter(Boolean);
+    if (now.every(im => im._done)) [...layer.children].forEach(im => { if (!layer._want.has(im.dataset.t)) im.remove(); });
+  };
+  [...want].forEach(k => {
+    const im = layer.querySelector(`[data-t="${k}"]`); if (!im) return;
+    layer.appendChild(im);
+    if (!im._bound) { im._bound = true; const done = () => { im._done = true; sweep(); }; im.addEventListener('load', done); im.addEventListener('error', done); }
+  });
+  const old = [...layer.children].filter(im => !want.has(im.dataset.t));
+  if (old.length > 150) old.slice(0, old.length - 80).forEach(im => im.remove());
+  sweep();
+}
 /* Kartenausschnitt: Zoom je nach Karte; die Seitenverhältnisse bleiben immer gleich */
 const mapMinW = M => { M = mapOf(M); return M.w / M.zoom; };
 const fullView = M => { M = mapOf(M); return { x: 0, y: 0, w: M.w, h: M.h }; };
@@ -655,14 +714,14 @@ function zoomMapsToFit(root) {
     if (svg.dataset.at === svg.dataset.fit) return;
     const to = svg.dataset.fit.split(' ').map(Number), from = (svg.dataset.at || lastMapFit || svg.getAttribute('viewBox')).split(' ').map(Number);
     svg.dataset.at = lastMapFit = svg.dataset.fit;
-    const set = a => svg.setAttribute('viewBox', a.map(n => n.toFixed(1)).join(' '));
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); return; }
+    const set = a => svg.setAttribute('viewBox', a.map(n => n.toFixed(4)).join(' '));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); updateTiles(svg); return; }
     const t0 = performance.now(), dur = 1400;
     const step = now => {
       if (!svg.isConnected) return;
       const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
       set(from.map((f, i) => f + (to[i] - f) * e));
-      if (k < 1) requestAnimationFrame(step);
+      if (k < 1) requestAnimationFrame(step); else updateTiles(svg);
     };
     requestAnimationFrame(step);
   });
@@ -674,7 +733,12 @@ function attachMapZoom(svg, { view = null, onView = null, onTap = null, pinSel =
   const M = mapOf(svg.dataset.map), MIN = mapMinW(M);
   let v = clampView(view || fullView(M), M), mode = null, start = null, offset = { x: 0, y: 0 };
   const pts = new Map();
-  const apply = () => { svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`); onView?.(v); };
+  let tileFrame = 0;
+  const apply = () => {
+    svg.setAttribute('viewBox', `${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.w.toFixed(4)} ${v.h.toFixed(4)}`); onView?.(v);
+    /* kurz warten, bis Zoomen oder Verschieben ruht: weniger Kachelwechsel, läuft auch in Hintergrund-Tabs */
+    clearTimeout(tileFrame); tileFrame = setTimeout(() => updateTiles(svg, v), 70);
+  };
   const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: v.x + (cx - r.left) / r.width * v.w, y: v.y + (cy - r.top) / r.height * v.h }; };
   const zoomAt = (factor, cx, cy) => {
     const p = toSvg(cx, cy), w = Math.max(MIN, Math.min(M.w, v.w / factor)), f = v.w / w;
@@ -715,7 +779,8 @@ function attachMapZoom(svg, { view = null, onView = null, onTap = null, pinSel =
   svg.onpointercancel = e => { pts.delete(e.pointerId); if (!pts.size) mode = null; };
   svg.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); };
   const center = f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); };
-  return { zoomIn: () => center(1.6), zoomOut: () => center(1 / 1.6), reset: () => { v = fullView(M); apply(); }, get view() { return v; }, map: M };
+  if (v.w < M.w - 1) setTimeout(() => updateTiles(svg, v), 0);   // neu gezeichnet, aber noch hineingezoomt
+  return { zoomIn: () => center(2), zoomOut: () => center(1 / 2), reset: () => { v = fullView(M); apply(); }, get view() { return v; }, map: M };
 }
 const ICON_PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const ICON_MINUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -743,7 +808,7 @@ function syncZoomButtons(wrap, v, M) {
 /* Kartennadel: Spitze genau auf dem Punkt, oben ein Kreis mit Emoji oder Punkt */
 function pinMarker(lat, lon, { label = '', cls = '', size = 1, color = '', map = null } = {}) {
   const p = geoToMap(lat, lon, map);
-  return `<g class="map-pin ${cls}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${size})"${color ? ` style="--pin:${color}"` : ''}><path d="M0 0C-3-12-16-20-16-33a16 16 0 1 1 32 0C16-20 3-12 0 0Z"/>${label ? `<text x="0" y="-32" text-anchor="middle" dominant-baseline="central">${safe(label)}</text>` : '<circle cx="0" cy="-33" r="6"/>'}</g>`;
+  return `<g class="map-pin ${cls}" transform="translate(${p.x.toFixed(4)} ${p.y.toFixed(4)}) scale(${size})"${color ? ` style="--pin:${color}"` : ''}><path d="M0 0C-3-12-16-20-16-33a16 16 0 1 1 32 0C16-20 3-12 0 0Z"/>${label ? `<text x="0" y="-32" text-anchor="middle" dominant-baseline="central">${safe(label)}</text>` : '<circle cx="0" cy="-33" r="6"/>'}</g>`;
 }
 
 function normAnswer(s) {
@@ -1577,7 +1642,7 @@ async function refreshState() {
     } else {
       if (roomState.active_question_id) {
         const q = await rpc('player_get_active_question', teamArgs());
-        activeQuestion = q || null; activeCategory = activeQuestion ? { id: activeQuestion.category_id, title: activeQuestion.category_title } : null;
+        activeQuestion = q || null; activeCategory = activeQuestion ? { id: activeQuestion.category_id, title: activeQuestion.category_title, color: activeQuestion.category_color || null } : null;
       } else { activeQuestion = null; activeCategory = null; }
     }
 
@@ -1638,7 +1703,7 @@ function screenFarewell() {
 async function loadBoard(quizSetId) {
   const data = await rpc('host_get_board', hostArgs());
   const cats = data?.categories || [];
-  boardCategories = cats.map(c => ({ id: c.id, quiz_set_id: c.quiz_set_id, title: c.title, position: c.position }));
+  boardCategories = cats.map(c => ({ id: c.id, quiz_set_id: c.quiz_set_id, title: c.title, position: c.position, color: c.color || null, image_url: c.image_url || null }));
   boardQuestions = cats.flatMap(c => c.questions || []);
   boardQuizId = quizSetId;
 }
@@ -1757,7 +1822,24 @@ function mcGrid(mc, { correctLetter = null, chosen = null, buttons = false, dimO
 /* Kategoriefarbe wie im Board (Spalte 1 pink, 2 gelb, 3 grün, 4 blau, dann von vorne) */
 const CAT_COLORS = ['var(--pink)', 'var(--yellow)', 'var(--green)', 'var(--blue)', 'var(--cyan)'];
 /* Wie im CSS: reihum Pink, Gelb, Grün, Blau; die fünfte Kategorie Cyan, damit nicht zwei pinke nebeneinander stehen */
-function catColor(catId) { const i = Math.max(0, boardCategories.findIndex(c => c.id === catId)); return i === 4 ? CAT_COLORS[4] : CAT_COLORS[i % 4]; }
+const defaultCatColor = i => i === 4 ? CAT_COLORS[4] : CAT_COLORS[Math.max(0, i) % 4];
+function catColor(catId) {
+  const i = boardCategories.findIndex(c => c.id === catId), own = boardCategories[i]?.color || (activeCategory?.id === catId ? activeCategory.color : null);
+  return own || defaultCatColor(i);
+}
+/* Eigene Kategoriefarbe: dunkle Farben bekommen weisse Schrift */
+const CAT_PALETTE = [['#ff86c8', 'Pink'], ['#ffd52e', 'Gelb'], ['#6fdc8c', 'Grün'], ['#8fb6ff', 'Blau'], ['#6ee3e8', 'Cyan'], ['#ff9a4d', 'Orange'], ['#c3a3ff', 'Violett'], ['#ff6b6b', 'Rot'], ['#1f2a44', 'Nachtblau'], ['#111111', 'Schwarz']];
+function isDarkHex(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false;
+  const n = parseInt(m[1], 16), lin = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); };
+  return .2126 * lin(n >> 16) + .7152 * lin((n >> 8) & 255) + .0722 * lin(n & 255) < .22;
+}
+/* Stil für eine Kategoriefläche: Farbe, bei Bild ein dunkler Verlauf darüber für lesbare Schrift */
+function catStyle(c, i) {
+  const col = c?.color || defaultCatColor(i), img = c?._imagePreview || c?.image_url;
+  const dark = img || isDarkHex(c?.color);
+  return { style: `--cat:${col};${img ? `--cat-img:url('${String(img).replace(/'/g, '%27')}');` : ''}`, cls: `${img ? 'has-img' : ''} ${dark ? 'is-dark' : ''}` };
+}
 function questionBadges(q, { forHost = false } = {}) {
   const chips = [];
   const me = current.mode === 'player' ? getTeam(current.teamId) : null;
@@ -1766,7 +1848,7 @@ function questionBadges(q, { forHost = false } = {}) {
     if (isRebound()) return me.id === roomState.active_team_id ? '' : `<span class="chip pink">Nachbuzzern: ±${reboundPoints()} Punkte</span>`;
     return '';
   }
-  if (activeCategory?.title) chips.push(`<span class="chip catchip" style="--cat:${catColor(activeCategory.id)}">${safe(activeCategory.title)}</span>`);
+  if (activeCategory?.title) { const col = catColor(activeCategory.id); chips.push(`<span class="chip catchip" style="--cat:${col};${isDarkHex(col) ? 'color:#fff' : ''}">${safe(activeCategory.title)}</span>`); }
   if (isFinalActive()) chips.push(`<span class="chip ink">Finalrunde</span>`);
   else chips.push(`<span class="chip yellow">${q.points} Punkte</span>`);
   if (q.audio_url || q.has_audio) chips.push(`<span class="chip">🎵 Hörfrage</span>`);
@@ -1877,7 +1959,8 @@ function boardGridHtml({ interactive }) {
   return `<div class="board-wrap"><div class="board">${boardCategories.map(c => {
     const qs = boardQuestions.filter(q => q.category_id === c.id).sort((a, b) => a.position - b.position);
     const ctype = categoryType(qs);
-    return `<div class="category-col"><div class="category-title">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
+    const cs = catStyle(c, boardCategories.indexOf(c));
+    return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
@@ -2443,7 +2526,7 @@ function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
   /* Bei der Auflösung nur so weit zoomen, dass alle Nadeln und die Lösung sichtbar sind */
   const pts = items.filter(it => it.g).map(it => geoToMap(it.g.lat, it.g.lon)).concat(target ? [geoToMap(target.lat, target.lon)] : []);
   const fit = pts.length ? fitView(pts, curMap().w / 6) : null, s = fit ? viewScale(fit) : 1;
-  const pins = items.filter(it => it.g).map(it => (target ? `<line class="map-dist" x1="${geoToMap(it.g.lat, it.g.lon).x.toFixed(1)}" y1="${geoToMap(it.g.lat, it.g.lon).y.toFixed(1)}" x2="${geoToMap(target.lat, target.lon).x.toFixed(1)}" y2="${geoToMap(target.lat, target.lon).y.toFixed(1)}" style="--c:${it.color}"/>` : '')
+  const pins = items.filter(it => it.g).map(it => (target ? `<line class="map-dist" x1="${geoToMap(it.g.lat, it.g.lon).x.toFixed(4)}" y1="${geoToMap(it.g.lat, it.g.lon).y.toFixed(4)}" x2="${geoToMap(target.lat, target.lon).x.toFixed(4)}" y2="${geoToMap(target.lat, target.lon).y.toFixed(4)}" style="--c:${it.color}"/>` : '')
     + pinMarker(it.g.lat, it.g.lon, { label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1), color: it.color, size: 1.15 * Math.max(s, .35) })).join('');
   const sol = target ? pinMarker(target.lat, target.lon, { cls: 'is-solution', size: 1.4 * Math.max(s, .35) }) : '';
   const clock = target || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
@@ -2453,7 +2536,7 @@ function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
     ${target ? `<div class="scr-solution"><small>Lösung</small>${safe(pinSolutionLabel(ui.solution.text))}</div>` : ''}
     ${q.image_url && !items.length && !target
       ? `<div class="geo-stage is-photo"><div class="question-image-wrap geo-photo"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div><p class="geo-photo-hint">Setzt euren Pin auf dem Handy.</p></div>`
-      : `<div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol, fit ? { attrs: `data-fit="${fit.x.toFixed(1)} ${fit.y.toFixed(1)} ${fit.w.toFixed(1)} ${fit.h.toFixed(1)}"` } : {})}${mapCredit()}${q.image_url ? `<img class="geo-thumb" src="${safe(q.image_url)}" alt="">` : ''}</div>${items.length ? geoListHtml(items, !!target) : ''}</div>`}
+      : `<div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol, fit ? { attrs: `data-fit="${fit.x.toFixed(4)} ${fit.y.toFixed(4)} ${fit.w.toFixed(4)} ${fit.h.toFixed(4)}"` } : {})}${mapCredit()}${q.image_url ? `<img class="geo-thumb" src="${safe(q.image_url)}" alt="">` : ''}</div>${items.length ? geoListHtml(items, !!target) : ''}</div>`}
     ${clock}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
     ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
@@ -2538,7 +2621,7 @@ function bindPinGame() {
   });
   bindZoomButtons($('pinWrap'), ctl);
   /* Gespeicherten Ausschnitt und Nadel wiederherstellen */
-  const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(1)} ${v0.y.toFixed(1)} ${v0.w.toFixed(1)} ${v0.h.toFixed(1)}`); syncZoomButtons($('pinWrap'), v0);
+  const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(4)} ${v0.y.toFixed(4)} ${v0.w.toFixed(4)} ${v0.h.toFixed(4)}`); syncZoomButtons($('pinWrap'), v0); updateTiles(svg, v0);
   if (pinDraft?.qid === q.id) { redraw(v0); $('pinSubmit').disabled = false; $('pinHelp').textContent = PIN_HELP_SET; }
   $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
 }
@@ -2559,7 +2642,7 @@ function geoResultHtml(q, mine) {
   const t = parseGeo(ui.solution.text), g = parseGeo(mine);
   /* Ausschnitt so, dass eigene Nadel und Lösung gut zu sehen sind */
   const v = fitView([g, t].filter(Boolean).map(p => geoToMap(p.lat, p.lon)), curMap().w / 3), s = viewScale(v);
-  return `<div class="geo-result"><div class="pin-map is-small">${mapSvg((g && t ? `<line class="map-dist" x1="${geoToMap(g.lat, g.lon).x.toFixed(1)}" y1="${geoToMap(g.lat, g.lon).y.toFixed(1)}" x2="${geoToMap(t.lat, t.lon).x.toFixed(1)}" y2="${geoToMap(t.lat, t.lon).y.toFixed(1)}" style="--c:var(--ink)"/>` : '') + (g ? myPinMarker(g.lat, g.lon, v) : '') + (t ? pinMarker(t.lat, t.lon, { cls: 'is-solution', size: 1.6 * s }) : ''), { view: v })}</div>
+  return `<div class="geo-result"><div class="pin-map is-small">${mapSvg((g && t ? `<line class="map-dist" x1="${geoToMap(g.lat, g.lon).x.toFixed(4)}" y1="${geoToMap(g.lat, g.lon).y.toFixed(4)}" x2="${geoToMap(t.lat, t.lon).x.toFixed(4)}" y2="${geoToMap(t.lat, t.lon).y.toFixed(4)}" style="--c:var(--ink)"/>` : '') + (g ? myPinMarker(g.lat, g.lon, v) : '') + (t ? pinMarker(t.lat, t.lon, { cls: 'is-solution', size: 1.6 * s }) : ''), { view: v })}</div>
     <div class="est-row sol"><span>Lösung</span><b>${safe(pinSolutionLabel(ui.solution.text))}</b></div>${g && t ? `<p class="geo-off">Euer Pin: ${fmtKm(geoKm(g, t))} daneben</p>` : '<p class="geo-off">Kein Pin abgegeben</p>'}</div>`;
 }
 function estResultHtml(q, mine) {
@@ -3662,7 +3745,7 @@ async function editQuiz(id) {
   if (!requireAccount(() => editQuiz(id))) return;
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
-    builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
+    builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, color: c.color || null, image_url: c.image_url || null, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
     builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); offerDraft();
   } catch (e) { setMsg('libraryError', errText(e)); }
 }
@@ -3770,7 +3853,7 @@ function questionEditorHtml(q, ci, qi) {
 function renderBoardPreview() {
   const el = $('boardPreview'); if (!el || !builderState) return;
   el.style.setProperty('--cols', builderState.categories.length);
-  el.innerHTML = builderState.categories.map((c, ci) => `<div class="bp-col"><div class="bp-title">${safe(c.title || 'Kategorie ' + (ci + 1))}</div>${c.questions.map((q, qi) => {
+  el.innerHTML = builderState.categories.map((c, ci) => `<div class="bp-col"><div class="bp-title ${catStyle(c, ci).cls}" style="${catStyle(c, ci).style}">${safe(c.title || 'Kategorie ' + (ci + 1))}</div>${c.questions.map((q, qi) => {
     const filled = String(q.prompt || '').trim() || q.image_url || q._imageFile || q.audio_url || q._audioFile;
     return `<button type="button" class="bp-cell ${filled ? '' : 'is-empty'}" data-bp="${ci}:${qi}" aria-label="${safe(c.title || 'Kategorie ' + (ci + 1))}, ${q.points} Punkte${filled ? '' : ', noch leer'}">${q.points}</button>`;
   }).join('')}</div>`).join('');
@@ -3788,11 +3871,12 @@ function renderCategoryEditors() {
     const moves = nc > 1 ? `<span class="q-move cat-move"><span class="q-grip" draggable="true" data-cat-drag="${ci}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-cat-move="${ci}:-1" ${ci === 0 ? 'disabled' : ''} aria-label="Kategorie nach oben (weiter links auf dem Board)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-cat-move="${ci}:1" ${ci === nc - 1 ? 'disabled' : ''} aria-label="Kategorie nach unten (weiter rechts auf dem Board)" title="Nach unten">${ICON_UP}</button></span>` : '';
     return `<section class="cat ${open ? 'is-open' : ''} ${movedCat === ci ? 'is-moved' : ''}" data-cat-drop="${ci}">
       <div class="cat-head">${moves}
-        <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}${(c.question_type || 'all') !== 'all' ? ', ' + typeLabel(c.question_type) : ''}</span>${ICON_CHEV}</button>
+        <button class="cat-toggle" type="button" data-cat-toggle="${ci}" aria-expanded="${open}"><span class="cat-dot" aria-hidden="true" style="background:${c.color || defaultCatColor(ci)}"></span><span class="cat-name">${safe(c.title.trim() || 'Ohne Namen')}</span><span class="cat-count">${plural(c.questions.length, 'Frage', 'Fragen')}${(c.question_type || 'all') !== 'all' ? ', ' + typeLabel(c.question_type) : ''}</span>${ICON_CHEV}</button>
         ${trashBtn(`removeCategory(${ci})`, 'Kategorie löschen')}
       </div>
       ${open ? `<div class="cat-body">
         <label for="cat-${ci}">Name</label><input id="cat-${ci}" data-cat-title="${ci}" value="${safe(c.title)}">
+        ${catLookHtml(c, ci)}
         <label>Wer antwortet</label>
         <div class="segmented cat-type" role="group" aria-label="Wer antwortet">${TYPES.map(([t, l]) => `<button type="button" data-cat-type="${ci}:${t}" aria-pressed="${(c.question_type || 'all') === t}">${l}</button>`).join('')}</div>
         <div class="q-list">${c.questions.map((q, qi) => questionEditorHtml(q, ci, qi)).join('')}</div>
@@ -3805,6 +3889,7 @@ function renderCategoryEditors() {
     const ci = +b.dataset.catToggle; builderCatOpen.has(ci) ? builderCatOpen.delete(ci) : builderCatOpen.add(ci); renderCategoryEditors();
   });
   root.querySelectorAll('[data-open]').forEach(d => d.ontoggle = () => { d.open ? builderOpen.add(d.dataset.open) : builderOpen.delete(d.dataset.open); });
+  bindCatLook(root);
   root.querySelectorAll('[data-cat-title]').forEach(el => el.oninput = e => {
     const ci = +e.target.dataset.catTitle; builderState.categories[ci].title = e.target.value; markDirty();
     const name = root.querySelector(`[data-cat-toggle="${ci}"] .cat-name`); if (name) name.textContent = e.target.value.trim() || 'Ohne Namen';
@@ -3935,6 +4020,49 @@ function audioMime(file) {
   return AUDIO_TYPES[(file.name.split('.').pop() || '').toLowerCase()] || null;
 }
 function removeQuestionAudio(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._audioPreview) URL.revokeObjectURL(q._audioPreview); Object.assign(q, { _audioFile: null, _audioPreview: null, audio_url: null }); markDirty(); renderCategoryEditors(); }
+/* Aussehen einer Kategorie: Farbe aus der MOQUIZ-Palette oder frei, dazu optional ein Foto als Hintergrund */
+function catLookHtml(c, ci) {
+  const cur = c.color || '', cs = catStyle(c, ci);
+  return `<label>Farbe und Bild <span class="label-opt">für das Board</span></label>
+    <div class="cat-look">
+      <div class="cat-swatches" role="group" aria-label="Farbe">
+        <button type="button" class="cat-sw is-auto" data-cat-color="${ci}:" aria-pressed="${!cur}" title="Automatisch" aria-label="Automatisch" style="--sw:${defaultCatColor(ci)}"></button>
+        ${CAT_PALETTE.map(([h, n]) => `<button type="button" class="cat-sw" data-cat-color="${ci}:${h}" aria-pressed="${cur === h}" title="${n}" aria-label="${n}" style="--sw:${h}"></button>`).join('')}
+        <label class="cat-sw is-custom" title="Eigene Farbe" aria-pressed="${!!cur && !CAT_PALETTE.some(([h]) => h === cur)}"><input type="color" data-cat-custom="${ci}" value="${cur || '#ff86c8'}" aria-label="Eigene Farbe"></label>
+      </div>
+      <div class="cat-img-row">
+        <label class="btn ghost smallbtn file-btn">${c.image_url || c._imagePreview ? 'Foto ersetzen' : 'Foto als Hintergrund'}<input type="file" accept="${IMG_ACCEPT}" data-cat-img="${ci}" hidden></label>
+        ${c.image_url || c._imagePreview ? `<button type="button" class="linkbtn" data-cat-img-remove="${ci}">Foto entfernen</button>` : ''}
+        ${c._imageBusy ? '<span class="media-note">Bild wird vorbereitet …</span>' : ''}
+      </div>
+      <div class="cat-sample category-title ${cs.cls}" style="${cs.style}" aria-hidden="true">${safe(c.title.trim() || 'Kategorie')}</div>
+      ${c._imageError ? `<p class="error media-error" role="alert">${safe(c._imageError)}</p>` : ''}
+    </div>`;
+}
+function bindCatLook(root) {
+  root.querySelectorAll('[data-cat-color]').forEach(b => b.onclick = () => {
+    const [ci, hex] = b.dataset.catColor.split(':'); builderState.categories[+ci].color = hex || null; markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-cat-custom]').forEach(el => el.onchange = () => {
+    builderState.categories[+el.dataset.catCustom].color = el.value.toLowerCase(); markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-cat-img-remove]').forEach(b => b.onclick = () => {
+    const cat = builderState.categories[+b.dataset.catImgRemove];
+    if (cat._imagePreview) URL.revokeObjectURL(cat._imagePreview);
+    Object.assign(cat, { image_url: null, _imageFile: null, _imagePreview: null, _imageError: '' }); markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-cat-img]').forEach(el => el.onchange = async e => {
+    const picked = e.target.files?.[0]; e.target.value = ''; if (!picked) return;
+    const cat = builderState.categories[+el.dataset.catImg];
+    cat._imageError = ''; cat._imageBusy = true; renderCategoryEditors();
+    try {
+      const file = await prepareQuestionImage(picked);
+      if (cat._imagePreview) URL.revokeObjectURL(cat._imagePreview);
+      Object.assign(cat, { _imageFile: file, _imagePreview: URL.createObjectURL(file) }); markDirty();
+    } catch (err) { cat._imageError = err.message; toast(err.message, 5000); }
+    cat._imageBusy = false; renderCategoryEditors();
+  });
+}
 function addCategory() { builderState.categories.push(newCategory('Kategorie ' + (builderState.categories.length + 1))); builderCatOpen.add(builderState.categories.length - 1); markDirty(); renderCategoryEditors(); }
 async function removeCategory(ci) {
   if (builderState.categories.length === 1) { toast('Mindestens eine Kategorie behalten'); return; }
@@ -4113,6 +4241,10 @@ async function uploadQuestionImage(file, quizId, contentType = file.type) {
 }
 async function uploadPendingQuestionImages() {
   const jobs = [];
+  builderState.categories.forEach(c => { if (c._imageFile) jobs.push((async () => {
+    c.image_url = await uploadQuestionImage(c._imageFile, builderState.id); c._imageFile = null;
+    if (c._imagePreview) { URL.revokeObjectURL(c._imagePreview); c._imagePreview = null; }
+  })()); });
   builderState.categories.forEach(c => c.questions.forEach(q => {
     const colorJob = q.format === 'color' && q.colorPick && (q._colorDirty || q._imageFile || !q.color_task);
     if (q._imageFile || colorJob) jobs.push((async () => {
@@ -4126,7 +4258,7 @@ async function uploadPendingQuestionImages() {
 function cleanBoard() {
   const errors = [], at = [];
   const board = builderState.categories.map((c, ci) => ({
-    title: c.title.trim(),
+    title: c.title.trim(), color: c.color || null, image_url: c.image_url || null,
     questions: c.questions.map((q, qi) => {
       let prompt = q.prompt || '', correct = q.correct_answer || '';
       const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;

@@ -95,7 +95,7 @@ function createWorld() {
   set('c2q4', { prompt: 'Und bei diesem Logo?', correct_answer: '#6E4FB5', image_url: T + 'breit-grau.png', color_task: { grey_url: T + 'breit-grau.png', mask_url: T + 'breit-maske.png', pick: [0.02, 0.5], tol: 18 } });
   set('c2q3', { prompt: 'Welche Farbe fehlt im Logo?', correct_answer: '#D7263D', image_url: T + 'logo.png', color_task: { grey_url: T + 'grau.png', mask_url: T + 'maske.png', pick: [0.29, 0.5], tol: 18 } });
   W.quizSets.quiz1 = qs;
-  const allQ = () => Object.values(W.quizSets).flatMap(s => s.categories.flatMap(c => c.questions.map(q => ({ ...q, category_title: c.title }))));
+  const allQ = () => Object.values(W.quizSets).flatMap(s => s.categories.flatMap(c => c.questions.map(q => ({ ...q, category_title: c.title, category_color: c.color || null }))));
 
   // ---------- helpers ----------
   const err = (m) => ({ data: null, error: { message: m } });
@@ -375,7 +375,7 @@ function createWorld() {
     create_quiz_set: (a) => { const id = uid('quiz'); W.quizSets[id] = { id, title: a.p_title, owner: 'u1', categories: [] }; return ok([{ quiz_set_id: id }]); },
     save_quiz_set: (a) => {
       const s = W.quizSets[a.p_quiz_set_id]; s.title = a.p_title;
-      s.categories = a.p_board.map((c, ci) => { const cid = uid('c'); return { id: cid, quiz_set_id: s.id, title: c.title, position: ci, questions: c.questions.map((q, qi) => ({ ...q, id: uid('q'), category_id: cid, position: qi + 1 })) }; });
+      s.categories = a.p_board.map((c, ci) => { const cid = uid('c'); return { id: cid, quiz_set_id: s.id, title: c.title, position: ci, color: /^#[0-9a-f]{6}$/.test(c.color || '') ? c.color : null, image_url: /^https?:\/\//.test(c.image_url || '') ? c.image_url : null, questions: c.questions.map((q, qi) => ({ ...q, id: uid('q'), category_id: cid, position: qi + 1 })) }; });
       W.log.push(['save', JSON.stringify(a.p_board)]);
       return ok(null);
     },

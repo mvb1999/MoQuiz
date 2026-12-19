@@ -56,7 +56,7 @@ board = [
 ]
 call('authenticated', "select public.save_quiz_set(%s, '', 'Testquiz 2', %s::jsonb)", (qid, json.dumps(board[:1])), uid=U1)
 call('authenticated', "select public.save_quiz_set(%s, '', 'X', %s::jsonb)", (qid, json.dumps(board)), uid=U1, expect_error='invalid input syntax')
-call('authenticated', "select public.save_quiz_set(%s, '', 'Testquiz 2', %s::jsonb)", (qid, json.dumps(board[:1] + [{"title": "", "questions": [{"prompt": "Q", "correct_answer": "A"}]}])), uid=U1)
+call('authenticated', "select public.save_quiz_set(%s, '', 'Testquiz 2', %s::jsonb)", (qid, json.dumps([dict(board[0], color='#FF7A00', image_url='https://x.supabase.co/kat.jpg')] + [{"title": "", "color": "rot; drop table", "image_url": "http://unsicher.ch/a.png", "questions": [{"prompt": "Q", "correct_answer": "A"}]}])), uid=U1)
 call('authenticated', "select public.save_quiz_set(%s, '', 'Hack', '[]'::jsonb)", (qid,), uid=U2, expect_error='Quiz nicht gefunden')
 lst = call('authenticated', "select * from public.list_my_quiz_sets()", uid=U1)
 check(lst and lst[0][1] == 'Testquiz 2', 'Liste zeigt eigenes Quiz')
@@ -64,6 +64,8 @@ check(call('authenticated', "select count(*) from public.list_my_quiz_sets()", u
 ed = call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid,), uid=U1)[0][0]
 qs = ed['categories'][0]['questions']
 check(ed['categories'][1]['title'] == 'Kategorie 2', 'leerer Kategoriename wird ersetzt')
+check(ed['categories'][0]['color'] == '#ff7a00' and ed['categories'][0]['image_url'] == 'https://x.supabase.co/kat.jpg', 'Version 15: Kategoriefarbe und Bild gespeichert')
+check(ed['categories'][1]['color'] is None and ed['categories'][1]['image_url'] is None, 'Version 15: ungültige Farbe und unsichere Bildadresse verworfen')
 check(qs[2]['image_url'] is None and all(q['duration_seconds'] == 45 for q in qs), 'unsichere Bild-URL entfernt, immer 45 Sekunden')
 check(qs[1]['prompt'].endswith('B) Rhein') and qs[1]['correct_answer'] == 'B) Rhein', 'Multiple Choice bleibt erhalten')
 call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qid,), uid=U2, expect_error='Quiz nicht gefunden')
@@ -78,6 +80,7 @@ call('anon', "select public.host_select_quiz(%s, %s, %s)", (code, sec, other), e
 call('anon', "select public.host_select_quiz(%s, %s, %s)", (code, sec, qid))
 b = call('anon', "select public.host_get_board(%s, %s)", (code, sec))[0][0]
 check(len(b['categories']) == 2 and 'correct_answer' not in json.dumps(b), 'Board ohne Lösungen')
+check(b['categories'][0]['color'] == '#ff7a00' and b['categories'][0]['image_url'].endswith('kat.jpg'), 'Version 15: Board liefert Farbe und Bild')
 q_all, q_buzz, q_team = [q['id'] for q in b['categories'][0]['questions']]
 
 # ---------- Teams ----------
@@ -98,6 +101,7 @@ left0 = call('anon', "select extract(epoch from question_ends_at - now()) from p
 check(43 <= float(left0) <= 45.5, f'45 Sekunden Antwortzeit ({float(left0):.1f})')
 pq = call('anon', "select public.player_get_active_question(%s, %s)", (code, TOK1))[0][0]
 check(pq['category_title'] == 'Geografie' and 'correct_answer' not in pq and pq['has_buzzed'] is False, 'Spieler sieht Frage ohne Lösung')
+check(pq['category_color'] == '#ff7a00', 'Version 15: Handy kennt die Kategoriefarbe')
 call('anon', "select public.player_get_active_question(%s, 'falsch')", (code,), expect_error='nicht mehr in diesem Raum')
 call('anon', "select public.submit_answer(%s, %s, 'biel')", (code, TOK1))
 call('anon', "select public.submit_answer(%s, %s, 'nochmal')", (code, TOK1), expect_error='schon geantwortet')

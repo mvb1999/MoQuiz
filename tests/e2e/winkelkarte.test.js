@@ -138,6 +138,11 @@ const { BASE, sleep, runner, expect } = require('./lib');
       ev('pointerdown', r.x + 200); for (let i = 1; i <= 5; i++) ev('pointermove', r.x + 200 - i * 20); ev('pointerup', r.x + 100);
     });
     expect(await vbX(p2) > x0 + 5 && await p2.locator('#pinSvg .map-pin').count() === 0, 'Verschieben mit einem Finger klappt nicht');
+    /* Schweiz: beim starken Zoom swisstopo-Kacheln */
+    await p2.evaluate(() => { const s = document.getElementById('pinSvg'), m = s.getScreenCTM(), v = geoToMap(46.95, 7.45), q = s.createSVGPoint(); q.x = v.x; q.y = v.y; const p = q.matrixTransform(m); for (let i = 0; i < 22; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true })); });
+    await sleep(400);
+    const ch = await p2.evaluate(() => ({ href: document.querySelector('#pinSvg .map-tiles image')?.getAttribute('href') || '', credit: document.querySelector('.pin-map .map-credit')?.textContent }));
+    expect(/wmts\.geo\.admin\.ch\/.*\/3857\/1[0-9]\//.test(ch.href) && /swisstopo/.test(ch.credit), 'swisstopo-Karte fehlt: ' + JSON.stringify(ch));
     await p2.click('#pinWrap [data-zoom="reset"]'); await sleep(150);
     expect(await vbW(p2) === 1024, '«Ganze Karte» setzt nicht zurück');
     await tapGeo(p2, 47.37, 8.54); await p2.click('#pinSubmit'); await sleep(300);
@@ -167,6 +172,13 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await sleep(600);
     expect(await p1.locator('#pinSvg .ch-land').count() === 1, 'Weltkarte nicht geladen');
     await shot(screen, 'w08-beamer-foto'); await shot(p1, 'w09-handy-welt');
+    /* Weit hineinzoomen: Strassenkarte (OpenStreetMap über CARTO) erscheint, Quelle wird angepasst */
+    await p1.evaluate(() => { const s = document.getElementById('pinSvg'), m = s.getScreenCTM(), v = geoToMap(-33.87, 151.21), q = s.createSVGPoint(); q.x = v.x; q.y = v.y; const p = q.matrixTransform(m); for (let i = 0; i < 46; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true })); });
+    await sleep(500);
+    const tiles = await p1.evaluate(() => ({ n: document.querySelectorAll('#pinSvg .map-tiles image').length, href: document.querySelector('#pinSvg .map-tiles image')?.getAttribute('href') || '', op: +getComputedStyle(document.querySelector('#pinSvg .map-tiles') || document.body).opacity, credit: document.querySelector('#pinWrap .map-credit, .pin-map .map-credit')?.textContent }));
+    expect(tiles.n > 0 && tiles.n <= 80 && /cartocdn\.com\/rastertiles\/voyager\/1[0-9]\//.test(tiles.href) && tiles.op > .9 && /OpenStreetMap/.test(tiles.credit), 'Strassenkarte fehlt: ' + JSON.stringify(tiles));
+    await p1.click('#pinWrap [data-zoom="reset"]'); await sleep(300);
+    expect(await p1.$eval('#pinSvg .map-tiles', g => +g.style.opacity) === 0, 'Strassenkarte bleibt bei ganzer Karte sichtbar');
     await tapGeo(p1, -33.87, 151.21); await p1.click('#pinSubmit');
     await tapGeo(p2, 35.68, 139.69); await p2.click('#pinSubmit');
     await tapGeo(p3, 48.86, 2.35); await p3.click('#pinSubmit'); await sleep(1500);

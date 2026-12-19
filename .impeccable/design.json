@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-13T11:44:29.735476+00:00",
+  "generatedAt": "2026-12-19T21:10:24.568947+00:00",
   "title": "Design System: MOQUIZ",
   "extensions": {
     "colorMeta": {
@@ -95,7 +95,7 @@
         ]
       },
       "ink": {
-        "role": "neutral",
+        "role": "primary",
         "displayName": "Tinte",
         "canonical": "#111111",
         "tonalRamp": [
@@ -333,44 +333,71 @@
           "#c6c8d8",
           "#ecedfb"
         ]
+      },
+      "ink-hover": {
+        "role": "primary",
+        "displayName": "Tinte Hover",
+        "canonical": "#2e2e2e",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "category-cyan": {
+        "role": "tertiary",
+        "displayName": "Kategorie-Cyan",
+        "canonical": "#7ad8d2",
+        "tonalRamp": [
+          "#0c2726",
+          "#164644",
+          "#226764",
+          "#2f8a86",
+          "#3fafaa",
+          "#5ccbc5",
+          "#99e2dd",
+          "#e3f7f6"
+        ]
       }
     },
     "typographyMeta": {
       "display": {
-        "displayName": "Display",
-        "purpose": "Beamer-Überschriften und Fragetext auf dem Beamer."
+        "displayName": "Stufe 1, Display",
+        "purpose": "Seitentitel, Raumcode, Fragetext auf dem Beamer."
       },
       "headline": {
-        "displayName": "Headline",
-        "purpose": "Fragetext auf Host und Handy, Seitentitel."
-      },
-      "title": {
-        "displayName": "Title",
-        "purpose": "Kartentitel und Teamnamen."
+        "displayName": "Stufe 2, Headline",
+        "purpose": "Fragetext auf Host und Handy, Kartentitel, Teamnamen, Board-Punkte."
       },
       "body": {
-        "displayName": "Body",
-        "purpose": "Erklärungen und Hinweise."
+        "displayName": "Stufe 3, Body",
+        "purpose": "Erklärungen, Hinweise, Knopftexte."
       },
       "label": {
-        "displayName": "Label",
-        "purpose": "Chips, Tags, Nebenangaben in normaler Schreibweise."
-      },
-      "numeric": {
-        "displayName": "Numeric",
-        "purpose": "Timer, Punkte und Ränge mit tabellarischen Ziffern."
+        "displayName": "Stufe 4, Label",
+        "purpose": "Feldbeschriftungen, Chips, Nebenangaben."
       }
     },
     "shadows": [
       {
         "name": "press",
         "value": "3px 3px 0 #111",
-        "purpose": "Hauptknöpfe und Antwortknöpfe"
+        "purpose": "Einstiegsknopf, Antwortknöpfe, Board-Felder auf Host und Handy"
       },
       {
-        "name": "press-deep",
-        "value": "8px 8px 0 #111",
-        "purpose": "Board-Felder und Buzzer"
+        "name": "press-stage",
+        "value": "clamp(3px,.3vw,6px) clamp(3px,.3vw,6px) 0 #111",
+        "purpose": "Board-Felder auf dem Beamer"
+      },
+      {
+        "name": "press-buzzer",
+        "value": "clamp(5px,.7vh,9px) clamp(5px,.7vh,9px) 0 #111",
+        "purpose": "Buzzer auf dem Beamer"
       },
       {
         "name": "pressed",
@@ -397,16 +424,12 @@
     ],
     "breakpoints": [
       {
-        "name": "tablet",
+        "name": "host",
         "value": "950px"
       },
       {
-        "name": "phablet",
-        "value": "700px"
-      },
-      {
         "name": "phone",
-        "value": "560px"
+        "value": "640px"
       },
       {
         "name": "small-phone",
@@ -416,82 +439,94 @@
   },
   "components": [
     {
+      "name": "Standardknopf",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Alle Knöpfe ausser der einen Hauptaktion.",
+      "html": "<button class=\"ds-btn\">Rangliste zeigen</button>",
+      "css": ".ds-btn{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#e3e6ec;color:#111;border:0;border-radius:8px;padding:12px 24px;cursor:pointer;transition:background .15s,transform .1s}.ds-btn:hover{background:#d6dae2}.ds-btn:active{transform:scale(.97)}.ds-btn:focus-visible{outline:3px solid #111;outline-offset:2px}"
+    },
+    {
       "name": "Hauptknopf",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Die eine Hauptaktion einer Ansicht, z. B. «Dieses Quiz spielen» oder «Antwort senden».",
-      "html": "<button class=\"ds-btn-primary\">Dieses Quiz spielen</button>",
-      "css": ".ds-btn-primary{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#ffd426;color:#111;border:2px solid #111;border-radius:999px;padding:12px 22px;box-shadow:3px 3px 0 #111;cursor:pointer;transition:transform .12s,box-shadow .12s}.ds-btn-primary:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 #111}.ds-btn-primary:active{transform:translate(3px,3px);box-shadow:0 0 0 #111}.ds-btn-primary:focus-visible{outline:3px solid #f36fc6;outline-offset:3px}"
+      "description": "Die eine Hauptaktion einer Ansicht, z. B. «Quiz speichern» oder «Zurück zum Board».",
+      "html": "<button class=\"ds-btn-primary\">Quiz speichern</button>",
+      "css": ".ds-btn-primary{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#111;color:#fff;border:0;border-radius:8px;padding:12px 24px;cursor:pointer;transition:background .15s,transform .1s}.ds-btn-primary:hover{background:#2e2e2e}.ds-btn-primary:active{transform:scale(.97)}.ds-btn-primary:focus-visible{outline:3px solid #111;outline-offset:2px}"
     },
     {
-      "name": "Dunkler Knopf",
+      "name": "Einstiegsknopf",
       "kind": "button",
-      "refersTo": "button-dark",
-      "description": "Hauptaktion der Host-Lobby, z. B. «Beamer-Ansicht öffnen».",
-      "html": "<button class=\"ds-btn-dark\">Beamer-Ansicht öffnen</button>",
-      "css": ".ds-btn-dark{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#111;color:#fff;border:2px solid #111;border-radius:999px;padding:12px 22px;cursor:pointer}.ds-btn-dark:hover{background:#2a2d33}.ds-btn-dark:active{transform:translateY(1px)}.ds-btn-dark:focus-visible{outline:3px solid #f36fc6;outline-offset:3px}"
+      "refersTo": "button-join",
+      "description": "Gelber Knopf «Mitspielen» auf der Startseite.",
+      "html": "<button class=\"ds-btn-join\">Mitspielen</button>",
+      "css": ".ds-btn-join{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:#ffd426;color:#111;border:1px solid #111;border-radius:8px;padding:16px 32px;box-shadow:3px 3px 0 #111;cursor:pointer;transition:transform .1s,box-shadow .1s}.ds-btn-join:hover{background:#ffca00}.ds-btn-join:active{transform:translate(2px,2px);box-shadow:1px 1px 0 #111}.ds-btn-join:focus-visible{outline:3px solid #111;outline-offset:2px}"
     },
     {
       "name": "Textknopf",
       "kind": "button",
-      "refersTo": "chip",
-      "description": "Alle Nebenaktionen: ohne Fläche und Rahmen.",
-      "html": "<button class=\"ds-btn-text\">Zurück zum Board</button>",
-      "css": ".ds-btn-text{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:15px;background:transparent;color:#111;border:0;border-radius:999px;padding:10px 14px;cursor:pointer}.ds-btn-text:hover{background:#e3e6ec}.ds-btn-text:active{background:#d6dae2}.ds-btn-text:focus-visible{outline:3px solid #f36fc6;outline-offset:2px}"
+      "refersTo": "button",
+      "description": "Nebenaktionen ohne Fläche, z. B. «Quiz hosten».",
+      "html": "<button class=\"ds-linkbtn\">Quiz hosten</button>",
+      "css": ".ds-linkbtn{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;background:none;border:0;padding:4px;color:#5d636e;cursor:pointer}.ds-linkbtn:hover{color:#111}.ds-linkbtn:focus-visible{outline:3px solid #111;outline-offset:2px}"
     },
     {
       "name": "Eingabefeld",
       "kind": "input",
       "refersTo": "input",
-      "description": "Antwort, Raumcode, Teamname.",
-      "html": "<input class=\"ds-input\" placeholder=\"Antwort eingeben\">",
-      "css": ".ds-input{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-size:17px;background:#eef0f4;color:#111;border:2px solid transparent;border-radius:12px;padding:12px 14px;width:260px}.ds-input::placeholder{color:#646a75}.ds-input:hover{background:#e3e6ec}.ds-input:focus-visible{outline:3px solid #f36fc6;outline-offset:2px;background:#fff}"
+      "description": "Kreidegraues Feld, Tintenrahmen beim Fokus.",
+      "html": "<input class=\"ds-input\" placeholder=\"z.B. Die Quizzards\">",
+      "css": ".ds-input{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-size:16px;background:#eef0f4;color:#111;border:1px solid transparent;border-radius:8px;padding:12px;width:240px;outline:none;transition:border-color .12s}.ds-input:hover{border-color:rgba(17,17,17,.16)}.ds-input:focus{border-color:#111;background:#fff}.ds-input::placeholder{color:#646a75}"
     },
     {
       "name": "Chip",
       "kind": "chip",
       "refersTo": "chip",
-      "description": "Kleine Angaben wie Fragetyp oder Punkte.",
-      "html": "<span class=\"ds-chip\">Schätzfrage</span> <span class=\"ds-chip ds-chip-cat\">Geografie</span>",
-      "css": ".ds-chip{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:13px;display:inline-block;background:#e3e6ec;color:#111;border-radius:999px;padding:4px 10px}.ds-chip-cat{background:#f36fc6}"
+      "description": "Kleine Angaben wie Format oder Kategorie.",
+      "html": "<span class=\"ds-chip\">Multiple Choice</span>",
+      "css": ".ds-chip{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;display:inline-flex;align-items:center;font-size:13px;background:#fff;color:#111;border-radius:8px;padding:4px 12px}"
     },
     {
       "name": "Karte",
       "kind": "card",
       "refersTo": "card",
-      "description": "Die eine kräftige Fläche pro Ansicht.",
-      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Teams</h3><p class=\"ds-card-body\">3 Teams sind beigetreten.</p></div>",
-      "css": ".ds-card{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;background:#fff;border-radius:24px;padding:28px;max-width:320px}.ds-card-title{margin:0 0 8px;font-size:20px}.ds-card-body{margin:0;color:#5d636e;line-height:1.45}"
+      "description": "Eine weisse Karte pro Ansicht, randlos.",
+      "html": "<div class=\"ds-card\"><b>Teams</b><p>2 Teams im Raum</p></div>",
+      "css": ".ds-card{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;background:#fff;border-radius:8px;padding:16px;color:#111;font-size:16px;max-width:280px}.ds-card p{margin:8px 0 0;color:#5d636e}"
     },
     {
       "name": "Board-Feld",
       "kind": "custom",
       "refersTo": "board-cell",
-      "description": "Signatur: Feld auf dem Board mit Punkten, drückbar.",
-      "html": "<button class=\"ds-cell\">300</button> <button class=\"ds-cell ds-used\" disabled>200</button>",
-      "css": ".ds-cell{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:40px;letter-spacing:-.04em;width:150px;height:96px;background:#fff;color:#111;border:2px solid #111;border-radius:14px;box-shadow:8px 8px 0 #111;cursor:pointer;transition:transform .12s,box-shadow .12s}.ds-cell:hover{transform:translate(-2px,-2px);box-shadow:10px 10px 0 #111}.ds-cell:active{transform:translate(6px,6px);box-shadow:2px 2px 0 #111}.ds-cell:focus-visible{outline:3px solid #f36fc6;outline-offset:4px}.ds-used{color:#9ba1ab;background:transparent;border:2px dashed rgba(17,17,17,.22);box-shadow:none;font-size:24px;cursor:default}"
+      "description": "Signatur: weisses Feld mit Tintenrahmen und Druckschatten.",
+      "html": "<button class=\"ds-qcell\">200</button>",
+      "css": ".ds-qcell{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;width:120px;height:86px;background:#fff;color:#111;border:1px solid #111;border-radius:8px;box-shadow:3px 3px 0 #111;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;cursor:pointer;transition:transform .08s,box-shadow .08s}.ds-qcell:active{transform:translate(3px,3px);box-shadow:0 0 0 #111}.ds-qcell:focus-visible{outline:3px solid #111;outline-offset:2px}"
     },
     {
       "name": "Buzzer",
       "kind": "custom",
-      "description": "Signatur: grosser runder Knopf auf dem Handy.",
-      "html": "<button class=\"ds-buzzer\">Buzz</button>",
-      "css": ".ds-buzzer{font-family:'Alte Haas Grotesk',Arial,Helvetica,sans-serif;font-weight:700;font-size:34px;width:180px;height:180px;border-radius:50%;background:#ff7448;color:#111;border:3px solid #111;box-shadow:8px 8px 0 #111;cursor:pointer}.ds-buzzer:active{transform:translate(6px,6px);box-shadow:2px 2px 0 #111}.ds-buzzer:focus-visible{outline:3px solid #f36fc6;outline-offset:4px}.ds-buzzer:disabled{background:#d3d7de;color:#6e737c;border-color:#6e737c;box-shadow:none}"
+      "refersTo": "buzzer",
+      "description": "Signatur: grosser runder Knopf in Buzzer-Orange mit hartem Schatten.",
+      "html": "<button class=\"ds-buzzer\" aria-label=\"Buzzer\"></button>",
+      "css": ".ds-buzzer{width:160px;aspect-ratio:1;border-radius:50%;background:#ff7448;border:1px solid #111;box-shadow:5px 5px 0 #111;cursor:pointer;transition:transform .08s,box-shadow .08s}.ds-buzzer:active{transform:translate(5px,5px);box-shadow:0 0 0 #111}.ds-buzzer:focus-visible{outline:3px solid #111;outline-offset:3px}"
     },
     {
       "name": "Zeitbalken",
       "kind": "custom",
-      "description": "Restzeit als stufenlos laufender Balken.",
+      "refersTo": "timer-bar",
+      "description": "Grün auf Haarlinie, letzte fünf Sekunden rot.",
       "html": "<div class=\"ds-tbar\"><i></i></div>",
-      "css": ".ds-tbar{width:300px;height:14px;background:#dde1e7;border-radius:999px;overflow:hidden}.ds-tbar i{display:block;height:100%;width:100%;background:#8fd39a;transform:scaleX(.62);transform-origin:left center}"
+      "css": ".ds-tbar{width:240px;height:14px;background:#dde1e7;border-radius:8px;overflow:hidden}.ds-tbar i{display:block;height:100%;width:60%;background:#8fd39a}"
     }
   ],
   "narrative": {
     "northStar": "Die Quizbühne im Pub",
-    "overview": "Der Beamer ist die Bühne, das Handy ist der Buzzer, der Host ist der Quizmaster. Alles, was an die Wand kommt, muss aus der letzten Reihe einer Bar lesbar sein: grosse, fette Grotesk, klare Flächen, wenige Farben mit fester Bedeutung. Das Handy ist ein Werkzeug für einen Griff: eine Frage, ein Eingabefeld, ein grosser Knopf, eine wortlose Rückmeldung.\n\nDie Stimmung ist Pub-Quiz: clever, trocken, eher erwachsen. Spannung entsteht durch Inhalt, Timing und Auflösung, nicht durch Dauerbewegung oder Effekte. Die verspielte Note trägt das gekippte gelbe Logo-Etikett; der Rest bleibt ruhig und präzise. Der Grund ist kühles Kreidegrau, damit Gelb, Pink, Grün und Blau als Signale leuchten.\n\nAbgelehnt: warmes Creme mit Terrakotta, Kinderspiel-Optik mit Sprechblasen und Konfetti, Neon auf Schwarz, gleichförmige Karten mit weichen grauen Schatten, Versalien-Etiketten über jeder Überschrift.",
+    "overview": "Der Beamer ist die Bühne, das Handy ist der Buzzer, der Host ist der Quizmaster. Alles, was an die Wand kommt, muss aus der letzten Reihe einer Bar lesbar sein: grosse, fette Grotesk, klare Flächen, wenige Farben mit fester Bedeutung. Das Handy ist ein Werkzeug für einen Griff: eine Frage, ein Eingabefeld, ein grosser Knopf, eine wortlose Rückmeldung.\n\nDie Stimmung ist Pub-Quiz: clever, trocken, eher erwachsen. Die Ordnung ist streng und ruhig («MOQUIZ-Look mit Apple-Ordnung»): ein Radius, eine Rahmenstärke, vier Schriftstufen, ein Abstandsraster in Vierer-Schritten. Spannung entsteht durch Inhalt, Timing und Auflösung, nicht durch Dauerbewegung oder Effekte. Die verspielte Note trägt das gekippte gelbe Logo-Etikett; der Rest bleibt präzise. Der Grund ist kühles Kreidegrau, damit Gelb, Pink, Grün und Blau als Signale leuchten.\n\nAbgelehnt: warmes Creme mit Terrakotta, Kinderspiel-Optik mit Sprechblasen und Konfetti, Neon auf Schwarz, gleichförmige Karten mit weichen grauen Schatten, Versalien-Etiketten über jeder Überschrift, Pillenformen und dicke Rahmen als Grundform.",
     "keyCharacteristics": [
       "Kühles Kreidegrau als Grund, weisse Flächen, schwarze Tinte",
-      "Eine Hausschrift (Alte Haas Grotesk), fett und eng für alles, was zählt",
+      "Eine Hausschrift (Alte Haas Grotesk) in genau vier Stufen",
+      "Ein Radius (8px) und eine Rahmenstärke (1px) für alles Eckige",
+      "Abstände nur aus dem Vierer-Raster (4 bis 48px)",
       "Farben nur mit Bedeutung; Kategoriefarben nur auf dem Board",
       "Harte, versetzte Schatten nur bei Dingen, die man drücken kann",
       "Beamer hell oder dunkel («Bühnennacht»), Handy immer hell"
@@ -499,7 +534,7 @@
     "rules": [
       {
         "name": "The Meaning Rule",
-        "body": "Eine Farbe erscheint nur, wenn sie etwas bedeutet: Gelb = Hauptaktion und Punkte, Grün = richtig, Orange = falsch und Buzzer, Blau = Finalrunde, Pink = Marke und Fokus. Kategoriefarben (Pink, Gelb, Grün, Blau reihum) gibt es nur auf dem Board und bei den ausgelosten Teams.",
+        "body": "Eine Farbe erscheint nur, wenn sie etwas bedeutet: Tinte = Hauptaktion, Gelb = Einstieg und Punkte, Grün = richtig und laufende Zeit, Orange = falsch und Buzzer, Blau = Finalrunde, Pink = Marke und Auswahl. Kategoriefarben (Pink, Gelb, Grün, Blau reihum, die fünfte Kategorie Cyan #7ad8d2) gibt es nur auf dem Board und bei den ausgelosten Teams.",
         "section": "colors"
       },
       {
@@ -508,29 +543,45 @@
         "section": "colors"
       },
       {
+        "name": "The Token Rule",
+        "body": "Jede Farbe kommt aus einer Variablen in `:root` (`--surface`, `--ink`, `--fill2` usw.). Feste Hex-Werte in Regeln sind Drift.",
+        "section": "colors"
+      },
+      {
         "name": "The No-Caps Rule",
-        "body": "Keine gesperrten Grossbuchstaben als Etiketten. Texte stehen in normaler Schreibweise.",
+        "body": "Keine Grossbuchstaben als Etiketten, auch nicht bei `h1`. Einzige Ausnahme sind Raumcodes, die gesperrt in Versalien stehen, weil man sie abtippt.",
+        "section": "typography"
+      },
+      {
+        "name": "The Four Steps Rule",
+        "body": "Neue Schriftgrössen gibt es nicht; jede Grösse ist `var(--text-N)` oder auf dem Beamer `calc(var(--text-N) * var(--beamer-scale))`.",
         "section": "typography"
       },
       {
         "name": "The Press Rule",
-        "body": "Ein Schatten heisst «drück mich». Karten, Listen und Texte haben keinen Schatten.",
+        "body": "Ein Schatten heisst «drück mich». Karten, Listen, Menüs und Texte haben keinen Schatten. Die Hauptaktion in Tinte braucht keinen Schatten; ihre Farbe genügt.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Kreidegrau (#eef0f4) als Grund und Weiss für Flächen verwenden.",
-      "jede Farbe an ihre Bedeutung binden (The Meaning Rule).",
-      "Beamer-Texte mit `clamp()` auf Distanz auslegen und auf 1024×768, 1280×720 und 1920×1080 prüfen.",
-      "Schatten nur als harte Tintenschatten bei drückbaren Elementen einsetzen.",
-      "Bewegung nur zur Auflösung und Rückmeldung einsetzen und `prefers-reduced-motion` respektieren."
+      "Do Kreidegrau (#eef0f4) als Grund und Weiss für Flächen verwenden.",
+      "Do für alles Eckige 8px Radius und für Rahmen 1px verwenden.",
+      "Do Abstände nur aus `--space-1` bis `--space-7` (4 bis 48px) nehmen.",
+      "Do Schriftgrössen nur aus den vier Stufen `--text-1` bis `--text-4` nehmen, auf dem Beamer mal `--beamer-scale`.",
+      "Do Tinte für die eine Hauptaktion und Kreidegrau Fläche für alle übrigen Knöpfe verwenden.",
+      "Do jede Farbe an ihre Bedeutung binden (The Meaning Rule) und aus einer Variablen holen (The Token Rule).",
+      "Do Schatten nur als harte Tintenschatten bei drückbaren Elementen einsetzen.",
+      "Do Bewegung nur zur Auflösung und Rückmeldung einsetzen und `prefers-reduced-motion` respektieren.",
+      "Do neue Regeln an der Stelle ändern, wo das Element definiert ist, statt einen weiteren Überschreibungsblock anzuhängen."
     ],
     "donts": [
-      "Creme, Beige oder warmes Grau als Grund verwenden.",
-      "weitere Schriften neben Alte Haas Grotesk einführen.",
-      "gesperrte Versalien-Etiketten, Farbverläufe als Deko oder weiche graue Schatten verwenden.",
-      "federnde Überschwinger auf alltäglichen Bedienelementen; Federn bleibt für einzelne Auflösungsmomente.",
-      "Ausrufezeichen und Show-Floskeln in Texten stapeln; der Ton ist trocken."
+      "Don't Creme, Beige oder warmes Grau als Grund verwenden.",
+      "Don't weitere Schriften neben Alte Haas Grotesk oder weitere Schriftgrössen einführen.",
+      "Don't Pillenformen, 2px-Rahmen oder andere Radien als 8px und 50% verwenden.",
+      "Don't Grossbuchstaben-Etiketten, Farbverläufe als Deko oder weiche graue Schatten verwenden.",
+      "Don't farbige Schatten an Knöpfe hängen.",
+      "Don't federnde Überschwinger auf alltäglichen Bedienelementen; Federn bleibt für einzelne Auflösungsmomente.",
+      "Don't Ausrufezeichen und Show-Floskeln in Texten stapeln; der Ton ist trocken."
     ]
   }
 }

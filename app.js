@@ -636,10 +636,15 @@ function mapSvg(overlay = '', { cls = '', attrs = '', view = null, map = null } 
 const mapCredit = M => `<span class="map-credit" data-credit="${mapOf(M).credit}">${mapOf(M).credit}</span>`;
 /* Strassenkarte beim Hineinzoomen: Kacheln (Web-Mercator) werden einzeln an ihren Ecken in die Kartenprojektion gelegt.
    Bei kleinen Ausschnitten ist der Unterschied der Projektionen innerhalb einer Kachel nicht sichtbar.
-   Schweiz: swisstopo (frei nutzbar, Quellenangabe), sonst OpenStreetMap über CARTO. */
+   Schweiz: swisstopo (frei nutzbar, Quellenangabe), sonst OpenStreetMap.
+   CARTO verlangt seit Herbst 2026 einen Schlüssel (gratis, carto.com/basemaps/apikey), ohne Schlüssel zeigen die Kacheln «API key required».
+   Ist CARTO_KEY gesetzt, kommen die Kacheln von CARTO (Voyager), sonst direkt von openstreetmap.org. */
+const CARTO_KEY = '';
 const TILE_SRC = {
   schweiz: { url: (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/${z}/${x}/${y}.jpeg`, max: 18, credit: 'Karte: © swisstopo', bounds: [5.7, 10.7, 45.7, 47.95] },
-  osm: { url: (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${devicePixelRatio > 1 ? '@2x' : ''}.png`, max: 19, credit: 'Karte: © OpenStreetMap, © CARTO' },
+  osm: CARTO_KEY
+    ? { url: (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${devicePixelRatio > 1 ? '@2x' : ''}.png?key=${CARTO_KEY}`, max: 19, credit: 'Karte: © OpenStreetMap-Mitwirkende, © CARTO' }
+    : { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, max: 19, credit: 'Karte: © OpenStreetMap-Mitwirkende' },
 };
 const TILE_FROM_DEG = 1.6;   // ab dieser Ausschnittsbreite (Längengrade) erscheinen die Kacheln
 const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;

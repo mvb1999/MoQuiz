@@ -172,11 +172,11 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await sleep(600);
     expect(await p1.locator('#pinSvg .ch-land').count() === 1, 'Weltkarte nicht geladen');
     await shot(screen, 'w08-beamer-foto'); await shot(p1, 'w09-handy-welt');
-    /* Weit hineinzoomen: Strassenkarte (OpenStreetMap über CARTO) erscheint, Quelle wird angepasst */
+    /* Weit hineinzoomen: Strassenkarte (OpenStreetMap, mit Schlüssel über CARTO) erscheint, Quelle wird angepasst */
     await p1.evaluate(() => { const s = document.getElementById('pinSvg'), m = s.getScreenCTM(), v = geoToMap(-33.87, 151.21), q = s.createSVGPoint(); q.x = v.x; q.y = v.y; const p = q.matrixTransform(m); for (let i = 0; i < 46; i++) s.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true })); });
     await sleep(500);
     const tiles = await p1.evaluate(() => ({ n: document.querySelectorAll('#pinSvg .map-tiles image').length, href: document.querySelector('#pinSvg .map-tiles image')?.getAttribute('href') || '', op: +getComputedStyle(document.querySelector('#pinSvg .map-tiles') || document.body).opacity, credit: document.querySelector('#pinWrap .map-credit, .pin-map .map-credit')?.textContent }));
-    expect(tiles.n > 0 && tiles.n <= 80 && /cartocdn\.com\/rastertiles\/voyager\/1[0-9]\//.test(tiles.href) && tiles.op > .9 && /OpenStreetMap/.test(tiles.credit), 'Strassenkarte fehlt: ' + JSON.stringify(tiles));
+    expect(tiles.n > 0 && tiles.n <= 80 && /(cartocdn\.com\/rastertiles\/voyager|tile\.openstreetmap\.org)\/1[0-9]\//.test(tiles.href) && tiles.op > .9 && /OpenStreetMap/.test(tiles.credit), 'Strassenkarte fehlt: ' + JSON.stringify(tiles));
     await p1.click('#pinWrap [data-zoom="reset"]'); await sleep(300);
     expect(await p1.$eval('#pinSvg .map-tiles', g => +g.style.opacity) === 0, 'Strassenkarte bleibt bei ganzer Karte sichtbar');
     await tapGeo(p1, -33.87, 151.21); await p1.click('#pinSubmit');

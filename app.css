@@ -660,7 +660,6 @@ kbd{display:inline-block;min-width:30px;text-align:center;border:1px solid var(-
 .sound-btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #host>.sound-btn{position:fixed;right:16px;bottom:16px;z-index:30}
 #host{padding-bottom:var(--space-7)}
-.category-type{font-size:var(--text-4);font-weight:400;letter-spacing:0;opacity:.75;line-height:var(--lh-4)}
 .cat-body .cat-type{margin-bottom:var(--space-2)}
 
 /* ---------- Multiple Choice (Host, Beamer und Handy) ---------- */
@@ -1403,7 +1402,7 @@ input[type=range]:focus,input[type=radio]:focus,input[type=checkbox]:focus{box-s
   #host .board{grid-auto-columns:minmax(0,1fr);min-width:0;gap:var(--space-2)}
   #host .category-col{gap:var(--space-2)}
   #host .category-title{font-size:var(--text-4);min-height:42px;padding:var(--space-1) var(--space-1);border-radius:8px;line-height:var(--lh-4);overflow-wrap:anywhere}
-  #host .category-type,#host .qcell .type-dot{display:none}
+  #host .qcell .type-dot{display:none}
   #host .qcell{height:clamp(40px,8.5vh,58px);font-size:var(--text-3);border-radius:8px;box-shadow:2px 2px 0 var(--ink);line-height:var(--lh-3)}
   #host .board-tools .btn{padding:var(--space-2) var(--space-3);font-size:var(--text-3);line-height:var(--lh-3)}
   #hostQuestion .submission-list{grid-template-columns:1fr}
@@ -1684,7 +1683,6 @@ body.beamer-dark[data-mode=screen] .btn.is-on,body.beamer-dark[data-mode=screen]
 .category-title,.bp-title{background:var(--cat,var(--pink))}
 .category-title.has-img,.bp-title.has-img{background:linear-gradient(180deg,rgba(10,12,20,.28),rgba(10,12,20,.66)),var(--cat-img) center/cover no-repeat,var(--cat,var(--pink))}
 .category-title.is-dark,.bp-title.is-dark{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}
-.category-title.is-dark .category-type{opacity:.9}
 .cat-look{display:grid;gap:var(--space-3)}
 .cat-swatches{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .cat-sw{appearance:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--ink);background:var(--sw);padding:0;cursor:pointer;position:relative;display:grid;place-items:center}
@@ -1802,7 +1800,6 @@ body[data-mode=home] .topbar .toolbar{justify-content:flex-end}
   .question-editor-body{padding:var(--space-2) 0 var(--space-5)}
   .cat-count{display:none}
 }
-.screen .category-type{font-size:calc(var(--text-4) * var(--beamer-scale));line-height:var(--lh-4)}
 /* Fehler direkt unter dem betroffenen Feld */
 .field-error{margin:var(--space-1) 0 0;font-size:var(--text-4);line-height:var(--lh-4);color:var(--bad-ink)}
 .field-error:empty{display:none}
@@ -1894,3 +1891,9 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 .player-foot .linkbtn{white-space:nowrap}
 .dlg-card .dlg-warn+input+.dlg-actions,.dlg-card .dlg-warn~.dlg-actions{margin-top:var(--space-4)}
 @media (max-width:379px){.player-foot .linkbtn{font-size:var(--text-4);line-height:var(--lh-4)}}
+/* Board: alle Kacheln gleich gross. Kopfzeile und Fragezeilen teilen sich über alle Kategorien ein Raster;
+   Kategorienamen höchstens zwei Zeilen, sonst mit «…» */
+.board{grid-template-rows:auto repeat(var(--rows,5),minmax(0,1fr))}
+.board>.category-col,.screen .board>.category-col{grid-row:1 / -1;display:grid;grid-template-rows:subgrid;grid-auto-rows:unset;row-gap:inherit;align-content:stretch}
+.category-title .ct-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;max-width:100%}
+.board .category-title{contain:inline-size}   /* lange Namen verbreitern die Spalte nicht */

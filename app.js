@@ -1990,11 +1990,13 @@ function renderHostLobby() {
 }
 function boardGridHtml({ interactive }) {
   if (!boardCategories.length) return '<div class="card"><p class="muted">Dieses Quiz hat noch keine Kategorien.</p></div>';
-  return `<div class="board-wrap"><div class="board">${boardCategories.map(c => {
+  /* Alle Kacheln gleich gross: ein gemeinsames Raster (Subgrid) für Kopf und Fragen aller Kategorien */
+  const rows = Math.max(1, ...boardCategories.map(c => boardQuestions.filter(q => q.category_id === c.id).length));
+  return `<div class="board-wrap"><div class="board" style="--rows:${rows}">${boardCategories.map(c => {
     const qs = boardQuestions.filter(q => q.category_id === c.id).sort((a, b) => a.position - b.position);
     const ctype = categoryType(qs);
     const cs = catStyle(c, boardCategories.indexOf(c));
-    return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
+    return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}" title="${safe(c.title)}"><span class="ct-text">${safe(c.title)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
       const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');

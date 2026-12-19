@@ -36,9 +36,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Kurzlink ohne www und mit Code', async () => {
     expect(await host.evaluate(c => joinUrl(c), code) === BASE + '/' + code, 'falscher Link');
   });
-  await step('Board zeigt «Für alle», Handy ohne Rahmen', async () => {
+  await step('Board ohne «Für alle», gleich grosse Kacheln, Handy ohne Rahmen', async () => {
     const heads = await host.$$eval('.category-title', els => els.map(e => e.textContent));
-    expect(heads.length && heads.every(t => t.includes('Für alle')), 'Kategorien: ' + JSON.stringify(heads));
+    expect(heads.length && heads.every(t => !/Für alle|Für ein Team/.test(t)), 'Kategorien: ' + JSON.stringify(heads));
+    const sz = await host.$$eval('#hostBoard .qcell', els => [...new Set(els.map(e => { const r = e.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }))]);
+    expect(sz.length === 1, 'Kacheln verschieden gross: ' + sz.join(', '));
     expect(await p1.$eval('#playerBody', el => getComputedStyle(el).borderTopWidth) === '0px', 'Handy hat einen Rahmen');
   });
   await step('Kein Einsatz-Joker mehr', async () => {

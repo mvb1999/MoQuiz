@@ -223,7 +223,12 @@ function parseMC(prompt) {
 }
 function composeMC(text, options) { return (String(text || '').trim() + '\n\n' + options.map((o, k) => MC_LETTERS[k] + ') ' + o).join('\n')).trim(); }
 function mcLetter(s) { const m = String(s ?? '').trim().match(/^([A-F])(?:\)|:|\.|\s|$)/i); return m ? m[1].toUpperCase() : null; }
-function promptText(q) { const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt) || parseAngle(q?.prompt) || parsePin(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+/* Bildtext: optionale Zeile «[Bildtext: …]» ganz am Anfang der Frage; erscheint als Schriftzug über dem Bild */
+const CAPTION_RE = /^\[Bildtext:\s*([^\]\n]*)\]\s*\n?/;
+const imageCaption = q => CAPTION_RE.exec(q?.prompt || '')?.[1]?.trim() || '';
+const captionHtml = q => { const t = imageCaption(q); return t ? `<span class="img-caption">${safe(t)}</span>` : ''; };
+function promptText(q) {
+  if (q && CAPTION_RE.test(q.prompt || '')) q = { ...q, prompt: q.prompt.replace(CAPTION_RE, '') }; const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt) || parseAngle(q?.prompt) || parsePin(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
 /* =========================================================
    Aufzählfrage: In 45 Sekunden so viele Antworten wie möglich nennen
    Die letzte Zeile der Frage lautet «Aufzählen: so viele wie möglich». Die Lösung ist
@@ -1800,6 +1805,8 @@ function barLoop() { barRaf = 0; if (paintBars() && !reducedMotion()) barRaf = r
 function kickBars() { if (!barRaf) barLoop(); }
 /* Handy: wortlose Rückmeldung. Häkchen = Antwort angekommen; nach der Bewertung grün (richtig) oder orange (nicht richtig) */
 const ICON_CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.6 10.4l3.6 3.6 7.2-7.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/* Bewertung auf dem Beamer: schlichtes Zeichen im Kreis (Haken, Kreuz oder 0) */
+const markHtml = g => `<span class="mark" role="img" aria-label="${g > 0 ? 'Richtig' : g < 0 ? 'Falsch' : 'Keine Punkte'}">${g > 0 ? ICON_CHECK : g < 0 ? ICON_CROSS : '0'}</span>`;
 const ICON_CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
 function myGrade() {
   const g = lastGrade?.rk === activeRoundKey ? lastGrade.delta : mySubmission?.points_awarded ? mySubmission.points_awarded : undefined;
@@ -1963,7 +1970,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}">${safe(c.title)}<span class="category-type">${ctype === 'all' ? 'Für alle' : ctype === 'team' ? 'Für ein Team' : typeLabel(ctype)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte${used ? ', gespielt' : ''}"${used ? ' title="Gespielt. Klicken, um die Frage nochmals zu öffnen."' : ''}>${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -2045,7 +2052,7 @@ function renderHostQuestion() {
     <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div>${timerBlock('inline')}</div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
-    ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
+    ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${winner ? `<div class="winner">Zuerst gebuzzert: ${teamBadge(winner)} Antwortet jetzt.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
     <div class="solution is-top"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${isChain(q) ? safe(listSourceLabel(correct) || `Eigene Liste mit ${listEntries(correct).length} ${listEntries(correct).length === 1 ? 'Begriff' : 'Begriffen'}`) : lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : correct.trim() ? safe(answerWithUnit(q, correct)) : '<em class="muted">Keine Lösung hinterlegt, du bewertest selbst.</em>'}</span>`}</div>
@@ -2216,12 +2223,12 @@ function screenQuestion() {
   if (L) shown = [...shown].sort((a, b) => (L[b.team.id]?.n ?? -1) - (L[a.team.id]?.n ?? -1));
   const answers = showAnswers && lq ? shown.map(({ team, sub }) => {
     const g = gradeOf(team.id, sub), r = L?.[team.id], cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
-    return `<div class="scr-ans scr-list ${cls}">${g > 0 || g < 0 ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}${teamBadge(team)}<div class="a">${r ? r.n : '…'}<small> ${r && r.n === 1 ? 'Antwort' : 'Antworten'}</small></div>${r && solShown ? listChips(r) : ''}</div>`;
+    return `<div class="scr-ans scr-list ${cls}">${g > 0 || g < 0 ? markHtml(g) : ''}${teamBadge(team)}<div class="a">${r ? r.n : '…'}<small> ${r && r.n === 1 ? 'Antwort' : 'Antworten'}</small></div>${r && solShown ? listChips(r) : ''}</div>`;
   }).join('') : showAnswers ? shown.map(({ team, sub }) => {
     const g = gradeOf(team.id, sub);
     const cls = g > 0 ? 'good' : g < 0 ? 'bad' : g === 0 ? 'zero' : '';
     const w = isFinalActive() ? parseWager(sub.answer_text).wager : null;
-    return `<div class="scr-ans ${cls}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : g < 0 ? '✗' : '0'}</span>` : ''}${g ? `<span class="pts">${signed(g)}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</div>${target != null && Number.isFinite(dist({ sub })) ? `<div class="d">${dist({ sub }) === 0 ? 'exakt' : fmtNum(dist({ sub })) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
+    return `<div class="scr-ans ${cls}">${g !== undefined ? markHtml(g) : ''}${g ? `<span class="pts">${signed(g)}</span>` : ''}${teamBadge(team)}<div class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</div>${target != null && Number.isFinite(dist({ sub })) ? `<div class="d">${dist({ sub }) === 0 ? 'exakt' : fmtNum(dist({ sub })) + (est.unit ? ' ' + est.unit : '') + ' daneben'}</div>` : ''}${w != null ? `<div class="small"><b>Einsatz ${w}</b></div>` : ''}</div>`;
   }).join('') : '';
   /* Nach dem Aufdecken rückt die Lösung direkt unter die Frage, die Frage wird kleiner und
      das Antwortraster richtet Spalten und Schrift nach der Anzahl, damit alles ins Bild passt. */
@@ -2230,7 +2237,8 @@ function screenQuestion() {
   const timerDone = q.question_type === 'all' && visible;
   const buzzWait = qType(q) === 'buzzer' && !winner;
   const solution = solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : '';
-  const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}" aria-hidden="true"><span>Buzz</span></div>`
+  /* Buzzer auf dem Beamer: kleine Statuszeile mit Punkt statt grossem Knopf */
+  const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}"><i aria-hidden="true"></i><span>${status || (roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer zu')}</span></div>`
     : timerDone ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
   return `<div class="scr-q ${enter ? 'is-enter' : ''} ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
     <div class="chips">${questionBadges(q)}</div>
@@ -2239,12 +2247,12 @@ function screenQuestion() {
     ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
     ${lq && !/wie möglich/i.test(promptText(q)) ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn yellow big" id="screenAudioUnlock" onclick="screenAudioPlay()">Ton einschalten</button>` : audioPlaying() ? 'Audio läuft' : 'Hörfrage'}</div>` : ''}
-    ${q.image_url ? `<div class="question-image-wrap"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div>` : ''}
+    ${q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
     ${solution}
     ${clock}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
-    ${status && !winner ? `<div class="scr-status">${status}</div>` : ''}
+    ${status && !winner && !buzzWait ? `<div class="scr-status">${status}</div>` : ''}
     ${answers ? `<div class="scr-answers">${answers}</div>` : ''}
     </div>
   </div>`;
@@ -2259,7 +2267,7 @@ function screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner)
   const best = target && tiles.length ? tiles[0].p : null;
   const tileHtml = tiles.map((t, i) => {
     const g = gradeOf(t.team.id, t.sub);
-    return `<div class="ctile ${best != null && t.p === best ? 'is-best' : ''}">${g !== undefined ? `<span class="mark">${g > 0 ? '✓' : g < 0 ? '✗' : '0'}</span>` : ''}${g ? `<span class="pts">${signed(g)}</span>` : ''}
+    return `<div class="ctile ${best != null && t.p === best ? 'is-best' : ''}">${g !== undefined ? markHtml(g) : ''}${g ? `<span class="pts">${signed(g)}</span>` : ''}
       <div class="ctile-img">${tintHtml(ct, t.hex)}</div>
       <div class="ctile-meta">${target ? `<b class="ctile-rank">${i + 1}.</b>` : ''}${teamBadge(t.team)}${target ? `<span class="ctile-pct">${fmtPct(t.p)}</span>` : ''}</div></div>`;
   }).join('');
@@ -2413,7 +2421,7 @@ function playerQuestion() {
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
       ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
       : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
-    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></button>` : ''}`;
+    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</button>` : ''}`;
   const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(solutionDisplay(q, ui.solution.text || ''))}</div>` : '';
   const me = getTeam(current.teamId);
   if (isRebound() && roomState.active_team_id === current.teamId) {
@@ -2421,9 +2429,10 @@ function playerQuestion() {
     return body + mine + `<div class="status-big muted">Jetzt dürfen die anderen Teams nachbuzzern.</div>` + (winner ? `<div class="waiting">${safe(teamLabel(winner))} antwortet.</div>` : '') + solution;
   }
   if (qType(q) === 'buzzer' && !winner) {
-    if (q.has_buzzed && myBuzzKey !== activeRoundKey) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div><button class="buzzer" disabled>Buzz</button>`;
+    if (q.has_buzzed && myBuzzKey !== activeRoundKey) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div>`;
     else if (myBuzzKey === activeRoundKey) body += `<div class="status-big ok">Gebuzzert${myBuzzMs != null ? `: ${(myBuzzMs / 1000).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s` : ''}</div><div class="waiting">Wer am schnellsten war, steht gleich fest.</div><button class="buzzer is-pressed" disabled aria-label="Gebuzzert">${ICON_CHECK}</button>`;
-    else body += `<div class="status-big ${roomState.buzzer_open ? 'ok' : 'muted'}">${roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt'}</div><button id="buzzButton" class="buzzer" ${roomState.buzzer_open ? '' : 'disabled'}>Buzz</button>`;
+    /* Der Buzzer erscheint nur, wenn er offen ist: schlichter Knopf ohne Beschriftung */
+    else body += roomState.buzzer_open ? `<button id="buzzButton" class="buzzer" aria-label="Buzzern"></button>` : `<div class="waiting buzz-wait">Der Buzzer öffnet gleich.</div>`;
     return body + solution;
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">Zuerst gebuzzert: ${safe(teamLabel(winner))}</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
@@ -2487,7 +2496,7 @@ function geoListHtml(items, solShown) {
   const best = solShown && items[0]?.e != null ? items[0].e : null;
   return `<div class="geo-list">${items.map((it, i) => {
     const g = gradeOf(it.team.id, it.sub), cls = g > 0 ? 'good' : g < 0 ? 'bad' : '';
-    return `<div class="geo-row ${cls} ${best != null && it.e === best ? 'is-best' : ''}">${solShown ? `<b class="gr-rank">${i + 1}.</b>` : ''}<span class="gr-dot" style="--c:${it.color}"></span><span class="gr-team">${teamBadge(it.team)}</span><span class="gr-val"><b>${safe(it.main)}</b>${it.sub2 ? `<span>${safe(it.sub2)}</span>` : ''}</span>${g > 0 || g < 0 ? `<span class="mark">${g > 0 ? '✓' : '✗'}</span>` : ''}</div>`;
+    return `<div class="geo-row ${cls} ${best != null && it.e === best ? 'is-best' : ''}">${solShown ? `<b class="gr-rank">${i + 1}.</b>` : ''}<span class="gr-dot" style="--c:${it.color}"></span><span class="gr-team">${teamBadge(it.team)}</span><span class="gr-val"><b>${safe(it.main)}</b>${it.sub2 ? `<span>${safe(it.sub2)}</span>` : ''}</span>${g > 0 || g < 0 ? markHtml(g) : ''}</div>`;
   }).join('')}</div>`;
 }
 function geoItems(q, rows, showAnswers, target) {
@@ -2535,7 +2544,7 @@ function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
     <div class="scr-prompt">${safe(promptText(q))}</div>
     ${target ? `<div class="scr-solution"><small>Lösung</small>${safe(pinSolutionLabel(ui.solution.text))}</div>` : ''}
     ${q.image_url && !items.length && !target
-      ? `<div class="geo-stage is-photo"><div class="question-image-wrap geo-photo"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage"></div><p class="geo-photo-hint">Setzt euren Pin auf dem Handy.</p></div>`
+      ? `<div class="geo-stage is-photo"><div class="question-image-wrap geo-photo"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div><p class="geo-photo-hint">Setzt euren Pin auf dem Handy.</p></div>`
       : `<div class="geo-stage ${items.length ? '' : 'is-map-only'}"><div class="geo-map">${mapSvg(pins + sol, fit ? { attrs: `data-fit="${fit.x.toFixed(4)} ${fit.y.toFixed(4)} ${fit.w.toFixed(4)} ${fit.h.toFixed(4)}"` } : {})}${mapCredit()}${q.image_url ? `<img class="geo-thumb" src="${safe(q.image_url)}" alt="">` : ''}</div>${items.length ? geoListHtml(items, !!target) : ''}</div>`}
     ${clock}
     ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
@@ -3667,7 +3676,8 @@ function newQuestion(points = 100) { return { prompt: '', correct_answer: '', im
 function newCategory(title = 'Kategorie') { return { title, question_type: 'all', questions: [newQuestion(100)] }; }
 function templateBoard5x5() { return Array.from({ length: 5 }, (_, ci) => ({ title: 'Kategorie ' + (ci + 1), question_type: 'all', questions: Array.from({ length: 5 }, (_, qi) => newQuestion((qi + 1) * 100)) })); }
 function fromStoredQuestion(q) {
-  const base = { ...newQuestion(q.points), prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
+  const imageText = imageCaption(q); if (imageText) q = { ...q, prompt: q.prompt.replace(CAPTION_RE, '') };
+  const base = { ...newQuestion(q.points), imageText, prompt: q.prompt || '', correct_answer: q.correct_answer || '', image_url: q.image_url || null, audio_url: q.audio_url || null, points: q.points, question_type: q.question_type || 'all', duration_seconds: 45 };
   const ct = colorTaskOf(q);
   if (ct) { Object.assign(base, { format: 'color', color_task: ct, colorPick: Array.isArray(ct.pick) ? ct.pick : null, colorTol: Number(ct.tol) || 18 }); return base; }
   const tp = parseTempo(q.prompt);
@@ -3687,6 +3697,7 @@ function fromStoredQuestion(q) {
   } else if (parseEstimate(q.prompt)) {
     const est = parseEstimate(q.prompt); Object.assign(base, { format: 'estimate', prompt: est.text, unit: est.unit });
   } else if (q.audio_url) base.format = 'audio';
+  else if (outlineCodeOf(q.image_url)) Object.assign(base, { format: 'outline', outlineCode: outlineCodeOf(q.image_url) });
   else if (q.image_url) base.format = 'image';
   return base;
 }
@@ -3727,6 +3738,7 @@ function openBuilder(returnTo = current.mode === 'host' ? 'host' : 'home') {
   renderQuizLibrary();
 }
 function closeBuilder() {
+  document.querySelectorAll("#builder audio").forEach(a => a.pause());
   show(builderReturn === 'host' && current.mode === 'host' ? 'host' : 'home');
   if (builderReturn === 'host' && current.mode === 'host') { renderHostLobby.loaded = false; loadQuizSets().catch(() => {}).finally(() => refreshState()); }
 }
@@ -3765,8 +3777,8 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'audio', 'tempo']], ['Mit dem Handy', ['angle', 'pin']]];
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['audio', 'Audio'], ['tempo', 'Tempo'], ['angle', 'Winkel'], ['pin', 'Karte']];
+const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'outline', 'audio', 'tempo']], ['Mit dem Handy', ['angle', 'pin']]];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['outline', 'Umrisse'], ['audio', 'Audio'], ['tempo', 'Tempo'], ['angle', 'Winkel'], ['pin', 'Karte']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -3809,7 +3821,8 @@ function questionSummary(q) {
 function imageBlock(q, key, ci, qi) {
   const img = q._imagePreview || q.image_url || '';
   return `<div class="media-row"><span class="media-label">Bild</span>${fileButton(img ? 'Anderes Bild' : 'Bild wählen', IMG_ACCEPT, `data-img="${key}"`)}${img ? trashBtn(`removeQuestionImage(${ci},${qi})`, 'Bild entfernen') : ''}${q._imageBusy ? '<span class="media-note">Bild wird vorbereitet …</span>' : ''}</div>${q._imageError ? `<p class="error media-error" role="alert">${safe(q._imageError)}</p>` : ''}
-    ${img && q.format !== 'color' ? `<div class="image-preview"><img src="${safe(img)}" alt="Vorschau"></div>` : ''}`;
+    ${img && q.format !== 'color' ? `<div class="image-preview img-frame"><img src="${safe(img)}" alt="Vorschau"><span class="img-caption ${q.imageText ? '' : 'hidden'}" data-caption-preview="${key}">${safe(q.imageText || '')}</span></div>
+      <label for="it-${key}">Text auf dem Bild <span class="label-opt">freiwillig, z.B. «1987» oder «Wer wohnt hier?»</span></label><input id="it-${key}" data-q="${key}:imageText" maxlength="80" value="${safe(q.imageText || '')}" placeholder="Erscheint als Schriftzug unten auf dem Bild">` : ''}`;
 }
 function audioBlock(q, key, ci, qi) {
   const aud = q._audioPreview || q.audio_url || '';
@@ -3819,8 +3832,9 @@ function audioBlock(q, key, ci, qi) {
 function questionEditorHtml(q, ci, qi) {
   const key = ci + ':' + qi, hasImg = !!(q._imagePreview || q.image_url), hasAud = !!(q._audioPreview || q.audio_url);
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
-  const showImg = q.format === 'image' || q.format === 'pin' || (hasImg && q.format !== 'color'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
+  const showImg = q.format === 'image' || q.format === 'pin' || (hasImg && q.format !== 'color' && q.format !== 'outline'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
+    : q.format === 'outline' ? outlineEditorHtml(q, key)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'angle' ? `<label for="ang-${key}">Lösung</label><input id="ang-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 37 (Grad) oder 12 % (Steigung)"><p class="est-note" data-ang-note="${key}">${angleTarget(q.correct_answer) != null ? `Die Teams treffen ${safe(angleSolutionLabel(q.correct_answer))}. ` : ''}0° ist flach, 90° senkrecht. Die Teams legen das Handy hin und heben es an einer Kante an. Eine Steigung in % wird in Grad umgerechnet.</p>`
     : q.format === 'pin' ? `<label>Karte</label><div class="segmented" role="group" aria-label="Karte">${Object.values(MAPS).map(M => `<button type="button" data-pin-mapkey="${key}:${M.key}" aria-pressed="${(q.pinMap || 'schweiz') === M.key}">${M.name}</button>`).join('')}</div>
@@ -3839,7 +3853,7 @@ function questionEditorHtml(q, ci, qi) {
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
-    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'outline' ? 'Welches Land ist das?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
     ${answer}
@@ -3888,8 +3902,18 @@ function renderCategoryEditors() {
   root.querySelectorAll('[data-cat-toggle]').forEach(b => b.onclick = () => {
     const ci = +b.dataset.catToggle; builderCatOpen.has(ci) ? builderCatOpen.delete(ci) : builderCatOpen.add(ci); renderCategoryEditors();
   });
-  root.querySelectorAll('[data-open]').forEach(d => d.ontoggle = () => { d.open ? builderOpen.add(d.dataset.open) : builderOpen.delete(d.dataset.open); });
+  root.querySelectorAll('[data-open]').forEach(d => d.ontoggle = () => {
+    d.open ? builderOpen.add(d.dataset.open) : builderOpen.delete(d.dataset.open);
+    if (!d.open) d.querySelectorAll('audio').forEach(a => a.pause());   // zugeklappt: Vorschau verstummt
+  });
+  /* Immer nur eine Audio-Vorschau gleichzeitig */
+  root.querySelectorAll('audio').forEach(a => a.onplay = () => document.querySelectorAll('#builder audio').forEach(o => { if (o !== a) o.pause(); }));
   bindCatLook(root);
+  bindOutlinePickers(root);
+  root.querySelectorAll('[data-q$=":imageText"]').forEach(el => el.addEventListener('input', () => {
+    const pv = root.querySelector(`[data-caption-preview="${el.dataset.q.replace(/:imageText$/, '')}"]`);
+    if (pv) { pv.textContent = el.value; pv.classList.toggle('hidden', !el.value.trim()); }
+  }));
   root.querySelectorAll('[data-cat-title]').forEach(el => el.oninput = e => {
     const ci = +e.target.dataset.catTitle; builderState.categories[ci].title = e.target.value; markDirty();
     const name = root.querySelector(`[data-cat-toggle="${ci}"] .cat-name`); if (name) name.textContent = e.target.value.trim() || 'Ohne Namen';
@@ -4063,6 +4087,44 @@ function bindCatLook(root) {
     cat._imageBusy = false; renderCategoryEditors();
   });
 }
+/* Umrisse: Länderumrisse liegen als Bilder im Ordner umrisse/ (gebaut aus Natural Earth, siehe brand/quelle/build_outlines.py).
+   Die Frage ist eine Bildfrage, deren Bild auf diesen Ordner zeigt; die Lösung ist der deutsche Landesname. */
+const outlineCodeOf = url => /\/umrisse\/([a-z]{3})\.svg$/.exec(url || '')?.[1] || null;
+const outlineUrl = code => `${location.origin}/umrisse/${code}.svg`;
+let outlineList = null;
+const loadOutlines = () => outlineList || (outlineList = fetch('/umrisse/laender.json').then(r => r.json()).catch(() => { outlineList = null; return []; }));
+function outlineEditorHtml(q, key) {
+  const code = q.outlineCode;
+  return `<label for="ol-${key}">Land <span class="label-opt">suchen und antippen</span></label>
+    <div class="outline-pick"><input id="ol-${key}" data-outline-search="${key}" type="search" autocomplete="off" placeholder="z.B. Schweiz, Japan, Chile"><div class="outline-results" data-outline-results="${key}" role="listbox" aria-label="Länder"></div></div>
+    ${code ? `<div class="outline-chosen"><img src="/umrisse/${code}.svg" alt="Umriss"><div><strong>${safe(q.correct_answer || code.toUpperCase())}</strong><span class="muted">Teams sehen nur den Umriss.</span></div></div>` : '<p class="est-note">Die Teams sehen den Umriss des Landes und tippen den Namen.</p>'}
+    <label for="it-${key}">Text auf dem Bild <span class="label-opt">freiwillig</span></label><input id="it-${key}" data-q="${key}:imageText" maxlength="80" value="${safe(q.imageText || '')}" placeholder="z.B. «Tipp: liegt in Südamerika»">
+    <label for="oa-${key}">Lösung <span class="label-opt">anpassbar, z.B. mit Varianten</span></label><input id="oa-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="Wird mit dem Land ausgefüllt">`;
+}
+function bindOutlinePickers(root) {
+  root.querySelectorAll('[data-outline-search]').forEach(inp => {
+    const key = inp.dataset.outlineSearch, box = root.querySelector(`[data-outline-results="${key}"]`);
+    const norm = s => normAnswer(s).replace(/\s+/g, '');
+    const show = async () => {
+      const list = await loadOutlines(), t = norm(inp.value);
+      if (!t) { box.innerHTML = ''; return; }
+      const hits = list.map(e => {
+        const names = [e.n, ...(e.a || [])].map(norm), best = names.some(n => n.startsWith(t)) ? 0 : names.some(n => n.includes(t)) ? 1 : 2;
+        return { e, best };
+      }).filter(h => h.best < 2).sort((a, b) => a.best - b.best || a.e.n.localeCompare(b.e.n, 'de')).slice(0, 8);
+      box.innerHTML = hits.length ? hits.map(({ e }) => `<button type="button" role="option" class="outline-hit" data-outline-pick="${key}:${e.c}" data-name="${safe(e.n)}"><img src="/umrisse/${e.c}.svg" alt="" loading="lazy"><span>${safe(e.n)}</span></button>`).join('') : '<p class="muted outline-none">Kein Land gefunden.</p>';
+      box.querySelectorAll('[data-outline-pick]').forEach(b => b.onclick = () => {
+        const [ci, qi, code] = b.dataset.outlinePick.split(':'); const q = builderState.categories[+ci].questions[+qi];
+        if (q._imagePreview) URL.revokeObjectURL(q._imagePreview);
+        Object.assign(q, { outlineCode: code, image_url: outlineUrl(code), _imageFile: null, _imagePreview: null, correct_answer: b.dataset.name });
+        if (!String(q.prompt || '').trim()) q.prompt = 'Welches Land ist das?';
+        markDirty(); renderCategoryEditors();
+      });
+    };
+    inp.oninput = show;
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('[data-outline-pick]')?.click(); } };
+  });
+}
 function addCategory() { builderState.categories.push(newCategory('Kategorie ' + (builderState.categories.length + 1))); builderCatOpen.add(builderState.categories.length - 1); markDirty(); renderCategoryEditors(); }
 async function removeCategory(ci) {
   if (builderState.categories.length === 1) { toast('Mindestens eine Kategorie behalten'); return; }
@@ -4082,7 +4144,7 @@ function removeQuestion(ci, qi) {
     cat.questions.splice(qi, 0, removed); builderOpen = new Set([ci + ':' + qi]); markDirty(); renderCategoryEditors();
   });
 }
-function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null, _imageError: '' }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
+function removeQuestionImage(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._imagePreview) URL.revokeObjectURL(q._imagePreview); Object.assign(q, { _imageFile: null, _imagePreview: null, image_url: null, _imageError: '', imageText: '' }); if (q.format === 'color') Object.assign(q, { colorPick: null, color_task: null }); markDirty(); renderCategoryEditors(); }
 
 /* Farbfrage im Editor: auf die gesuchte Farbe tippen, der Bereich wird grau */
 const CE_MAX = 1000, CE_MIN = 480, CE_GREY = [168, 168, 168], ceCache = new Map();
@@ -4264,6 +4326,7 @@ function cleanBoard() {
       const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
       const fail = (msg, field = null) => { errors.push(where + ': ' + msg); at.push({ ci, qi, field }); };
       if (q.format === 'image' && !(q.image_url || q._imageFile)) fail('Bitte ein Bild wählen.');
+      if (q.format === 'outline') { if (!q.outlineCode) fail('Bitte ein Land wählen.'); if (!prompt.trim()) prompt = 'Welches Land ist das?'; }
       if (q.format === 'audio' && !(q.audio_url || q._audioFile)) fail('Bitte eine Audiodatei wählen.');
       if (q.format === 'tempo') {
         const bpm = parseNumber(correct);
@@ -4312,6 +4375,8 @@ function cleanBoard() {
         if (filled.length >= 2 && ci2 < 0) fail('Die als richtig markierte Option ist leer.');
         if (filled.length >= 2) { prompt = composeMC(prompt, filled.map(x => x.o)); correct = ci2 >= 0 ? MC_LETTERS[ci2] + ') ' + filled[ci2].o : ''; }
       }
+      const capt = String(q.imageText || '').replace(/[\]\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (capt && (q.image_url || q._imageFile) && ['image', 'pin', 'outline', 'text', 'mc', 'estimate'].includes(q.format)) prompt = `[Bildtext: ${capt}]\n` + prompt;
       return { prompt, correct_answer: correct, image_url: q.image_url || null, audio_url: q.audio_url || null, color_task: q.format === 'color' ? q.color_task || null : null, points: Math.max(0, Number(q.points) || 0), question_type: q.format === 'chain' ? 'all' : c.question_type || 'all', duration_seconds: 45 };
     }),
   }));

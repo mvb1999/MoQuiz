@@ -14,7 +14,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
 
   await step('Editor: Land suchen und wählen', async () => {
     await host.goto(BASE + '/'); await sleep(500);
-    await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(500);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(500);
     await host.fill('#quizTitle', 'Länder');
     await host.click('[data-format="0:0:outline"]'); await sleep(300);
     await host.fill('[data-outline-search="0:0"]', 'schwe'); await sleep(600);
@@ -34,14 +34,14 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(r.ok() && (await r.text()).includes('<path'), 'Umrissdatei fehlt');
   });
   await step('Neu geöffnet bleibt es eine Umrissfrage', async () => {
-    await host.click('#builderBack'); await sleep(300); await host.click('#openBuilder'); await sleep(500);
+    await host.click('#builderBack'); await sleep(300); await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500);
     await host.click('#builderLibrary .library-item:has-text("Länder") >> text=Bearbeiten'); await sleep(800);
     if (!(await host.isVisible('[data-format="0:0:outline"]'))) { await host.click('.question-editor[data-open="0:0"] summary').catch(() => {}); await sleep(300); }
     expect(await host.getAttribute('[data-format="0:0:outline"]', 'aria-pressed') === 'true', 'Format nicht erkannt');
   });
   await step('Spiel: Beamer und Handy zeigen Umriss mit Bildtext, Frage ohne Marker', async () => {
     expect(await host.inputValue('[data-q="0:0:imageText"]') === 'Tipp: Alpenland' && await host.inputValue('[data-q="0:0:prompt"]') === 'Welches Land ist das?', 'Editor lädt Bildtext nicht');
-    await host.goto(BASE + '/'); await sleep(600); await host.click('#openBuilder'); await sleep(500);
+    await host.goto(BASE + '/'); await sleep(600); await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500);
     await host.click('#builderLibrary .library-item:has-text("Länder") >> text=Spielen'); await sleep(1200);
     const code = (await host.textContent('#hostCode')).trim();
     const [screen] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]); await screen.setViewportSize({ width: 1920, height: 1080 });

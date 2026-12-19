@@ -19,7 +19,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
 
   await step('Anmeldung erklärt, wozu ein Konto da ist', async () => {
     const aCtx = await browser.newContext(); await W.attachContext(aCtx, { name: 'gast' });
-    const a = await aCtx.newPage(); await a.goto(BASE + '/'); await sleep(400); await a.click('#accountButton'); await sleep(300);
+    const a = await aCtx.newPage(); await a.goto(BASE + '/'); await sleep(400); await a.click('#profileButton'); await a.click('#menuLogin'); await sleep(300);
     expect(await a.isVisible('.auth-why') && await a.isVisible('.auth-note'), 'Begründung oder Passwort-Hinweis fehlt');
     await aCtx.close();
   });
@@ -61,7 +61,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await screen.evaluate(() => !document.body.classList.contains('beamer-dark')), 'dunkles Thema bleibt an');
   });
   await step('Editor: Formate in Gruppen, Board-Vorschau öffnet die Frage', async () => {
-    await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(500);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(500);
     const labels = await host.$$eval('.question-editor[data-open="0:0"] .fmt-label', els => els.map(e => e.textContent));
     expect(labels.join('|') === 'Text|Listen|Bild und Ton|Mit dem Handy', 'Gruppen: ' + labels.join('|'));
     expect(await host.locator('#boardPreview .bp-col').count() === 5 && await host.locator('#boardPreview .bp-cell').count() === 25, 'Vorschau unvollständig');

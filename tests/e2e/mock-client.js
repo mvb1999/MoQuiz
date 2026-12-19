@@ -54,7 +54,7 @@
     },
     removeChannel(ch) { channels.delete(ch); ch.statusCb && ch.statusCb('CLOSED'); return Promise.resolve('ok'); },
     auth: {
-      async getSession() { const u = window.__mockUser; return { data: { session: u ? { user: u } : null } }; },
+      async getSession() { const u = window.__mockUser; return { data: { session: u ? { user: u, access_token: 'test-token' } : null } }; },
       onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
       async setSession() { return { data: { user: window.__mockUser }, error: null }; },
       async signInWithPassword({ email, password }) {

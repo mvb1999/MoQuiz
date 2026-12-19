@@ -533,4 +533,32 @@ check(all(e['delta'] != 0 for e in log), 'Nur echte Änderungen im Verlauf')
 call('anon', "select public.host_get_score_log(%s, %s)", (code, 'falsch'), expect_error='Kein Zugriff')
 call('anon', "select * from private.score_log", expect_error='permission denied')
 
+# ---------- Versionen ----------
+qv = call('authenticated', "select quiz_set_id from public.create_quiz_set(%s)", ('Versionen',), uid=U1)[0][0]
+mk = lambda n, t='Kat': [{"title": t, "color": "#ff7a00", "questions": [{"prompt": f"Frage {i}", "correct_answer": "x", "points": 100 * (i + 1), "question_type": "all"} for i in range(n)]}]
+call('authenticated', "select public.save_quiz_set(%s, '', 'V1', %s::jsonb)", (qv, json.dumps(mk(1))), uid=U1)
+vs = call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0]
+check(vs == [], 'Erstes Speichern eines leeren Quiz legt keine Version an')
+call('authenticated', "select public.save_quiz_set(%s, '', 'V2', %s::jsonb)", (qv, json.dumps(mk(3))), uid=U1)
+call('authenticated', "select public.save_quiz_set(%s, '', 'V2', %s::jsonb)", (qv, json.dumps(mk(3))), uid=U1)
+vs = call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0]
+check(len(vs) == 2 and vs[0]['title'] == 'V2' and vs[1]['title'] == 'V1' and vs[1]['questions'] == 1 and vs[0]['questions'] == 3 and vs[0]['categories'] == 1, 'Vor jedem Speichern liegt der alte Stand als Version vor (neueste zuerst)')
+call('authenticated', "select public.save_quiz_set(%s, '', 'V3', %s::jsonb)", (qv, json.dumps(mk(5, 'Neu'))), uid=U1)
+v1 = [v for v in call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0] if v['title'] == 'V1'][0]
+call('authenticated', "select public.restore_quiz_version(%s, %s)", (qv, v1['id']), uid=U1)
+ed = call('authenticated', "select public.get_quiz_set_for_edit(%s, '')", (qv,), uid=U1)[0][0]
+check(ed['title'] == 'V1' and len(ed['categories'][0]['questions']) == 1 and ed['categories'][0]['color'] == '#ff7a00' and ed.get('updated_at'), 'Wiederherstellen setzt den alten Stand, Bearbeiten liefert updated_at')
+vs = call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0]
+check(vs[0]['title'] == 'V3' and vs[0]['questions'] == 5, 'Vor dem Wiederherstellen wird der aktuelle Stand selbst zur Version')
+call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U2, expect_error='Quiz nicht gefunden')
+call('authenticated', "select public.restore_quiz_version(%s, %s)", (qv, v1['id']), uid=U2, expect_error='Quiz nicht gefunden')
+qo = call('authenticated', "select quiz_set_id from public.create_quiz_set(%s)", ('Anderes',), uid=U1)[0][0]
+call('authenticated', "select public.restore_quiz_version(%s, %s)", (qo, v1['id']), uid=U1, expect_error='Version nicht gefunden')
+call('anon', "select public.list_quiz_versions(%s)", (qv,), expect_error='permission denied')
+call('anon', "select * from private.quiz_versions", expect_error='permission denied')
+call('authenticated', "select private.snapshot_quiz_set(%s)", (qv,), uid=U1, expect_error='permission denied')
+for i in range(35): call('authenticated', "select public.save_quiz_set(%s, '', %s, %s::jsonb)", (qv, f'S{i}', json.dumps(mk(2))), uid=U1)
+vs = call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0]
+check(len(vs) == 30 and vs[0]['title'] == 'S33', 'Höchstens 30 Versionen pro Quiz, die ältesten fallen weg')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

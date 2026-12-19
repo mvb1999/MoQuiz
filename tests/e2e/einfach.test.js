@@ -19,8 +19,13 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p.goto(BASE + '/'); await sleep(400);
     const txt = await p.textContent('#home');
     expect(!/QR-Code|Beamer|Konto|Den Code siehst du/.test(txt), 'Erklärtext noch da: ' + txt.replace(/\s+/g, ' ').slice(0, 160));
-    expect((await p.textContent('#accountButton')).trim() === 'Anmelden', 'Kopfzeile: ' + await p.textContent('#accountButton'));
-    expect(!(await p.isVisible('#openBuilder')), '«Meine Quizzes» sichtbar ohne Anmeldung');
+    /* Kopfzeile: nur das Profilbild; nicht angemeldet zeigt das Menü «Anmelden» und «Konto erstellen» */
+    expect(!(await p.isVisible('#profileMenu')) && !(await p.$eval('#profileAvatar', el => el.classList.contains('is-signed'))), 'Profilbild nicht neutral');
+    await p.click('#profileButton'); await sleep(150);
+    const items = await p.$$eval('#profileMenu .pm-item:not(.hidden)', els => els.map(e => e.textContent.trim()));
+    expect(items.join(',') === 'Anmelden,Konto erstellen', 'Menü ohne Anmeldung: ' + items);
+    await p.mouse.click(10, 300); await sleep(150);
+    expect(!(await p.isVisible('#profileMenu')), 'Menü schliesst bei Klick ausserhalb nicht');
     await shot(p, 'e01-start-handy', true);
     await ctx.close();
   });
@@ -31,10 +36,16 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
   await step('Angemeldet: «Meine Quizzes» und «Abmelden»', async () => {
     await host.goto(BASE + '/'); await sleep(500);
-    expect((await host.textContent('#accountButton')).trim() === 'Abmelden', 'Kopfzeile: ' + await host.textContent('#accountButton'));
-    expect((await host.textContent('#openBuilder')).trim() === 'Meine Quizzes', '«Meine Quizzes» fehlt');
+    expect((await host.textContent('#profileAvatar')).trim() === 'M', 'Profilbild ohne Initiale: ' + await host.textContent('#profileAvatar'));
+    const box = await host.$eval('#profileButton', el => { const r = el.getBoundingClientRect(), a = el.firstElementChild.getBoundingClientRect(); return [r.width, r.height, a.width]; });
+    expect(box[0] >= 44 && box[1] >= 44 && box[2] === 36, 'Profilbild-Grösse: ' + box);
+    await host.click('#profileButton'); await sleep(150);
+    const items = await host.$$eval('#profileMenu > :not(.hidden)', els => els.map(e => e.tagName === 'HR' ? '|' : e.textContent.trim()));
+    expect(items.join(',') === 'moritz,Meine Quizzes,|,Passwort ändern,Abmelden', 'Menü angemeldet: ' + items);
+    await host.keyboard.press('Escape'); await sleep(150);
+    expect(!(await host.isVisible('#profileMenu')), 'Esc schliesst das Menü nicht');
     await shot(host, 'e02-start-desktop');
-    await host.click('#openBuilder'); await sleep(500);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500);
     const lib = await host.textContent('#builderLibrary');
     expect(!/In deinem Konto|jederzeit|Exportieren|importieren|Datei/.test(lib), 'Übersicht hat Zusatzinfos: ' + lib.replace(/\s+/g, ' ').slice(0, 200));
     await shot(host, 'e03-quizzes');
@@ -61,7 +72,9 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     const p = await ctx.newPage();
     await p.goto(BASE + '/' + code); await p.fill('#teamName', 'Die Quizzards'); await p.click('#joinRoom'); await sleep(700);
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(1000);
-    expect(!(await p.isVisible('#playerBody [data-timer]')), 'Timer auf dem Handy');
+    /* Restzeit zentriert 8 px unter dem Zeitbalken, mit fester Breite */
+    const tm = await p.evaluate(() => { const b = document.querySelector('.ph-time').getBoundingClientRect(), t = document.querySelector('.ph-clock').getBoundingClientRect(); return { gap: Math.round(t.top - b.bottom), mid: Math.round((t.left + t.right) / 2 - (b.left + b.right) / 2), txt: document.querySelector('.ph-clock').textContent }; });
+    expect(tm.gap === 8 && Math.abs(tm.mid) <= 1 && /^00:4\d$/.test(tm.txt), 'Timer unter dem Balken: ' + JSON.stringify(tm));
     expect(!(await p.isVisible('#playerBody .player-badges')), 'Kategorie und Punkte auf dem Handy');
     expect(await p.isVisible('#playerAnswer') && (await p.textContent('.player-prompt')).includes('Bielersee'), 'Frage oder Eingabefeld fehlt');
     await shot(p, 'e05-handy-frage', true);
@@ -86,7 +99,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await back();
   });
   await step('Editor: Kategorien zum Ausklappen, Formate, Papierkorb', async () => {
-    await host.click('#openBuilder'); await sleep(500);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500);
     await host.click('#newQuiz'); await sleep(300);
     expect(await host.locator('.cat').count() === 5 && await host.locator('.cat-body').count() === 1, 'nur die erste Kategorie soll offen sein');
     expect(!(await host.isVisible('#template5x5')) && !(await host.isVisible('text=Aus Tabelle')), 'Vorlage oder Tabellen-Import noch da');
@@ -127,8 +140,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   });
   await step('Abmelden über die Kopfzeile', async () => {
     await host.click('#leaveHost'); await sleep(200); await host.click('#dlgOk'); await sleep(500);
-    await host.click('#accountButton'); await sleep(400);
-    expect((await host.textContent('#accountButton')).trim() === 'Anmelden' && !(await host.isVisible('#openBuilder')), 'nicht abgemeldet');
+    await host.click('#profileButton'); await host.click('#accountButton'); await sleep(400);
+    expect(!(await host.isVisible('#profileMenu')), 'Menü bleibt nach der Auswahl offen');
+    await host.click('#profileButton'); await sleep(150);
+    expect(await host.isVisible('#menuLogin') && !(await host.isVisible('#openBuilder')), 'nicht abgemeldet');
+    await host.keyboard.press('Escape');
   });
 
   await browser.close(); server.close();

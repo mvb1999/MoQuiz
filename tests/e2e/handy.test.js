@@ -34,7 +34,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await p1.isVisible('#leavePlayer') && !(await p1.isVisible('#addPhone')), 'Board: «Raum verlassen» fehlt oder «Weiteres Handy» noch sichtbar');
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(1300);
     expect(await p1.isVisible('.ph-time') && !(await p1.isVisible('#addPhone')) && !(await p1.isVisible('#leavePlayer')), 'Zeitbalken fehlt oder Nebenlinks sichtbar');
-    expect(!(await p1.isVisible('#playerBody [data-timer]')), 'Handy zeigt Zahlen');
+    expect(await p1.isVisible('#playerBody .ph-timer [data-timer]'), 'Handy zeigt die Restzeit nicht');
     expect((await p1.textContent('#playerLive')).startsWith('Neue Frage'), 'keine Ansage: ' + await p1.textContent('#playerLive'));
   });
   await step('Nach der Abgabe ein Häkchen, nach der Bewertung grün oder orange', async () => {

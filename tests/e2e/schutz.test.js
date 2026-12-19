@@ -75,14 +75,14 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('text=Zurück zum Board'); await sleep(300); if (await host.isVisible('#dlgOk')) await host.click('#dlgOk'); await sleep(700);
   });
   await step('Abmelden während des Spiels fragt nach, Gefahr-Fokus liegt auf «Abbrechen»', async () => {
-    await host.click('#accountButton'); await sleep(300);
+    await host.click('#profileButton'); await host.click('#accountButton'); await sleep(300);
     expect(/Steuerung dieses Raums/.test(await dlg(host) || ''), 'keine Rückfrage beim Abmelden');
     expect(await host.evaluate(() => document.activeElement?.id) === 'dlgCancel', 'Fokus liegt nicht auf «Abbrechen»');
     await host.keyboard.press('Enter'); await sleep(400);
-    expect(await host.isVisible('#host') && (await host.textContent('#accountButton')).trim() === 'Abmelden', 'trotzdem abgemeldet');
+    expect(await host.isVisible('#host') && await host.$eval('#profileAvatar', el => el.classList.contains('is-signed')), 'trotzdem abgemeldet');
   });
   await step('Editor: Fehler erscheint bei der Frage, das Feld ist markiert', async () => {
-    await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(400);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(400);
     await host.fill('#quizTitle', 'Schutztest');
     await host.click('[data-format="0:0:estimate"]'); await sleep(200);
     await host.fill('[data-q="0:0:prompt"]', 'Wie hoch ist der Chasseral?'); await host.fill('[data-q="0:0:correct_answer"]', 'ziemlich hoch');
@@ -100,9 +100,9 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Entwurf übersteht ein Neuladen', async () => {
     await sleep(900); await host.reload(); await sleep(1200);
-    if (await host.isVisible('#builder')) { if (!(await host.isVisible('#newQuiz'))) await host.click('#openBuilder'); } else await host.click('#openBuilder');
+    if (await host.isVisible('#builder')) { if (!(await host.isVisible('#newQuiz'))) await host.click('#profileButton'); await host.click('#openBuilder'); } else await host.click('#profileButton'); await host.click('#openBuilder');
     await sleep(500); await host.click('#newQuiz'); await sleep(500);
-    expect(/ungespeicherten Entwurf/.test(await dlg(host) || ''), 'kein Entwurf angeboten: ' + await dlg(host));
+    expect(/nicht gespeicherten Entwurf/.test(await dlg(host) || ''), 'kein Entwurf angeboten: ' + await dlg(host));
     await host.click('#dlgOk'); await sleep(500);
     expect(await host.inputValue('#quizTitle') === 'Schutztest' && await host.inputValue('[data-q="0:0:prompt"]').catch(() => '') !== null, 'Entwurf nicht wiederhergestellt: ' + await host.inputValue('#quizTitle'));
   });

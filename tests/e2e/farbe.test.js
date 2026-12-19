@@ -119,7 +119,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
 
   // ---------- Editor ----------
   await step('Editor: Logo hochladen und Farbe antippen', async () => {
-    await host.click('#openBuilder'); await sleep(600);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(600);
     await host.click('#newQuiz'); await sleep(300);
     await host.fill('#quizTitle', 'Logos');
     await host.click('[data-format="0:0:color"]'); await sleep(200);

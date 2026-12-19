@@ -21,9 +21,21 @@
   <header class="topbar">
     <button class="brand" id="brandHome" type="button" aria-label="MOQUIZ Startseite"><img src="/brand/moquiz-logo.svg" alt="" width="489" height="181"></button>
     <div class="toolbar">
-      <button class="btn ghost smallbtn hidden" id="openStats" type="button">Statistik</button>
-      <button class="btn ghost smallbtn hidden" id="openBuilder" type="button">Meine Quizzes</button>
-      <button class="btn secondary smallbtn account-button" id="accountButton" type="button">Anmelden</button>
+      <div class="profile" id="profile">
+        <button class="profile-btn" id="profileButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="profileMenu" aria-label="Konto: nicht angemeldet">
+          <span class="avatar" id="profileAvatar" aria-hidden="true"></span>
+        </button>
+        <div class="profile-menu hidden" id="profileMenu" role="menu" aria-labelledby="profileButton">
+          <div class="pm-name" id="profileName" role="presentation"></div>
+          <button class="pm-item" role="menuitem" id="openBuilder" type="button">Meine Quizzes</button>
+          <button class="pm-item" role="menuitem" id="openStats" type="button">Statistik</button>
+          <hr class="pm-sep" id="profileSep">
+          <button class="pm-item" role="menuitem" id="openPassword" type="button">Passwort ändern</button>
+          <button class="pm-item" role="menuitem" id="accountButton" type="button">Abmelden</button>
+          <button class="pm-item" role="menuitem" id="menuLogin" type="button">Anmelden</button>
+          <button class="pm-item" role="menuitem" id="menuSignup" type="button">Konto erstellen</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -65,20 +77,27 @@
         <h2>Meine Quizzes</h2>
         <div class="toolbar"><button class="btn ghost" id="builderBack" type="button">Zurück</button><button class="btn primary" id="newQuiz" type="button">Neues Quiz</button></div>
       </div>
-      <div class="card"><div id="quizLibrary" class="library-list"><p class="muted">Lade …</p></div><div class="error" id="libraryError"></div></div>
+      <div id="quizLibrary" class="library-list"><p class="muted">Lade …</p></div><div class="error" id="libraryError"></div>
     </div>
 
     <div id="builderEditor" class="hidden">
-      <div class="builder-bar">
+      <div class="builder-head builder-titlebar">
         <h2 id="builderHeading">Quiz erstellen</h2>
-        <span id="dirtyNote" class="dirty-note hidden">Nicht gespeichert</span>
         <button class="btn ghost" id="editorCancel" type="button">Zurück</button>
+      </div>
+      <div class="builder-bar">
+        <div class="bb-history" role="group" aria-label="Bearbeitung">
+          <button class="btn ghost bb-icon" id="undoEdit" type="button" disabled aria-label="Rückgängig" title="Rückgängig (Cmd/Ctrl+Z)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5 3.5 9l4 4M4 9h8a4.5 4.5 0 0 1 0 9h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bb-label">Rückgängig</span></button>
+          <button class="btn ghost bb-icon" id="redoEdit" type="button" disabled aria-label="Wiederholen" title="Wiederholen (Shift+Cmd/Ctrl+Z)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5l4 4-4 4M16 9H8a4.5 4.5 0 0 0 0 9h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bb-label">Wiederholen</span></button>
+        </div>
+        <span id="dirtyNote" class="dirty-note hidden">Nicht gespeichert</span>
+        <button class="btn ghost bb-icon" id="openVersions" type="button" aria-label="Versionen" title="Versionen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10a6.5 6.5 0 1 0 2-4.7M3.5 3.5v3h3M10 6.5V10l2.5 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="bb-label">Versionen</span></button>
         <button class="btn primary" id="saveQuiz" type="button">Quiz speichern</button>
       </div>
       <input id="quizTitle" class="title-input" placeholder="Titel des Quiz" aria-label="Titel des Quiz">
       <div id="boardPreview" class="board-preview" aria-label="Vorschau des Boards"></div>
       <div id="categoryEditors" class="cat-list"></div>
-      <div class="builder-bottom"><button class="btn secondary" id="addCategory" type="button">+ Kategorie</button><button class="btn primary" id="saveQuizBottom" type="button">Quiz speichern</button></div>
+      <div class="builder-bottom"><button class="btn secondary" id="addCategory" type="button">+ Kategorie</button></div>
       <div class="error" id="builderError" role="alert"></div>
     </div>
   </section>
@@ -146,7 +165,7 @@
 <!-- ============ Dialoge ============ -->
 <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
   <form class="modal-card blue" id="authForm" novalidate>
-    <div class="section-title" style="margin-bottom:6px">
+    <div class="section-title" style="margin-bottom:var(--space-2)">
       <h3 id="authTitle" style="margin:0">Anmelden</h3>
       <button class="modal-close" id="closeAuth" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
@@ -157,12 +176,47 @@
     <div class="pw-row"><input id="authPassword" type="password" autocomplete="current-password"><button class="btn ghost smallbtn" id="authShowPw" type="button" aria-pressed="false" aria-controls="authPassword authPassword2">Anzeigen</button></div>
     <div id="authRepeatRow" class="hidden"><label for="authPassword2">Passwort wiederholen</label>
     <input id="authPassword2" type="password" autocomplete="new-password"></div>
-    <div class="toolbar" style="margin-top:16px">
+    <div class="toolbar" style="margin-top:var(--space-4)">
       <button class="btn primary" id="authLogin" type="submit">Anmelden</button>
       <button class="btn secondary" id="authSignup" type="button">Konto erstellen</button>
     </div>
     <p class="auth-note">Es gibt keine E-Mail-Adresse zum Konto. Ein vergessenes Passwort lässt sich darum nicht zurücksetzen. Beim Erstellen gibst du es zur Sicherheit zweimal ein.</p>
     <div class="error" id="authError" role="alert"></div>
+  </form>
+</div>
+
+<div id="versionsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="versionsTitle">
+  <div class="modal-card versions-card">
+    <div class="section-title">
+      <h3 id="versionsTitle">Versionen</h3>
+      <button class="modal-close" id="closeVersions" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <p class="muted versions-intro">Vor jedem Speichern legt MOQUIZ den bisherigen Stand ab. Die letzten 30 Versionen bleiben erhalten.</p>
+    <div id="versionsList" class="versions-list"></div>
+    <div class="error" id="versionsError" role="alert"></div>
+  </div>
+</div>
+<div id="pwModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pwTitle">
+  <form class="modal-card" id="pwForm" novalidate>
+    <div class="section-title">
+      <h3 id="pwTitle">Passwort ändern</h3>
+      <button class="modal-close" id="closePw" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <label for="pwCurrent">Aktuelles Passwort</label>
+    <input id="pwCurrent" type="password" autocomplete="current-password" aria-describedby="pwCurrentErr">
+    <p class="field-error" id="pwCurrentErr" role="alert"></p>
+    <label for="pwNew">Neues Passwort</label>
+    <input id="pwNew" type="password" autocomplete="new-password" aria-describedby="pwNewHelp pwNewErr">
+    <p class="field-help" id="pwNewHelp">6 bis 72 Zeichen.</p>
+    <p class="field-error" id="pwNewErr" role="alert"></p>
+    <label for="pwNew2">Neues Passwort wiederholen</label>
+    <input id="pwNew2" type="password" autocomplete="new-password" aria-describedby="pwNew2Err">
+    <p class="field-error" id="pwNew2Err" role="alert"></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" id="pwCancel" type="button">Abbrechen</button>
+      <button class="btn primary" id="pwSave" type="submit">Speichern</button>
+    </div>
+    <p class="error" id="pwError" role="alert"></p>
   </form>
 </div>
 
@@ -180,7 +234,7 @@
 
 <div id="phoneModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
   <div class="modal-card">
-    <div class="section-title" style="margin-bottom:6px"><h3 id="phoneTitle" style="margin:0">Steuerung aufs Handy</h3><button class="modal-close" id="closePhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:var(--space-2)"><h3 id="phoneTitle" style="margin:0">Steuerung aufs Handy</h3><button class="modal-close" id="closePhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <div class="qr-box" id="phoneQr"></div>
     <p class="small"><strong>Nicht auf dem Beamer zeigen.</strong></p>
     <div class="toolbar"><button class="btn primary" id="switchToScreen" type="button">Hier Beamer-Ansicht zeigen</button><button class="btn ghost" id="copyControlLink" type="button">Link kopieren</button></div>
@@ -189,7 +243,7 @@
 
 <div id="teamPhoneModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teamPhoneTitle">
   <div class="modal-card">
-    <div class="section-title" style="margin-bottom:6px"><h3 id="teamPhoneTitle" style="margin:0">Weiteres Handy verbinden</h3><button class="modal-close" id="closeTeamPhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:var(--space-2)"><h3 id="teamPhoneTitle" style="margin:0">Weiteres Handy verbinden</h3><button class="modal-close" id="closeTeamPhone" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <div class="qr-box" id="teamPhoneQr"></div>
     <p class="small"><strong>Nur eurem Team zeigen.</strong></p>
     <button class="btn ghost" id="copyTeamLink" type="button">Link kopieren</button>
@@ -198,14 +252,14 @@
 
 <div id="keysModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
   <div class="modal-card">
-    <div class="section-title" style="margin-bottom:6px"><h3 id="keysTitle" style="margin:0">Tastenkürzel</h3><button class="modal-close" id="closeKeys" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:var(--space-2)"><h3 id="keysTitle" style="margin:0">Tastenkürzel</h3><button class="modal-close" id="closeKeys" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <div id="keysList" class="keys-list"></div>
   </div>
 </div>
 
 <div id="historyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
   <div class="modal-card history-card">
-    <div class="section-title" style="margin-bottom:4px"><h3 id="historyTitle" style="margin:0">Punkteverlauf</h3><button class="modal-close" id="closeHistory" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:var(--space-1)"><h3 id="historyTitle" style="margin:0">Punkteverlauf</h3><button class="modal-close" id="closeHistory" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <p class="small muted history-sub">Jede Punkteänderung, die neueste zuoberst.</p>
     <div id="historyList" class="history-list" aria-live="polite"></div>
   </div>
@@ -214,6 +268,8 @@
 <div id="dlgModal" class="modal dlg-modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="dlgText">
   <div class="modal-card dlg-card">
     <p id="dlgText" class="dlg-text"></p>
+    <p id="dlgDetail" class="dlg-detail hidden"></p>
+    <p id="dlgWarn" class="dlg-warn hidden" role="note"></p>
     <input id="dlgInput" class="hidden" readonly aria-label="Link">
     <div class="dlg-actions"><button class="btn ghost" id="dlgCancel" type="button">Abbrechen</button><button class="btn primary" id="dlgOk" type="button">OK</button></div>
   </div>
@@ -221,7 +277,7 @@
 
 <div id="emojiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="emojiTitle">
   <div class="modal-card emoji-card">
-    <div class="section-title" style="margin-bottom:10px"><h3 id="emojiTitle" style="margin:0">Emoji wählen</h3><button class="modal-close" id="closeEmoji" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="section-title" style="margin-bottom:var(--space-3)"><h3 id="emojiTitle" style="margin:0">Emoji wählen</h3><button class="modal-close" id="closeEmoji" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
     <input id="emojiSearch" type="search" placeholder="Suchen, z.B. Katze" autocomplete="off" enterkeyhint="search" aria-label="Emoji suchen">
     <div id="emojiTabs" class="emoji-tabs"></div>
     <div id="emojiGrid" class="emoji-grid"></div>

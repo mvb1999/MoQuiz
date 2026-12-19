@@ -37,7 +37,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
   });
   await step('Quizübersicht: «Spielen» eröffnet einen Raum, das Quiz steht in der Lobby zuoberst', async () => {
     await host.goto(BASE + '/'); await sleep(400);
-    await host.click('#openBuilder'); await sleep(700);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(700);
     expect(await host.locator('#quizLibrary button:has-text("Spielen")').count() > 0, 'kein «Spielen»');
     await host.click('#quizLibrary button:has-text("Spielen") >> nth=0'); await sleep(1200);
     expect(await host.isVisible('#host') && await host.isVisible('.quiz-row.is-preferred'), 'Lobby ohne gewähltes Quiz');
@@ -74,11 +74,11 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect((await host.textContent('#adminError')).includes('ungültig'), 'falscher Code nicht abgelehnt');
     await host.fill('#adminCode', 'testcode'); await host.click('#adminClaim'); await sleep(900);
     const txt = await host.textContent('#statsPage');
-    expect(txt.includes('Gespielte Abende') && txt.includes('250') && await host.isVisible('#openStats'), 'Statistik fehlt: ' + txt.slice(0, 120));
+    expect(txt.includes('Gespielte Abende') && txt.includes('250') && await host.$eval('#openStats', el => !el.classList.contains('hidden')), 'Statistik fehlt: ' + txt.slice(0, 120));
     expect(await host.locator('.stats-bars rect[height]:not([height="0"])').count() === 1, 'Balken für heute fehlt');
     await shot(host, 'r2-03-statistik');
     await host.click('#statsClose'); await sleep(200);
-    /* Admin auf dem Handy: drei Menüpunkte in einer Zeile, nichts überlappt das Logo */
+    /* Admin auf dem Handy: Profilbild oben rechts, überlappt das Logo nicht; Menü mit «Statistik» passt ins Bild */
     const admCtx = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
     await W.attachContext(admCtx, { user: true, name: 'admin' });
     const adm = await admCtx.newPage();
@@ -87,10 +87,15 @@ const { BASE, sleep, runner, expect } = require('./lib');
       await adm.setViewportSize({ width: w, height: h }); await sleep(250);
       const m = await adm.evaluate(() => {
         const r = id => document.getElementById(id).getBoundingClientRect();
-        const btns = ['openStats', 'openBuilder', 'accountButton'].map(r), logo = document.querySelector('.home-logo img').getBoundingClientRect();
+        const btns = ['profileButton'].map(r), logo = document.querySelector('.home-logo img').getBoundingClientRect();
         return { tops: btns.map(b => Math.round(b.top)), bottom: Math.max(...btns.map(b => b.bottom)), logo: logo.top, right: Math.max(...btns.map(b => b.right)), left: Math.min(...btns.map(b => b.left)), vw: innerWidth, scroll: document.documentElement.scrollWidth };
       });
-      expect(new Set(m.tops).size === 1 && m.bottom <= m.logo && m.left >= 0 && m.right <= m.vw && m.scroll <= m.vw, `Menü überlappt bei ${w}x${h}: ` + JSON.stringify(m));
+      const lg = await adm.$eval('.home-logo img', el => el.getBoundingClientRect().right);
+      expect((m.bottom <= m.logo || m.left >= lg) && m.right <= m.vw && m.scroll <= m.vw, `Profilbild überlappt bei ${w}x${h}: ` + JSON.stringify(m));
+      await adm.click('#profileButton'); await sleep(150);
+      const mm = await adm.$eval('#profileMenu', el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, items: [...el.querySelectorAll('.pm-item:not(.hidden)')].map(b => b.textContent.trim()) }; });
+      expect(mm.l >= 0 && mm.r <= w && mm.items.join(',') === 'Meine Quizzes,Statistik,Passwort ändern,Abmelden', 'Menü: ' + JSON.stringify(mm));
+      await adm.keyboard.press('Escape'); await sleep(100);
       if (w === 390) await shot(adm, 'r2-04-admin-handy');
     }
     await admCtx.close();

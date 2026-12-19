@@ -32,7 +32,9 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.locator('#hostTeams .teamrow').count() === 2, 'zwei Teams erwartet');
   });
   await step('Umbenennen: Tippfehler korrigieren', async () => {
-    await host.click(`#hostTeams [aria-label*="Quizards"][aria-label$="umbenennen"]`); await sleep(200);
+    expect(await host.locator('#hostTeams .icon-btn').count() === 0, 'Stift oder Papierkorb noch in der Teamzeile');
+    await host.click(`#hostTeams [data-team-menu][aria-label*="Quizards"]`, { position: { x: 12, y: 10 } }); await sleep(150);
+    await host.click('#teamMenu >> text=Umbenennen'); await sleep(200);
     await host.fill('#dlgInput', 'Die Quizzards'); await host.click('#dlgOk'); await sleep(800);
     expect(team('Quizzards')?.name === 'Die Quizzards', 'Name nicht geändert');
     expect((await host.textContent('#hostTeams')).includes('Die Quizzards'), 'Host zeigt den neuen Namen nicht');
@@ -46,7 +48,8 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(f?.endsWith("Die Quizzards: 100 Punkte geben"), 'Fokus verloren: ' + f);
   });
   await step('Entfernen: Rückfrage, Team weg, Handy zurück auf der Startseite', async () => {
-    await host.click(`#hostTeams [aria-label*="Doppelt"][aria-label$="entfernen"]`); await sleep(200);
+    await host.click(`#hostTeams [data-team-menu][aria-label*="Doppelt"]`, { position: { x: 12, y: 10 } }); await sleep(150);
+    await host.click('#teamMenu >> text=Entfernen'); await sleep(200);
     expect((await host.textContent('#dlgText')).includes('entfernen'), 'keine Rückfrage');
     await host.click('#dlgOk'); await sleep(1200);
     expect(!team('Doppelt'), 'Team nicht entfernt');

@@ -16,20 +16,22 @@ const { BASE, sleep, runner, expect } = require('./lib');
 
   await step('Editor: Farbe aus der Palette, eigene Farbe und Foto', async () => {
     await host.goto(BASE + '/'); await sleep(500);
-    await host.click('#openBuilder'); await sleep(500);
+    await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500);
     await host.click('#builderLibrary .library-item >> nth=0 >> text=Bearbeiten'); await sleep(900);
-    if (!(await host.isVisible('[data-cat-color="0:#ff9a4d"]'))) { await host.click('[data-cat-toggle="0"]'); await sleep(300); }
+    if (!(await host.isVisible('[data-cat-look="0"]'))) { await host.click('[data-cat-toggle="0"]'); await sleep(300); }
+    expect(!(await host.isVisible('[data-cat-color="0:#ff9a4d"]')), 'Kategoriebild beim Laden nicht zugeklappt');
+    await host.click('[data-cat-look="0"]'); await sleep(200);
     await host.click('[data-cat-color="0:#ff9a4d"]'); await sleep(300);
     expect((await bg(host, '.bp-col:nth-child(1) .bp-title')).bg === 'rgb(255, 154, 77)', 'Vorschau: Orange fehlt');
     await host.click('[data-cat-color="0:#1f2a44"]'); await sleep(300);
     expect((await bg(host, '.cat-sample')).color === 'rgb(255, 255, 255)', 'dunkle Farbe ohne weisse Schrift');
     /* Foto als Hintergrund für Kategorie 2 */
-    await host.click('[data-cat-toggle="1"]'); await sleep(300);
+    await host.click('[data-cat-toggle="1"]'); await sleep(300); await host.click('[data-cat-look="1"]'); await sleep(200);
     const png = await (await host.request.get(BASE + '/__test/logo.png')).body();
     await host.setInputFiles('[data-cat-img="1"]', { name: 'berge.png', mimeType: 'image/png', buffer: png }); await sleep(900);
     expect((await bg(host, '.bp-col:nth-child(2) .bp-title')).img.includes('url('), 'Vorschau: Foto fehlt');
     /* eigene Farbe für Kategorie 3 */
-    await host.click('[data-cat-toggle="2"]'); await sleep(300);
+    await host.click('[data-cat-toggle="2"]'); await sleep(300); await host.click('[data-cat-look="2"]'); await sleep(200);
     await host.$eval('[data-cat-custom="2"]', el => { el.value = '#12ab34'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(300);
     await shot(host, 'k01-editor');
     await host.click('#saveQuiz'); await sleep(1200);

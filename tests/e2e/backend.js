@@ -70,7 +70,7 @@ const BUZZ_WINDOW = 600;   // wie private.buzz_window() in der Datenbank
 const now = () => Date.now();
 
 function createWorld() {
-  const W = { rooms: {}, teams: {}, subs: {}, quizSets: {}, buzzed: {}, attempts: {}, buzzMs: {}, used: {}, usedAt: {}, fifty: {}, startedAt: {}, pages: [], log: [], scoreLog: {} };
+  const W = { rooms: {}, teams: {}, subs: {}, quizSets: {}, buzzed: {}, attempts: {}, buzzMs: {}, used: {}, usedAt: {}, fifty: {}, startedAt: {}, pages: [], log: [], scoreLog: {}, versions: {} };
 
   // ---------- sample quiz ----------
   const qs = { id: 'quiz1', title: 'Freitagabend Quiz', owner: 'u1', categories: [] };
@@ -374,11 +374,21 @@ function createWorld() {
     get_quiz_set_for_edit: (a) => ok(W.quizSets[a.p_quiz_set_id]),
     create_quiz_set: (a) => { const id = uid('quiz'); W.quizSets[id] = { id, title: a.p_title, owner: 'u1', categories: [] }; return ok([{ quiz_set_id: id }]); },
     save_quiz_set: (a) => {
-      const s = W.quizSets[a.p_quiz_set_id]; s.title = a.p_title;
-      s.categories = a.p_board.map((c, ci) => { const cid = uid('c'); return { id: cid, quiz_set_id: s.id, title: c.title, position: ci, color: /^#[0-9a-f]{6}$/.test(c.color || '') ? c.color : null, image_url: /^https?:\/\//.test(c.image_url || '') ? c.image_url : null, questions: c.questions.map((q, qi) => ({ ...q, id: uid('q'), category_id: cid, position: qi + 1 })) }; });
+      const s = W.quizSets[a.p_quiz_set_id];
+      /* Version wie auf dem Server: bisheriger Stand vor dem Überschreiben, höchstens 30 */
+      if (s.categories?.length) {
+        const board = s.categories.map(c => ({ title: c.title, color: c.color, image_url: c.image_url, questions: (c.questions || []).map(q => ({ points: q.points, prompt: q.prompt, correct_answer: q.correct_answer, image_url: q.image_url, audio_url: q.audio_url, color_task: q.color_task, question_type: q.question_type })) }));
+        const vs = W.versions[s.id] = W.versions[s.id] || [], last = vs[0];
+        if (!last || last.title !== s.title || JSON.stringify(last.board) !== JSON.stringify(board)) vs.unshift({ id: uid('v'), created_at: new Date(Date.now() + vs.length).toISOString(), title: s.title, board });
+        vs.splice(30);
+      }
+      s.title = a.p_title; s.updated_at = new Date().toISOString();
+      s.categories = a.p_board.map((c, ci) => { const cid = uid('c'); return { id: cid, quiz_set_id: s.id, title: c.title, position: ci, color: /^#[0-9a-f]{6}$/.test(c.color || '') ? c.color : null, image_url: /^https?:\/\//.test(c.image_url || '') ? c.image_url : null, questions: c.questions.map((q, qi) => ({ duration_seconds: 45, ...q, id: uid('q'), category_id: cid, position: qi + 1 })) }; });
       W.log.push(['save', JSON.stringify(a.p_board)]);
       return ok(null);
     },
+    list_quiz_versions: (a) => ok((W.versions[a.p_quiz_set_id] || []).map(v => ({ id: v.id, created_at: v.created_at, title: v.title, categories: v.board.length, questions: v.board.reduce((n, c) => n + c.questions.length, 0) }))),
+    restore_quiz_version: (a) => { const v = (W.versions[a.p_quiz_set_id] || []).find(x => x.id === a.p_version_id); if (!v) return err('Version nicht gefunden.'); return rpc.save_quiz_set({ p_quiz_set_id: a.p_quiz_set_id, p_title: v.title, p_board: JSON.parse(JSON.stringify(v.board)) }); },
     delete_quiz_set: (a) => { delete W.quizSets[a.p_quiz_set_id]; return ok(null); },
   };
 

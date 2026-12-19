@@ -634,65 +634,6 @@ function mapSvg(overlay = '', { cls = '', attrs = '', view = null, map = null } 
   return `<svg class="ch-map map-${M.key} ${cls}" viewBox="${vb}" data-map="${M.key}" ${inner == null ? 'data-empty' : ''} ${attrs} role="img" aria-label="${M.label}">${inner || ''}${overlay}</svg>`;
 }
 const mapCredit = M => `<span class="map-credit" data-credit="${mapOf(M).credit}">${mapOf(M).credit}</span>`;
-/* Strassenkarte beim Hineinzoomen: Kacheln (Web-Mercator) werden einzeln an ihren Ecken in die Kartenprojektion gelegt.
-   Bei kleinen Ausschnitten ist der Unterschied der Projektionen innerhalb einer Kachel nicht sichtbar.
-   Schweiz: swisstopo (frei nutzbar, Quellenangabe), sonst OpenStreetMap über CARTO. */
-const TILE_SRC = {
-  schweiz: { url: (z, x, y) => `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/${z}/${x}/${y}.jpeg`, max: 18, credit: 'Karte: © swisstopo', bounds: [5.7, 10.7, 45.7, 47.95] },
-  osm: { url: (z, x, y) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${devicePixelRatio > 1 ? '@2x' : ''}.png`, max: 19, credit: 'Karte: © OpenStreetMap, © CARTO' },
-};
-const TILE_FROM_DEG = 1.6;   // ab dieser Ausschnittsbreite (Längengrade) erscheinen die Kacheln
-const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
-function updateTiles(svg, v) {
-  if (!svg?.isConnected) return;
-  const M = mapOf(svg.dataset.map), px = svg.getBoundingClientRect().width || 0;
-  v = v || (() => { const a = (svg.getAttribute('viewBox') || '').split(' ').map(Number); return { x: a[0], y: a[1], w: a[2], h: a[3] }; })();
-  const g0 = mapToGeo(v.x, v.y, M), g1 = mapToGeo(v.x + v.w, v.y + v.h, M), span = g1.lon - g0.lon;
-  let layer = svg.querySelector(':scope > g.map-tiles');
-  const credit = svg.parentElement?.querySelector('.map-credit');
-  if (!(span < TILE_FROM_DEG) || !px) { if (layer) layer.style.opacity = 0; if (credit) credit.textContent = credit.dataset.credit; return; }
-  /* Schweizer Karte: swisstopo nur, solange der Ausschnitt in der Schweiz liegt */
-  const ch = TILE_SRC.schweiz.bounds, inCh = M.key === 'schweiz' && g0.lon > ch[0] && g1.lon < ch[1] && g1.lat > ch[2] && g0.lat < ch[3];
-  const src = inCh ? TILE_SRC.schweiz : TILE_SRC.osm;
-  if (!layer) {
-    layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'map-tiles');
-    const base = [...svg.children].filter(el => /(^|\s)ch-/.test(el.getAttribute('class') || '')).pop();
-    base ? base.after(layer) : svg.prepend(layer);
-  }
-  layer.style.opacity = Math.max(0, Math.min(1, (TILE_FROM_DEG - span) / (TILE_FROM_DEG * .45)));
-  if (credit) credit.textContent = src.credit;
-  const z = Math.max(1, Math.min(src.max, Math.ceil(Math.log2(px / span * 360 / 256)))), n = 2 ** z;
-  const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2 * n);
-  const x0 = Math.max(0, tx(g0.lon)), x1 = Math.min(n - 1, tx(g1.lon)), y0 = Math.max(0, ty(Math.min(85, g0.lat))), y1 = Math.min(n - 1, ty(Math.max(-85, g1.lat)));
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 80) return;
-  const want = new Set();
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const key = `${src === TILE_SRC.schweiz ? 'ch' : 'o'}/${z}/${x}/${y}`; want.add(key);
-    if (layer.querySelector(`[data-t="${key}"]`)) continue;
-    const a = geoToMap(tileLat(y, n), x / n * 360 - 180, M), b = geoToMap(tileLat(y + 1, n), (x + 1) / n * 360 - 180, M);
-    const im = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-    im.setAttribute('data-t', key); im.setAttribute('preserveAspectRatio', 'none');
-    /* Kacheln minimal überlappen lassen, damit keine feinen Fugen sichtbar sind */
-    const ov = (b.x - a.x) * .004;
-    im.setAttribute('x', a.x - ov); im.setAttribute('y', a.y - ov); im.setAttribute('width', b.x - a.x + 2 * ov); im.setAttribute('height', b.y - a.y + 2 * ov);
-    im.setAttribute('href', src.url(z, x, y));
-    layer.appendChild(im);
-  }
-  /* Kacheln anderer Ausschnitte erst entfernen, wenn alle neuen geladen sind: so bleibt die Karte beim Zoomen gefüllt */
-  layer._want = want;
-  const sweep = () => {
-    const now = [...layer._want].map(k => layer.querySelector(`[data-t="${k}"]`)).filter(Boolean);
-    if (now.every(im => im._done)) [...layer.children].forEach(im => { if (!layer._want.has(im.dataset.t)) im.remove(); });
-  };
-  [...want].forEach(k => {
-    const im = layer.querySelector(`[data-t="${k}"]`); if (!im) return;
-    layer.appendChild(im);
-    if (!im._bound) { im._bound = true; const done = () => { im._done = true; sweep(); }; im.addEventListener('load', done); im.addEventListener('error', done); }
-  });
-  const old = [...layer.children].filter(im => !want.has(im.dataset.t));
-  if (old.length > 150) old.slice(0, old.length - 80).forEach(im => im.remove());
-  sweep();
-}
 /* Kartenausschnitt: Zoom je nach Karte; die Seitenverhältnisse bleiben immer gleich */
 const mapMinW = M => { M = mapOf(M); return M.w / M.zoom; };
 const fullView = M => { M = mapOf(M); return { x: 0, y: 0, w: M.w, h: M.h }; };
@@ -720,13 +661,13 @@ function zoomMapsToFit(root) {
     const to = svg.dataset.fit.split(' ').map(Number), from = (svg.dataset.at || lastMapFit || svg.getAttribute('viewBox')).split(' ').map(Number);
     svg.dataset.at = lastMapFit = svg.dataset.fit;
     const set = a => svg.setAttribute('viewBox', a.map(n => n.toFixed(4)).join(' '));
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); updateTiles(svg); return; }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { set(to); return; }
     const t0 = performance.now(), dur = 1400;
     const step = now => {
       if (!svg.isConnected) return;
       const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
       set(from.map((f, i) => f + (to[i] - f) * e));
-      if (k < 1) requestAnimationFrame(step); else updateTiles(svg);
+      if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   });
@@ -738,11 +679,8 @@ function attachMapZoom(svg, { view = null, onView = null, onTap = null, pinSel =
   const M = mapOf(svg.dataset.map), MIN = mapMinW(M);
   let v = clampView(view || fullView(M), M), mode = null, start = null, offset = { x: 0, y: 0 };
   const pts = new Map();
-  let tileFrame = 0;
   const apply = () => {
     svg.setAttribute('viewBox', `${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.w.toFixed(4)} ${v.h.toFixed(4)}`); onView?.(v);
-    /* kurz warten, bis Zoomen oder Verschieben ruht: weniger Kachelwechsel, läuft auch in Hintergrund-Tabs */
-    clearTimeout(tileFrame); tileFrame = setTimeout(() => updateTiles(svg, v), 70);
   };
   const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: v.x + (cx - r.left) / r.width * v.w, y: v.y + (cy - r.top) / r.height * v.h }; };
   const zoomAt = (factor, cx, cy) => {
@@ -784,7 +722,6 @@ function attachMapZoom(svg, { view = null, onView = null, onTap = null, pinSel =
   svg.onpointercancel = e => { pts.delete(e.pointerId); if (!pts.size) mode = null; };
   svg.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); };
   const center = f => { const r = svg.getBoundingClientRect(); zoomAt(f, r.left + r.width / 2, r.top + r.height / 2); };
-  if (v.w < M.w - 1) setTimeout(() => updateTiles(svg, v), 0);   // neu gezeichnet, aber noch hineingezoomt
   return { zoomIn: () => center(2), zoomOut: () => center(1 / 2), reset: () => { v = fullView(M); apply(); }, get view() { return v; }, map: M };
 }
 const ICON_PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
@@ -1141,7 +1078,15 @@ const SECTIONS = ['home', 'builder', 'host', 'player', 'screen'];
 function show(which) {
   SECTIONS.forEach(id => $(id).classList.toggle('hidden', id !== which));
   document.body.dataset.mode = which;
+  setBeamerScale();
 }
+/* Beamer: alle vier Schriftstufen und Abstände wachsen mit einem gemeinsamen Faktor (1920 x 1080 entspricht 2.4) */
+function setBeamerScale() {
+  if (document.body.dataset.mode !== 'screen') { document.body.style.removeProperty('--beamer-scale'); return; }
+  const s = Math.max(1.25, Math.min(4.8, Math.min(innerWidth / 1920, innerHeight / 1080) * 2.4));
+  document.body.style.setProperty('--beamer-scale', s.toFixed(3));
+}
+addEventListener('resize', () => setBeamerScale());
 
 /* =========================================================
    Konto
@@ -1190,12 +1135,81 @@ async function createAccount(username, password) {
   if (error) throw new Error(authErrorText(error, 'Konto konnte nicht erstellt werden.'));
   if (!data.session) throw new Error('Konto erstellt, aber Supabase verlangt eine E-Mail-Bestätigung. Im Supabase-Projekt unter Authentication die Option «Confirm email» ausschalten.');
 }
+/* Kopfzeile: rundes Profilbild mit Menü. Konten haben kein Bild, darum der erste Buchstabe des Benutzernamens. */
+const ICON_PERSON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.6" r="3.9" fill="currentColor"/><path d="M4.6 20.2c.9-3.9 3.9-6 7.4-6s6.5 2.1 7.4 6" fill="currentColor"/></svg>';
 function updateAuthUI() {
-  const b = $('accountButton'); if (!b) return;
-  b.textContent = authUser ? 'Abmelden' : 'Anmelden';
-  $('openBuilder')?.classList.toggle('hidden', !authUser);
-  if (!authUser) { isAdmin = false; $('openStats')?.classList.add('hidden'); }
-  else rpc('is_admin', {}).then(v => { isAdmin = !!v; $('openStats')?.classList.toggle('hidden', !isAdmin); }).catch(() => {});
+  if (!$('profileButton')) return;
+  const name = authUser ? accountName() : '';
+  const av = $('profileAvatar');
+  av.classList.toggle('is-signed', !!authUser);
+  av.innerHTML = authUser ? safe((name.trim()[0] || '?').toUpperCase()) : ICON_PERSON;
+  $('profileButton').setAttribute('aria-label', authUser ? `Konto: ${name}` : 'Konto: nicht angemeldet');
+  $('profileName').textContent = name;
+  ['profileName', 'openBuilder', 'profileSep', 'openPassword', 'accountButton'].forEach(id => $(id).classList.toggle('hidden', !authUser));
+  ['menuLogin', 'menuSignup'].forEach(id => $(id).classList.toggle('hidden', !!authUser));
+  /* «Statistik» nur für das Admin-Konto */
+  if (!authUser) { isAdmin = false; $('openStats').classList.add('hidden'); }
+  else { $('openStats').classList.toggle('hidden', !isAdmin); rpc('is_admin', {}).then(v => { isAdmin = !!v; $('openStats').classList.toggle('hidden', !isAdmin); }).catch(() => {}); }
+}
+function profileMenuOpen() { return !$('profileMenu').classList.contains('hidden'); }
+function toggleProfileMenu(open = !profileMenuOpen(), focusFirst = false) {
+  $('profileMenu').classList.toggle('hidden', !open);
+  $('profileButton').setAttribute('aria-expanded', String(open));
+  if (open && focusFirst) [...$('profileMenu').querySelectorAll('.pm-item')].find(b => !b.classList.contains('hidden'))?.focus();
+}
+function bindProfileMenu() {
+  $('profileButton').onclick = e => { e.stopPropagation(); toggleProfileMenu(undefined, e.detail === 0); };
+  /* Schliesst bei Klick ausserhalb, bei Esc und nach der Auswahl */
+  document.addEventListener('pointerdown', e => { if (profileMenuOpen() && !$('profile').contains(e.target)) toggleProfileMenu(false); });
+  $('profileMenu').addEventListener('click', e => { if (e.target.closest('.pm-item')) toggleProfileMenu(false); });
+  $('profileMenu').addEventListener('keydown', e => {
+    const items = [...$('profileMenu').querySelectorAll('.pm-item')].filter(b => !b.classList.contains('hidden'));
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    if (e.key === 'Escape') { e.stopPropagation(); toggleProfileMenu(false); $('profileButton').focus(); }
+  });
+}
+/* Passwort ändern: das aktuelle Passwort wird auf dem Server geprüft (Edge Function change-password),
+   weil Konten keine E-Mail haben und sich Passwörter nicht zurücksetzen lassen. */
+function pwFieldError(id, text = '') { const el = $(id + 'Err'); el.textContent = text; $(id).setAttribute('aria-invalid', text ? 'true' : 'false'); }
+function openPasswordDialog() {
+  if (!authUser) { openAuthModal(); return; }
+  ['pwCurrent', 'pwNew', 'pwNew2'].forEach(id => { $(id).value = ''; pwFieldError(id); });
+  setMsg('pwError'); $('pwSave').disabled = false;
+  $('pwModal').classList.remove('hidden'); setTimeout(() => $('pwCurrent').focus(), 30);
+}
+function closePasswordDialog() { $('pwModal').classList.add('hidden'); }
+async function savePassword() {
+  const cur = $('pwCurrent').value, next = $('pwNew').value, rep2 = $('pwNew2').value;
+  ['pwCurrent', 'pwNew', 'pwNew2'].forEach(id => pwFieldError(id)); setMsg('pwError');
+  let bad = false;
+  if (!cur) { pwFieldError('pwCurrent', 'Bitte das aktuelle Passwort eingeben.'); bad = true; }
+  if (next.length < 6 || next.length > 72) { pwFieldError('pwNew', 'Das neue Passwort muss 6 bis 72 Zeichen lang sein.'); bad = true; }
+  else if (rep2 !== next) { pwFieldError('pwNew2', 'Die neuen Passwörter stimmen nicht überein.'); bad = true; }
+  if (bad) { $(['pwCurrent', 'pwNew', 'pwNew2'].find(id => $(id).getAttribute('aria-invalid') === 'true')).focus(); return; }
+  $('pwSave').disabled = true;
+  try {
+    await ensureDb();
+    const { data } = await db.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) throw new Error('Bitte melde dich nochmals an.');
+    let res;
+    try {
+      res = await fetch(SUPABASE_URL + '/functions/v1/change-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ current: cur, password: next }),
+      });
+    } catch { throw new Error(connectionErrorText()); }
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (r.field === 'current') { pwFieldError('pwCurrent', r.error || 'Das aktuelle Passwort stimmt nicht.'); $('pwCurrent').focus(); return; }
+      if (r.field === 'new') { pwFieldError('pwNew', r.error); $('pwNew').focus(); return; }
+      throw new Error(r.error || 'Das Passwort konnte nicht geändert werden.');
+    }
+    closePasswordDialog(); toast('Passwort geändert');
+  } catch (e) { setMsg('pwError', errText(e)); }
+  finally { $('pwSave').disabled = false; }
 }
 /* =========================================================
    Statistik (nur Admin): Summen pro Tag, ohne Personendaten.
@@ -1244,22 +1258,31 @@ async function openStats() {
 }
 /* Bestätigungsfenster im MOQUIZ-Stil statt der Browser-Pop-ups */
 let dlgResolve = null;
-function askConfirm(text, { ok = 'OK', cancel = 'Abbrechen', danger = false, value = null, edit = false, label = 'Link' } = {}) {
+function askConfirm(text, { ok = 'OK', cancel = 'Abbrechen', danger = false, value = null, edit = false, label = 'Link', detail = '', warn = '', focusCancel = false } = {}) {
   return new Promise(resolve => {
     if (dlgResolve) dlgResolve(false);
     dlgResolve = resolve;
     $('dlgText').textContent = text;
+    $('dlgDetail').textContent = detail; $('dlgDetail').classList.toggle('hidden', !detail);
+    $('dlgWarn').textContent = warn; $('dlgWarn').classList.toggle('hidden', !warn);
     const inp = $('dlgInput'); inp.classList.toggle('hidden', value == null); inp.value = value ?? ''; inp.readOnly = !edit; inp.setAttribute('aria-label', label);
     $('dlgOk').textContent = ok; $('dlgOk').className = 'btn ' + (danger ? 'danger' : 'primary');
     $('dlgCancel').textContent = cancel || ''; $('dlgCancel').classList.toggle('hidden', !cancel);
     $('dlgModal').classList.remove('hidden');
     /* Bei gefährlichen Aktionen liegt der Fokus auf «Abbrechen», damit Enter nichts zerstört */
-    setTimeout(() => { if (value != null) { inp.focus(); inp.select(); } else (danger && cancel ? $('dlgCancel') : $('dlgOk')).focus(); }, 30);
+    setTimeout(() => { if (value != null) { inp.focus(); inp.select(); } else ((danger || focusCancel) && cancel ? $('dlgCancel') : $('dlgOk')).focus(); }, 30);
   });
 }
 function closeDlg(result) { $('dlgModal').classList.add('hidden'); const r = dlgResolve; dlgResolve = null; r?.(result); }
-function openAuthModal(after = null) {
+let authMode = 'login';
+function openAuthModal(after = null, mode = 'login') {
   pendingAfterAuth = after || pendingAfterAuth; setMsg('authError');
+  authMode = mode;
+  $('authTitle').textContent = mode === 'signup' ? 'Konto erstellen' : 'Anmelden';
+  $('authRepeatRow').classList.toggle('hidden', mode !== 'signup');
+  $('authPassword').setAttribute('autocomplete', mode === 'signup' ? 'new-password' : 'current-password');
+  $('authLogin').classList.toggle('primary', mode !== 'signup'); $('authLogin').classList.toggle('secondary', mode === 'signup');
+  $('authSignup').classList.toggle('primary', mode === 'signup'); $('authSignup').classList.toggle('secondary', mode !== 'signup');
   $('authModal').classList.remove('hidden'); setTimeout(() => $('authUsername').focus(), 30);
 }
 function closeAuthModal() { $('authModal').classList.add('hidden'); if (!authUser) pendingAfterAuth = null; }
@@ -1293,7 +1316,7 @@ async function signupAccount() {
   if (!/^[\p{L}\p{N}._ -]+$/u.test(username)) { setMsg('authError', 'Erlaubt sind Buchstaben, Zahlen, Leerzeichen, Punkt, Unterstrich und Bindestrich.'); return; }
   if (password.length < 6) { setMsg('authError', 'Das Passwort muss mindestens 6 Zeichen haben.'); return; }
   /* Tippfehler beim Erstellen abfangen: Passwort zweimal (F4) */
-  if ($('authRepeatRow').classList.contains('hidden')) { $('authRepeatRow').classList.remove('hidden'); $('authPassword2').focus(); setMsg('authError', 'Bitte das Passwort zur Sicherheit wiederholen.'); return; }
+  if ($('authRepeatRow').classList.contains('hidden')) { openAuthModal(null, 'signup'); $('authUsername').value = username; $('authPassword').value = password; $('authRepeatRow').classList.remove('hidden'); $('authPassword2').focus(); setMsg('authError', 'Bitte das Passwort zur Sicherheit wiederholen.'); return; }
   if ($('authPassword2').value !== password) { setMsg('authError', 'Die beiden Passwörter stimmen nicht überein.'); $('authPassword2').focus(); return; }
   setAuthBusy(true);
   try {
@@ -1773,8 +1796,12 @@ function updateTimers() {
   document.querySelectorAll('[data-timer]').forEach(el => {
     el.textContent = buzzWait ? 'Buzz' : formatTime(rem);
     el.classList.toggle('paused', !!roomState?.question_paused);
-    el.closest('.timer-block, .scr-timer-row')?.classList.toggle('no-clock', noClock);
+    el.closest('.timer-block, .scr-timer-row, .ph-timer')?.classList.toggle('no-clock', noClock);
   });
+  /* Handy: Solange der Timer auf das erste ganze Abspielen des Audios wartet, steht noch keine Zeit da */
+  const full = Number(activeQuestion?.duration_seconds) || 0;
+  const audioWait = !!roomState?.question_paused && full > 0 && rem != null && rem >= full;   // Timer noch nie gelaufen
+  document.querySelectorAll('.ph-timer').forEach(el => el.classList.toggle('waiting', audioWait));
   document.querySelectorAll('[data-tbar]').forEach(el => {
     const idle = buzzWait || rem == null || noClock;
     el.classList.toggle('idle', idle);
@@ -1880,7 +1907,7 @@ function podiumHtml() {
   const order = n === 3 ? [2, 1, 3] : n === 2 ? [2, 1] : n === 1 ? [1] : [];
   const rest = teams.slice(3).map(t => `<div class="pr-row"><b class="pr-rank">${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('');
   const k = restN <= 0 ? 1 : restN <= 3 ? .85 : restN <= 8 ? .7 : .58;
-  return `<div class="podium" style="--k:${k};--cols:${n}">${order.map(col).join('')}</div>${rest ? `<div class="podium-rest" style="--n:${restN}">${rest}</div>` : ''}`;
+  return `<div class="podium ${k < .8 ? 'is-dense' : ''}" style="--k:${k};--cols:${n}">${order.map(col).join('')}</div>${rest ? `<div class="podium-rest ${restN > 6 ? 'is-dense' : ''}" style="--n:${restN}">${rest}</div>` : ''}`;
 }
 function nextPodium() { if (!podiumDone()) setUi({ podiumStep: Math.min(podiumSlots(), (ui.podiumStep ?? 0) + 1) }); }
 function rowsForQuestion(q) {
@@ -1930,7 +1957,7 @@ function renderTeamList() {
   if (sig !== renderTeamList.sig) { renderTeamList.sig = sig; if (historyOpen()) loadHistory(); else historyLog = null; }
   const q = activeQuestion, turnId = q && roomState?.active_question_id === q.id && qType(q) === 'team' ? roomState.active_team_id : null;
   $('hostTeams').classList.toggle('is-dense', teams.length > 8);
-  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><span class="tr-name">${teamBadge(t)}</span><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="${safe(t.name)}: 100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="${safe(t.name)}: 100 Punkte geben">+100</button></span><span class="team-manage"><button class="icon-btn" onclick="renameTeam('${t.id}')" aria-label="${safe(t.name)} umbenennen" title="Umbenennen">${ICON_EDIT}</button><button class="icon-btn danger" onclick="removeTeam('${t.id}')" aria-label="${safe(t.name)} entfernen" title="Entfernen">${ICON_TRASH}</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
+  setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><button type="button" class="tr-name" data-team-menu="${t.id}" aria-haspopup="menu" aria-expanded="false" aria-label="${safe(t.name)}: Umbenennen oder Entfernen">${teamBadge(t)}</button><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="${safe(t.name)}: 100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="${safe(t.name)}: 100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
 function joinPanelHtml() {
   return `<div class="card join-panel">
@@ -1939,7 +1966,7 @@ function joinPanelHtml() {
       <div class="qr-box">${qrSvg(joinUrl())}</div>
       <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
     </div>
-    <div class="toolbar" style="margin-top:16px"><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
+    <div class="toolbar" style="margin-top:var(--space-4)"><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
   </div>`;
 }
 /* Aus der Quizübersicht «Spielen» (F33): Raum eröffnen, das gewählte Quiz steht in der Lobby zuoberst */
@@ -1956,7 +1983,7 @@ function renderHostLobby() {
     : `<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>`;
   setHtml('hostLobby', `<div class="lobby-grid">${joinPanelHtml()}
     <div class="card"><div class="eyebrow"><span class="step-no">3</span>Quiz wählen und starten</div>${list}
-      <div class="toolbar" style="margin-top:14px"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button></div>
+      <div class="toolbar" style="margin-top:var(--space-4)"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button></div>
     </div><div class="card teams-card" id="teamsCard"></div></div>`);
   renderTeamsCard();
   if (authUser && !renderHostLobby.loaded) { renderHostLobby.loaded = true; loadQuizSets().then(() => render()).catch(e => setMsg('hostError', errText(e))); }
@@ -2072,7 +2099,7 @@ function renderHostFinal() {
   const f = ui.final; const teams = sortedTeams(); const ready = new Set(f.ready || []);
   setHtml('hostFinal', `<div class="question-stage is-final">
     <div class="question-meta"><div class="chips"><span class="chip ink">Finalrunde</span><span class="chip">${safe(f.category || '')}</span></div></div>
-    <div class="question-prompt" style="margin-top:22px">Kategorie: ${safe(f.category || '')}</div>
+    <div class="question-prompt" style="margin-top:var(--space-5)">Kategorie: ${safe(f.category || '')}</div>
     <p class="center">Die Teams setzen jetzt auf dem Handy ihren Einsatz. Danach startest du die Frage. ${ready.size} von ${teams.length} sind bereit.</p>
     <div class="wager-list">${teams.map(t => `<div class="wager-row">${teamBadge(t)}<span class="small"><b>${t.score}</b> Punkte · ${ready.has(t.id) ? `Einsatz <b>${hostWagers[t.id] ?? 0}</b>` : 'setzt noch …'}</span></div>`).join('')}</div>
     <div class="question-controls"><div class="toolbar"><button class="btn primary" onclick="startFinalQuestion()">Frage starten</button><button class="btn ghost" onclick="cancelFinal()">Abbrechen</button></div></div>
@@ -2081,12 +2108,12 @@ function renderHostFinal() {
 function renderHostPodium() {
   if (ui.recap) {
     setHtml('hostPodium', `<div class="card"><h2 class="center">Rückblick</h2>${recapHtml({ forScreen: false })}
-      <div class="toolbar" style="justify-content:center;margin-top:22px"><button class="btn" onclick="hideRecap()">Zurück zur Siegerehrung</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
+      <div class="toolbar" style="justify-content:center;margin-top:var(--space-5)"><button class="btn" onclick="hideRecap()">Zurück zur Siegerehrung</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
     return;
   }
   const placeLeft = podiumSlots() - (ui.podiumStep ?? 99), nextLabel = placeLeft === 1 ? 'Sieg auflösen' : `Platz ${placeLeft} zeigen`;
   setHtml('hostPodium', `<div class="card"><h2 class="center">Siegerehrung</h2>${podiumHtml()}
-    <div class="toolbar" style="justify-content:center;margin-top:22px">${podiumDone() ? '<button class="btn primary" onclick="showRecap()">Rückblick zeigen</button>' : `<button class="btn yellow" id="podiumNext" onclick="nextPodium()">${nextLabel}</button>`}<button class="btn" onclick="hidePodium()">Zurück zum Spiel</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
+    <div class="toolbar" style="justify-content:center;margin-top:var(--space-5)">${podiumDone() ? '<button class="btn primary" onclick="showRecap()">Rückblick zeigen</button>' : `<button class="btn yellow" id="podiumNext" onclick="nextPodium()">${nextLabel}</button>`}<button class="btn" onclick="hidePodium()">Zurück zum Spiel</button><button class="btn red" onclick="leaveHostConfirm()">Raum schliessen</button></div></div>`);
 }
 
 /* Rückblick: Punkteverlauf und Auszeichnungen (vom Host berechnet und an alle verteilt) */
@@ -2134,7 +2161,7 @@ function awardHtml(a) {
 function recapHtml({ forScreen }) {
   const r = ui.recap;
   const legend = r.series.map((s, i) => `<span class="legend-item"><i style="background:${LINE_COLORS[i % LINE_COLORS.length]}"></i>${teamBadge(getTeam(s.id))}<b>${getTeam(s.id)?.score ?? ''}</b></span>`).join('');
-  return `<div class="recap ${forScreen ? 'is-screen' : ''}">
+  return `<div class="recap ${forScreen ? 'is-screen' : ''} ${r.series.length > 8 ? 'is-dense' : ''}">
     <div class="recap-chart-wrap"><h3>Punkteverlauf über ${plural(r.n, 'Frage', 'Fragen')}</h3>${recapChart(r, forScreen)}<div class="legend">${legend}</div></div>
     <div class="awards">${r.awards.map(awardHtml).join('') || '<p class="muted">Für Auszeichnungen wurden noch zu wenige Fragen gespielt.</p>'}</div>
   </div>`;
@@ -2161,7 +2188,7 @@ function renderScreen() {
   $('scrTools').classList.toggle('attn', Sfx.enabled && !Sfx.running);
   let html;
   if (!roomState) html = screenMessage('Verbinde …');
-  else if (ui.podium) html = ui.recap ? `<div class="scr-big-center" style="justify-content:flex-start"><h1 style="margin-top:1vh">Rückblick</h1>${recapHtml({ forScreen: true })}</div>` : screenPodium();
+  else if (ui.podium) html = ui.recap ? `<div class="scr-big-center" style="justify-content:flex-start"><h1 style="margin-top:calc(var(--space-2) * var(--beamer-scale))">Rückblick</h1>${recapHtml({ forScreen: true })}</div>` : screenPodium();
   else if (!roomState.quiz_set_id || ui.showJoin) html = screenLobby();
   else if (roomState.active_question_id && activeQuestion) html = screenQuestion();
   else if (ui.final?.stage === 'wager') html = screenFinalWager();
@@ -2193,7 +2220,7 @@ function screenBoard() {
 function screenRanking() {
   const teams = sortedTeams(); const max = Math.max(1, ...teams.map(t => t.score));
   const two = teams.length > 8, rows = two ? Math.ceil(teams.length / 2) : Math.max(1, teams.length);
-  return `<div class="scr-rank ${two ? 'is-two' : ''}" style="--rows:${rows}"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
+  return `<div class="scr-rank ${two ? 'is-two' : ''} ${rows > 8 ? 'is-dense' : ''}" style="--rows:${rows}"><h2>Rangliste</h2><div class="scr-rank-list">${teams.map(t => `<div class="scr-rank-row"><span class="bar" style="width:${Math.max(0, t.score) / max * 100}%"></span><b>${rankOf(t.id)}.</b>${teamBadge(t)}<span class="score">${t.score}</span></div>`).join('') || '<p>Noch keine Teams.</p>'}</div></div>`;
 }
 let screenEnterQ = null;
 function screenQuestion() {
@@ -2240,7 +2267,7 @@ function screenQuestion() {
   /* Buzzer auf dem Beamer: kleine Statuszeile mit Punkt statt grossem Knopf */
   const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}"><i aria-hidden="true"></i><span>${status || (roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer zu')}</span></div>`
     : timerDone ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
-  return `<div class="scr-q ${enter ? 'is-enter' : ''} ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
+  return `<div class="scr-q ${enter ? 'is-enter' : ''} ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''} ${rowsN >= 3 || cols >= 5 ? 'is-dense' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
     <div class="chips">${questionBadges(q)}</div>
     <div class="scr-q-main">
     <div class="scr-prompt">${safe(promptText(q))}</div>
@@ -2318,12 +2345,12 @@ function screenTempoQuestion(q, rows, showAnswers, solShown, status, winner) {
 }
 function screenFinalWager() {
   const ready = new Set(ui.final.ready || []);
-  return `<div class="scr-big-center"><span class="chip ink" style="font-size:clamp(14px,1.3vw,24px)">Finalrunde</span><h1>${safe(ui.final.category || 'Finale')}</h1>
+  return `<div class="scr-big-center"><span class="chip ink">Finalrunde</span><h1>${safe(ui.final.category || 'Finale')}</h1>
     <div class="sub">Setzt jetzt euren Einsatz auf dem Handy.</div>
     <div class="scr-teams"><div class="chips" style="justify-content:center">${sortedTeams().map(t => `<span class="tchip" style="${ready.has(t.id) ? '' : 'opacity:.45'}">${teamBadge(t)}${ready.has(t.id) ? '&nbsp;✓' : ''}</span>`).join('')}</div></div></div>`;
 }
 function screenPodium() {
-  return `<div class="scr-big-center" style="justify-content:flex-start"><h1 style="margin-top:2vh">Siegerehrung</h1>${podiumHtml()}</div>`;
+  return `<div class="scr-big-center" style="justify-content:flex-start"><h1 style="margin-top:calc(var(--space-4) * var(--beamer-scale))">Siegerehrung</h1>${podiumHtml()}</div>`;
 }
 
 /* =========================================================
@@ -2335,7 +2362,9 @@ function renderPlayer() {
   if (me) {
     setHtml('playerTeam', teamBadge(me));
     $('playerScore').textContent = String(me.score).replace('-', '−') + ' Punkte';
-    const r = rankOf(me.id); $('playerRank').textContent = teamsState.length > 1 && teamsState.some(t => t.score !== 0) ? `Platz ${r} von ${teamsState.length}` : '';
+    /* Platzierung nur, solange der Host die Rangliste zeigt (oder bei der Siegerehrung) */
+    const r = rankOf(me.id), rankShown = ui.ranking || ui.podium;
+    $('playerRank').textContent = rankShown && teamsState.length > 1 && teamsState.some(t => t.score !== 0) ? `Platz ${r} von ${teamsState.length}` : '';
   }
   let html, cls = '';
   if (!roomState) html = `<div class="waiting">Verbinde …</div>`;
@@ -2345,8 +2374,8 @@ function renderPlayer() {
   else if (!roomState.quiz_set_id) html = playerLobby();
   else html = playerBoardWait();
   const inQuestion = !!(roomState?.active_question_id && activeQuestion);
-  /* Dünner Zeitbalken ganz oben, ohne Zahlen (wer den Beamer nicht sieht, merkt so, wie viel Zeit bleibt) */
-  if (inQuestion && !isChain(activeQuestion) && !introPending(activeQuestion) && !roomState.question_revealed) html = `<div class="ph-time" data-tbar aria-hidden="true"><i></i></div>` + html;
+  /* Zeitbalken mit Restzeit zentriert darunter (wer den Beamer nicht sieht, merkt so, wie viel Zeit bleibt) */
+  if (inQuestion && !isChain(activeQuestion) && !introPending(activeQuestion) && !roomState.question_revealed) html = `<div class="ph-timer" aria-hidden="true"><div class="ph-time" data-tbar><i></i></div><div class="ph-clock" data-timer></div></div>` + html;
   $('player').classList.toggle('in-question', playerFootHidden());
   /* Weiteres Handy: nur vor Spielbeginn, im Spiel dort, wo es zählt (Aufzählen vor dem Start) */
   $('addPhone').classList.toggle('hidden', !!roomState?.quiz_set_id);
@@ -2403,7 +2432,7 @@ function playerWager() {
     <div class="wager-value"><span id="wagerOut">${w}</span> Punkte</div>
     <input type="range" id="wagerRange" min="0" max="${maxW}" step="1" value="${w}" aria-label="Einsatz">
     <div class="wager-quick"><button class="btn ghost smallbtn" data-w="0">Nichts</button><button class="btn ghost smallbtn" data-w="${Math.round(maxW / 2)}">Hälfte</button><button class="btn ghost smallbtn" data-w="${maxW}">Alles</button></div>
-    <button class="btn primary big full" id="wagerSubmit" style="margin-top:12px">${myWager == null ? 'Einsatz setzen' : 'Einsatz ändern'}</button>
+    <button class="btn primary big full" id="wagerSubmit" style="margin-top:var(--space-3)">${myWager == null ? 'Einsatz setzen' : 'Einsatz ändern'}</button>
     ${myWager != null ? `<div class="submitted">Einsatz gesetzt: ${myWager} Punkte</div>` : ''}`;
 }
 function playerQuestion() {
@@ -2438,7 +2467,7 @@ function playerQuestion() {
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">Zuerst gebuzzert: ${safe(teamLabel(winner))}</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
   if (qType(q) === 'team' && roomState.active_team_id !== current.teamId) return body + (solShown ? '' : `<div class="waiting">Am Zug: ${safe(teamLabel(getTeam(roomState.active_team_id)))}</div>`) + solution;
   if (introPending(q) && !mySubmission) return body + `<p class="intro-howto">${safe(introText(q))}</p>${parseList(q.prompt) && !isChain(q) ? `<button class="btn secondary intro-phone" id="introAddPhone" type="button" onclick="openTeamPhone()">Weiteres Handy verbinden</button>` : ''}<div class="status-big muted">Gleich geht es los</div>`;
-  if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:6px"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
+  if (isFinalActive()) body += `<div class="chips" style="justify-content:center;margin-bottom:var(--space-2)"><span class="chip">Euer Einsatz: ${myWager ?? 0}</span></div>`;
   if (mySubmission && lq) {
     const r = ui.list?.qid === q.id ? ui.list.res[current.teamId] : null;
     return body + `<div class="submitted ${myGrade()}">${r && solShown ? `<strong>${r.n} ${r.n === 1 ? 'Antwort' : 'Antworten'} erkannt</strong>${listChips(r)}` : `<div class="lchips">${listEntries(answerOnly(mySubmission.answer_text)).map(t => `<span class="lchip">${safe(t)}</span>`).join('')}</div>`}</div>`;
@@ -2461,9 +2490,9 @@ function playerQuestion() {
   else if (isAngle(q)) body += angleGameHtml();
   else if (isPin(q)) body += pinGameHtml();
   else if (mc) body += mcGrid(mc, { buttons: true });
-  else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen"><svg class="ico-plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:12px">Fertig, abgeben</button></div>`;
-  else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Tipp abgeben</button></div>`;
-  else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:10px">Antwort abschicken</button></div>`;
+  else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen"><svg class="ico-plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:var(--space-3)">Fertig, abgeben</button></div>`;
+  else if (est) body += `<div class="answerbox est-box"><div class="est-input"><input id="playerAnswer" type="text" inputmode="decimal" autocomplete="off" placeholder="Zahl" enterkeyhint="send" aria-label="Euer Tipp${est.unit ? ' in ' + safe(est.unit) : ''}"></div><button id="submitAnswer" class="btn primary big full" style="margin-top:var(--space-3)">Tipp abgeben</button></div>`;
+  else body += `<div class="answerbox"><textarea id="playerAnswer" rows="3" placeholder="Antwort eingeben …" enterkeyhint="send" aria-label="Antwort"></textarea><button id="submitAnswer" class="btn primary big full" style="margin-top:var(--space-3)">Antwort abschicken</button></div>`;
   return body + solution;
 }
 /* =========================================================
@@ -2630,7 +2659,7 @@ function bindPinGame() {
   });
   bindZoomButtons($('pinWrap'), ctl);
   /* Gespeicherten Ausschnitt und Nadel wiederherstellen */
-  const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(4)} ${v0.y.toFixed(4)} ${v0.w.toFixed(4)} ${v0.h.toFixed(4)}`); syncZoomButtons($('pinWrap'), v0); updateTiles(svg, v0);
+  const v0 = ctl.view; svg.setAttribute('viewBox', `${v0.x.toFixed(4)} ${v0.y.toFixed(4)} ${v0.w.toFixed(4)} ${v0.h.toFixed(4)}`); syncZoomButtons($('pinWrap'), v0);
   if (pinDraft?.qid === q.id) { redraw(v0); $('pinSubmit').disabled = false; $('pinHelp').textContent = PIN_HELP_SET; }
   $('pinSubmit').onclick = () => { if (pinDraft?.qid !== q.id) return; submitCurrentAnswer(false, geoText(pinDraft.lat, pinDraft.lon)); };
 }
@@ -3288,11 +3317,11 @@ async function runDrawShow(show, teams) {
   for (let r = 0; r < maxM; r++) for (let ti = 0; ti < k; ti++) { const x = names.find(n => n.ti === ti && n.mi === r); if (x) order.push(x); }
   const n = names.length, pool = shuffled(names.map((x, i) => i));
   const cols = k <= 4 ? k : k <= 8 ? Math.ceil(k / 2) : Math.ceil(k / 3), rowsK = Math.ceil(k / cols);
-  const chipVh = n <= 8 ? 4.4 : n <= 16 ? 3.6 : n <= 30 ? 2.9 : 2.3;
-  const slotVh = Math.min(3.4, (40 / rowsK - 2.5) / (maxM * 1.5 + 1.9));
+  const lv = n => `calc(var(--text-${n}) * var(--beamer-scale))`;
+  const chipLv0 = n <= 8 ? 2 : n <= 30 ? 3 : 4, slotLv0 = maxM * rowsK <= 6 ? 2 : maxM * rowsK <= 12 ? 3 : 4;
   const el = document.createElement('div');
   el.id = 'drawShow'; el.className = 'ds'; el.setAttribute('aria-hidden', 'true');
-  el.style.cssText = `--chip:${chipVh}vh;--slot:${slotVh.toFixed(2)}vh;--cols:${cols}`;
+  el.style.cssText = `--chip:${lv(chipLv0)};--slot:${lv(slotLv0)};--slot-title:${lv(Math.max(1, slotLv0 - 1))};--cols:${cols}`;
   el.innerHTML = `<div class="ds-head"><img class="ds-logo" src="/brand/moquiz-logo.svg" alt="" width="489" height="181">
       <h1 class="ds-title">Die Teams werden ausgelost</h1><p class="ds-sub">${plural(n, 'Name', 'Namen')}, ${plural(k, 'Team', 'Teams')}</p></div>
     <div class="ds-pool">${pool.map(i => `<span class="ds-chip" data-i="${i}">${safe(names[i].name)}</span>`).join('')}</div>
@@ -3304,11 +3333,12 @@ async function runDrawShow(show, teams) {
   const live = () => !show.dead && drawShow === show && el.isConnected;
   /* Passt alles? Sonst Schrift verkleinern, bis Lostopf und Teams ins Bild passen */
   const poolEl = el.querySelector('.ds-pool'), teamsEl = el.querySelector('.ds-teams');
-  const fit = (box, prop, v) => { for (let i = 0; i < 12 && box.scrollHeight > box.clientHeight + 1; i++) { v *= .9; el.style.setProperty(prop, v.toFixed(2) + 'vh'); } return v; };
-  const chipEnd = fit(poolEl, '--chip', chipVh); fit(teamsEl, '--slot', slotVh);
-  /* Zu Beginn füllt der Lostopf die ganze Bühne, mit grösseren Namen */
-  el.classList.add('is-pool'); el.style.setProperty('--chip', Math.min(6.6, chipEnd * 1.55).toFixed(2) + 'vh');
-  fit(poolEl, '--chip', Math.min(6.6, chipEnd * 1.55));
+  /* Passt es nicht, eine Stufe kleiner (höchstens bis Stufe 4) */
+  const fit = (box, prop, n) => { while (n < 4 && box.scrollHeight > box.clientHeight + 1) { n++; el.style.setProperty(prop, lv(n)); if (prop === '--slot') el.style.setProperty('--slot-title', lv(Math.max(1, n - 1))); } return n; };
+  const chipEnd = fit(poolEl, '--chip', chipLv0); fit(teamsEl, '--slot', slotLv0);
+  /* Zu Beginn füllt der Lostopf die ganze Bühne, mit grösseren Namen (eine Stufe grösser) */
+  el.classList.add('is-pool'); el.style.setProperty('--chip', lv(Math.max(1, chipEnd - 1)));
+  fit(poolEl, '--chip', Math.max(1, chipEnd - 1));
 
   /* 1. Auftritt: Titel, dann purzeln die Namen in den Lostopf */
   el.classList.add('is-in');
@@ -3328,7 +3358,7 @@ async function runDrawShow(show, teams) {
   }
   /* Bühne frei: Der Lostopf rückt nach oben und wird kleiner, die Teamkarten steigen auf */
   { const cur = $$('.ds-chip'), before = cur.map(x => x.getBoundingClientRect());
-    el.classList.remove('is-pool'); el.style.setProperty('--chip', chipEnd.toFixed(2) + 'vh');
+    el.classList.remove('is-pool'); el.style.setProperty('--chip', lv(chipEnd));
     cur.forEach((x, i) => { const a = before[i], b = x.getBoundingClientRect();
       x.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 700, easing: 'cubic-bezier(.5,0,.2,1)' }); });
     playFx('whoosh'); }
@@ -3701,8 +3731,38 @@ function fromStoredQuestion(q) {
   else if (q.image_url) base.format = 'image';
   return base;
 }
-function markDirty(v = true) { builderDirty = v; $('dirtyNote').classList.toggle('hidden', !v); if (v) saveDraftSoon(); else dropDraft(); }
-function resetDirty() { builderDirty = false; $('dirtyNote').classList.add('hidden'); }
+function markDirty(v = true) { builderDirty = v; $('dirtyNote').classList.toggle('hidden', !v); $('saveQuiz')?.classList.toggle('is-dirty', !!v); if (v) { saveDraftSoon(); recordEdit(); } else dropDraft(); }
+/* Rückgängig und Wiederholen im Editor: bis 50 Schritte pro Editor-Sitzung. Schnell aufeinanderfolgende
+   Änderungen (Tippen) zählen als ein Schritt. Dateien (File) werden nicht kopiert, nur weitergereicht. */
+const HIST_MAX = 50, HIST_GAP = 800;
+let histUndo = [], histRedo = [], histCur = null, histAt = 0, histMuted = false;
+function cloneBoard(v) {
+  if (Array.isArray(v)) return v.map(cloneBoard);
+  if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) { const o = {}; for (const k in v) o[k] = cloneBoard(v[k]); return o; }
+  return v;
+}
+function resetHistory() { histUndo = []; histRedo = []; histCur = builderState ? cloneBoard(builderState) : null; histAt = 0; syncHistoryButtons(); }
+function recordEdit() {
+  if (histMuted || !builderState || !histCur) return;
+  const now = Date.now();
+  if (now - histAt > HIST_GAP) { histUndo.push(histCur); if (histUndo.length > HIST_MAX) histUndo.shift(); }
+  histAt = now; histRedo = []; histCur = cloneBoard(builderState); syncHistoryButtons();
+}
+function syncHistoryButtons() {
+  if (!$('undoEdit')) return;
+  $('undoEdit').disabled = !histUndo.length; $('redoEdit').disabled = !histRedo.length;
+}
+function stepHistory(dir) {
+  const from = dir < 0 ? histUndo : histRedo, to = dir < 0 ? histRedo : histUndo;
+  if (!from.length || !builderState) return;
+  to.push(cloneBoard(builderState));
+  const s = from.pop(), keep = { id: builderState.id, _serverAt: builderState._serverAt };
+  builderState = Object.assign(cloneBoard(s), keep); histCur = cloneBoard(builderState); histAt = 0;
+  $('quizTitle').value = builderState.title || '';
+  histMuted = true; try { renderCategoryEditors(); markDirty(true); } finally { histMuted = false; }
+  syncHistoryButtons(); toast(dir < 0 ? 'Rückgängig gemacht' : 'Wiederholt');
+}
+function resetDirty() { builderDirty = false; $('dirtyNote').classList.add('hidden'); $('saveQuiz').classList.remove('is-dirty'); }
 /* Entwurf: Änderungen im Editor landen laufend im Browser, damit ein Absturz oder ein versehentliches
    Schliessen nichts kostet. Neue, noch nicht hochgeladene Bild- und Audiodateien gehören nicht dazu. */
 const draftKey = () => `moquizDraft:${authUser?.id || 'gast'}:${builderState?.id || 'neu'}`;
@@ -3717,11 +3777,50 @@ function dropDraft(key = builderState ? draftKey() : null) { clearTimeout(saveDr
 async function offerDraft() {
   let d = null; try { d = JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch { /* egal */ }
   if (!d?.state?.categories?.length || Date.now() - d.t > 14 * 864e5) return;
-  const when = new Date(d.t).toLocaleString('de-CH', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
-  if (await askConfirm(`Es gibt einen ungespeicherten Entwurf vom ${when}. Wiederherstellen?`, { ok: 'Wiederherstellen', cancel: 'Verwerfen' })) {
-    builderState = { ...d.state, id: builderState.id }; builderOpen = new Set(); builderCatOpen = new Set([0]);
-    openBuilderEditor(); markDirty(true);
+  const fmt = t => new Date(t).toLocaleString('de-CH', { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const serverAt = builderState._serverAt ? Date.parse(builderState._serverAt) : null;
+  /* Ist die Version auf dem Server neuer als der Entwurf (z.B. auf einem anderen Gerät gespeichert), warnt der Dialog
+     deutlich, und die vorausgewählte Schaltfläche behält die Version auf dem Server */
+  const newer = serverAt != null && serverAt > d.t;
+  const detail = `Entwurf zuletzt geändert: ${fmt(d.t)}\nVersion auf dem Server: ${serverAt != null ? fmt(serverAt) : 'noch nie gespeichert'}`;
+  const keep = await askConfirm('Es gibt einen nicht gespeicherten Entwurf für dieses Quiz. Wiederherstellen?', newer
+    ? { detail, warn: 'Achtung: Die Version auf dem Server ist neuer als dieser Entwurf. Wer den Entwurf wiederherstellt und speichert, überschreibt die neuere Version.', ok: 'Entwurf trotzdem wiederherstellen', cancel: 'Version auf dem Server behalten', focusCancel: true }
+    : { detail, ok: 'Wiederherstellen', cancel: 'Verwerfen' });
+  if (keep) {
+    builderState = { ...d.state, id: builderState.id, _serverAt: builderState._serverAt }; builderOpen = new Set(); builderCatOpen = new Set([0]);
+    openBuilderEditor(); histMuted = true; markDirty(true); histMuted = false;
   } else dropDraft();
+}
+/* Versionen auf dem Server: vor jedem Speichern legt die Datenbank den bisherigen Stand ab (30 pro Quiz) */
+const fmtStamp = t => new Date(t).toLocaleString('de-CH', { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+let versionsFocus = null;
+async function openVersions() {
+  versionsFocus = document.activeElement;
+  $('versionsModal').classList.remove('hidden'); setMsg('versionsError');
+  const list = $('versionsList');
+  if (!builderState?.id) { list.innerHTML = '<p class="muted">Dieses Quiz ist noch nicht gespeichert. Versionen entstehen ab dem zweiten Speichern.</p>'; $('closeVersions').focus(); return; }
+  list.innerHTML = '<p class="muted">Lade …</p>'; $('closeVersions').focus();
+  try {
+    const vs = await rpc('list_quiz_versions', { p_quiz_set_id: builderState.id });
+    list.innerHTML = vs.length ? `<ul class="version-rows">${vs.map(v => `<li class="version-row">
+        <div class="version-meta"><b>${safe(fmtStamp(v.created_at))}</b><span>${safe(v.title)}</span><span class="muted">${plural(v.categories, 'Kategorie', 'Kategorien')}, ${plural(v.questions, 'Frage', 'Fragen')}</span></div>
+        <button class="btn secondary" type="button" data-restore="${safe(v.id)}" data-when="${safe(fmtStamp(v.created_at))}">Wiederherstellen</button>
+      </li>`).join('')}</ul>`
+      : '<p class="muted">Noch keine Versionen. Beim nächsten Speichern wird der jetzige Stand auf dem Server als erste Version abgelegt.</p>';
+    list.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => restoreVersion(b.dataset.restore, b.dataset.when));
+  } catch (e) { list.innerHTML = ''; setMsg('versionsError', errText(e)); }
+}
+function closeVersions() { $('versionsModal').classList.add('hidden'); versionsFocus?.focus?.(); }
+async function restoreVersion(vid, when) {
+  const ok = await askConfirm(`Version vom ${when} wiederherstellen?`, {
+    detail: 'Der aktuelle Stand auf dem Server wird vorher selbst als Version abgelegt. So lässt sich auch das Wiederherstellen rückgängig machen.',
+    warn: builderDirty ? 'Nicht gespeicherte Änderungen im Editor gehen dabei verloren.' : '', ok: 'Wiederherstellen', cancel: 'Abbrechen', focusCancel: true });
+  if (!ok) return;
+  try {
+    await rpc('restore_quiz_version', { p_quiz_set_id: builderState.id, p_version_id: vid });
+    dropDraft(); boardQuizId = null; closeVersions();
+    const id = builderState.id; await editQuiz(id, { noDraft: true }); toast('Version wiederhergestellt');
+  } catch (e) { setMsg('versionsError', errText(e)); }
 }
 /* Meldung mit «Rückgängig» (z.B. nach dem Löschen einer Frage) */
 function undoToast(text, onUndo, ms = 6000) {
@@ -3746,19 +3845,74 @@ async function renderQuizLibrary() {
   setMsg('libraryError');
   try { await loadQuizSets(); } catch (e) { setMsg('libraryError', errText(e)); return; }
   $('quizLibrary').innerHTML = quizSets.length
-    ? quizSets.map(q => `<div class="library-item"><div><strong>${safe(q.title)}</strong></div><div class="library-actions"><button class="btn yellow smallbtn" onclick="playQuiz('${q.id}')">Spielen</button><button class="btn secondary smallbtn" onclick="editQuiz('${q.id}')">Bearbeiten</button><button class="btn ghost smallbtn" onclick="duplicateQuiz('${q.id}')">Kopieren</button><button class="btn ghost smallbtn lib-delete" onclick="deleteQuiz('${q.id}')">Löschen</button></div></div>`).join('')
+    ? quizSets.map(q => `<article class="library-item">
+        <h3 class="lib-title" title="${safe(q.title)}">${safe(q.title)}</h3>
+        <div class="library-actions">
+          <button class="btn yellow" type="button" onclick="playQuiz('${q.id}')">Spielen</button>
+          <button class="btn secondary" type="button" onclick="editQuiz('${q.id}')">Bearbeiten</button>
+          <div class="lib-more-wrap">
+            <button class="btn ghost lib-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Weitere Aktionen für ${safe(q.title)}">⋯</button>
+            <div class="lib-menu profile-menu hidden" role="menu">
+              <button class="pm-item" role="menuitem" type="button" onclick="duplicateQuiz('${q.id}')">Kopieren</button>
+              <button class="pm-item lib-delete" role="menuitem" type="button" onclick="deleteQuiz('${q.id}')">Löschen</button>
+            </div>
+          </div>
+        </div>
+      </article>`).join('')
     : '<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>';
 }
+/* Teamzeile in der Host-Steuerung: Klick auf den Namen öffnet «Umbenennen» und «Entfernen».
+   Das Menü hängt am body, damit es nicht in der scrollenden Teamliste abgeschnitten wird. */
+function closeTeamMenu(focusBack = false) {
+  const m = document.getElementById('teamMenu'); if (!m) return;
+  const btn = document.querySelector(`[data-team-menu="${m.dataset.team}"]`);
+  m.remove(); if (btn) { btn.setAttribute('aria-expanded', 'false'); if (focusBack) btn.focus(); }
+}
+function openTeamMenu(btn, viaKey) {
+  const id = btn.dataset.teamMenu, again = document.getElementById('teamMenu')?.dataset.team === id;
+  closeTeamMenu(); if (again) return;
+  const m = document.createElement('div');
+  m.id = 'teamMenu'; m.className = 'profile-menu team-menu'; m.setAttribute('role', 'menu'); m.dataset.team = id;
+  m.innerHTML = `<button type="button" class="pm-item" role="menuitem" data-act="rename">Umbenennen</button><button type="button" class="pm-item pm-danger" role="menuitem" data-act="remove">Entfernen</button>`;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), mh = m.offsetHeight, mw = m.offsetWidth;
+  const top = r.bottom + 4 + mh > innerHeight - 8 ? r.top - 4 - mh : r.bottom + 4;
+  m.style.top = Math.max(8, top) + 'px'; m.style.left = Math.max(8, Math.min(r.left, innerWidth - mw - 8)) + 'px';
+  btn.setAttribute('aria-expanded', 'true');
+  m.onclick = ev => { const a = ev.target.closest('[data-act]'); if (!a) return; closeTeamMenu(); a.dataset.act === 'rename' ? renameTeam(id) : removeTeam(id); };
+  if (viaKey) m.querySelector('.pm-item').focus();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-team-menu]');
+  if (b) { openTeamMenu(b, e.detail === 0); return; }
+  if (!e.target.closest('#teamMenu')) closeTeamMenu();
+});
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('teamMenu')) return;
+  if (e.key === 'Escape') { e.stopPropagation(); closeTeamMenu(true); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const its = [...document.querySelectorAll('#teamMenu .pm-item')], k = its.indexOf(document.activeElement); its[(k + (e.key === 'ArrowDown' ? 1 : its.length - 1)) % its.length].focus(); e.preventDefault(); }
+}, true);
+addEventListener('scroll', () => closeTeamMenu(), true);
+/* «⋯»-Menü in «Meine Quizzes»: öffnet per Klick, schliesst bei Klick ausserhalb, Esc und nach der Auswahl */
+function closeLibMenus(except = null) {
+  document.querySelectorAll('.lib-menu:not(.hidden)').forEach(m => { if (m !== except) { m.classList.add('hidden'); m.previousElementSibling?.setAttribute('aria-expanded', 'false'); } });
+}
+document.addEventListener('click', e => {
+  const more = e.target.closest('.lib-more');
+  if (more) { const menu = more.nextElementSibling, open = menu.classList.contains('hidden'); closeLibMenus(menu); menu.classList.toggle('hidden', !open); more.setAttribute('aria-expanded', String(open)); if (open && e.detail === 0) menu.querySelector('.pm-item')?.focus(); return; }
+  if (e.target.closest('.lib-menu .pm-item') || !e.target.closest('.lib-menu')) closeLibMenus();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.lib-menu:not(.hidden)')) { const m = document.querySelector('.lib-menu:not(.hidden)'); closeLibMenus(); m.previousElementSibling?.focus(); } });
 function startNewQuiz() {
   if (!requireAccount(startNewQuiz)) return;
   builderState = { id: null, title: '', categories: templateBoard5x5() }; builderOpen = new Set(['0:0']); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); offerDraft();
 }
-async function editQuiz(id) {
+async function editQuiz(id, { noDraft = false } = {}) {
   if (!requireAccount(() => editQuiz(id))) return;
   try {
     const raw = await rpc('get_quiz_set_for_edit', { p_quiz_set_id: id, p_owner_secret: '' });
-    builderState = { id: raw.id, title: raw.title, categories: (raw.categories || []).map(c => ({ title: c.title, color: c.color || null, image_url: c.image_url || null, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
-    builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); offerDraft();
+    builderState = { id: raw.id, title: raw.title, _serverAt: raw.updated_at || null, categories: (raw.categories || []).map(c => ({ title: c.title, color: c.color || null, image_url: c.image_url || null, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
+    builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); if (!noDraft) offerDraft();
   } catch (e) { setMsg('libraryError', errText(e)); }
 }
 async function duplicateQuiz(id) {
@@ -3773,7 +3927,7 @@ async function duplicateQuiz(id) {
 function openBuilderEditor() {
   $('builderLibrary').classList.add('hidden'); $('builderEditor').classList.remove('hidden');
   $('builderHeading').textContent = builderState.id ? 'Quiz bearbeiten' : 'Neues Quiz';
-  $('quizTitle').value = builderState.title; setMsg('builderError'); renderCategoryEditors();
+  $('quizTitle').value = builderState.title; setMsg('builderError'); catLookOpen = new Set(); renderCategoryEditors(); resetHistory();
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
@@ -4045,9 +4199,14 @@ function audioMime(file) {
 }
 function removeQuestionAudio(ci, qi) { const q = builderState.categories[ci].questions[qi]; if (q._audioPreview) URL.revokeObjectURL(q._audioPreview); Object.assign(q, { _audioFile: null, _audioPreview: null, audio_url: null }); markDirty(); renderCategoryEditors(); }
 /* Aussehen einer Kategorie: Farbe aus der MOQUIZ-Palette oder frei, dazu optional ein Foto als Hintergrund */
+/* Zugeklappt beim Laden des Editors; jede Kategorie einzeln, der Zustand wird nicht gespeichert */
+let catLookOpen = new Set();
+function toggleCatLook(ci) { catLookOpen.has(ci) ? catLookOpen.delete(ci) : catLookOpen.add(ci); renderCategoryEditors(); document.querySelector(`[data-cat-look="${ci}"]`)?.focus(); }
 function catLookHtml(c, ci) {
-  const cur = c.color || '', cs = catStyle(c, ci);
-  return `<label>Farbe und Bild <span class="label-opt">für das Board</span></label>
+  const cur = c.color || '', cs = catStyle(c, ci), open = catLookOpen.has(ci), img = c._imagePreview || c.image_url;
+  const head = `<div class="cat-look-head"><button type="button" class="btn ghost smallbtn cat-look-toggle" data-cat-look="${ci}" aria-expanded="${open}" onclick="toggleCatLook(${ci})">Kategoriebild ${open ? '▾' : '▸'}</button>${img && !open ? `<img class="cat-look-thumb" src="${safe(img)}" alt="">` : ''}</div>`;
+  if (!open) return head;
+  return `${head}
     <div class="cat-look">
       <div class="cat-swatches" role="group" aria-label="Farbe">
         <button type="button" class="cat-sw is-auto" data-cat-color="${ci}:" aria-pressed="${!cur}" title="Automatisch" aria-label="Automatisch" style="--sw:${defaultCatColor(ci)}"></button>
@@ -4400,7 +4559,7 @@ async function saveQuiz() {
   if (!builderState.title) { setMsg('builderError', 'Bitte einen Titel eingeben.'); $('quizTitle').focus(); return; }
   if (builderState.categories.some(c => !c.title.trim())) { setMsg('builderError', 'Bitte jeder Kategorie einen Namen geben.'); return; }
   const { errors, at } = cleanBoard(); if (errors.length) { showBuilderError(errors[0], at[0]); return; }
-  $('saveQuiz').disabled = $('saveQuizBottom').disabled = true;
+  $('saveQuiz').disabled = true;
   const draftBefore = draftKey();
   try {
     if (!builderState.id) { const data = await rpc('create_quiz_set', { p_title: builderState.title }); builderState.id = data[0].quiz_set_id; }
@@ -4410,7 +4569,7 @@ async function saveQuiz() {
     boardQuizId = null; markDirty(false); dropDraft(draftBefore); toast('Quiz gespeichert');
     await renderQuizLibrary(); $('builderEditor').classList.add('hidden'); $('builderLibrary').classList.remove('hidden');
   } catch (e) { setMsg('builderError', errText(e)); }
-  finally { $('saveQuiz').disabled = $('saveQuizBottom').disabled = false; }
+  finally { $('saveQuiz').disabled = false; }
 }
 async function deleteQuiz(id) {
   if (!requireAccount(() => deleteQuiz(id))) return;
@@ -4468,7 +4627,13 @@ function exposeGlobals() {
   });
 }
 function bindStatic() {
+  bindProfileMenu();
   $('accountButton').onclick = () => { if (authUser) signOutAccount(); else openAuthModal(); };
+  $('menuLogin').onclick = () => openAuthModal(null, 'login');
+  $('menuSignup').onclick = () => openAuthModal(null, 'signup');
+  $('openPassword').onclick = openPasswordDialog;
+  $('closePw').onclick = $('pwCancel').onclick = closePasswordDialog;
+  $('pwForm').onsubmit = e => { e.preventDefault(); savePassword(); };
   $('dlgOk').onclick = () => closeDlg($('dlgInput').classList.contains('hidden') ? true : $('dlgInput').value);
   $('selfieInput').onchange = onSelfie;
   bindZoom();
@@ -4478,7 +4643,7 @@ function bindStatic() {
   $('dlgCancel').onclick = () => closeDlg(false);
   $('dlgModal').onclick = e => { if (e.target === $('dlgModal')) closeDlg(false); };
   $('closeAuth').onclick = closeAuthModal;
-  $('authForm').onsubmit = e => { e.preventDefault(); loginAccount(); };
+  $('authForm').onsubmit = e => { e.preventDefault(); authMode === 'signup' ? signupAccount() : loginAccount(); };
   $('authSignup').onclick = signupAccount;
   $('authShowPw').onclick = () => { const show = $('authPassword').type === 'password'; ['authPassword', 'authPassword2'].forEach(id => { $(id).type = show ? 'text' : 'password'; }); $('authShowPw').textContent = show ? 'Verbergen' : 'Anzeigen'; $('authShowPw').setAttribute('aria-pressed', String(show)); };
   $('brandHome').onclick = () => { if (!current.mode) show('home'); };
@@ -4495,7 +4660,16 @@ function bindStatic() {
   $('newQuiz').onclick = startNewQuiz;
   $('editorCancel').onclick = leaveEditor;
   $('addCategory').onclick = addCategory;
-  $('saveQuiz').onclick = saveQuiz; $('saveQuizBottom').onclick = saveQuiz;
+  $('saveQuiz').onclick = saveQuiz;
+  $('undoEdit').onclick = () => stepHistory(-1); $('redoEdit').onclick = () => stepHistory(1);
+  $('openVersions').onclick = openVersions; $('closeVersions').onclick = closeVersions;
+  $('versionsModal').addEventListener('click', e => { if (e.target === $('versionsModal')) closeVersions(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('versionsModal').classList.contains('hidden') && $('dlgModal').classList.contains('hidden')) closeVersions(); });
+  document.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z') return;
+    if ($('builderEditor').classList.contains('hidden') || $('builder').classList.contains('hidden') || document.querySelector('.modal:not(.hidden)')) return;
+    e.preventDefault(); stepHistory(e.shiftKey ? 1 : -1);
+  });
   $('quizTitle').oninput = e => { if (builderState) { builderState.title = e.target.value; markDirty(); } };
   $('openScreen').onclick = openScreen;
   $('phoneControl').onclick = openPhoneControl;
@@ -4527,6 +4701,8 @@ function bindStatic() {
   document.addEventListener('keydown', e => {
     if (current.mode === 'screen' && (e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey) toggleFullscreen();
     if (e.key === 'Escape') {
+      if (profileMenuOpen()) { toggleProfileMenu(false); $('profileButton').focus(); return; }
+      if (document.querySelector('.lib-menu:not(.hidden)')) return;
       if (!$('dlgModal').classList.contains('hidden')) { closeDlg(false); return; }
       document.querySelectorAll('.modal:not(.hidden)').forEach(m => { if (m.id !== 'authModal') m.classList.add('hidden'); else closeAuthModal(); }); return;
     }

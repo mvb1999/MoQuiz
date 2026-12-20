@@ -1879,3 +1879,20 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 .board>.category-col,.screen .board>.category-col{grid-row:1 / -1;display:grid;grid-template-rows:subgrid;grid-auto-rows:unset;row-gap:inherit;align-content:stretch}
 .category-title .ct-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:break-word;hyphens:auto;max-width:100%}
 .board .category-title{contain:inline-size}   /* lange Namen verbreitern die Spalte nicht */
+/* Feedback und Postfach */
+.pm-count{margin-left:auto;min-width:24px;padding:0 var(--space-1);border-radius:8px;background:var(--pink);color:var(--ink-fixed);font-size:var(--text-4);line-height:24px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.pm-count.hidden{display:none}
+#fbMessage{width:100%;resize:vertical;min-height:120px}
+.fb-list{display:grid;gap:var(--space-3)}
+.fb-item{padding:var(--space-4) 0;border-top:1px solid var(--hair)}
+.fb-item.is-read .fb-msg{color:var(--muted)}
+.fb-meta{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;font-size:var(--text-4);line-height:var(--lh-4);color:var(--muted)}
+.fb-msg{margin:var(--space-2) 0;white-space:pre-wrap;overflow-wrap:break-word}
+.fb-contact{margin:0 0 var(--space-2);font-size:var(--text-4);font-weight:700}
+/* Beamer: Willkommen, bevor der QR-Code erscheint */
+.scr-welcome{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:calc(var(--space-3) * var(--beamer-scale))}
+.scr-welcome-logo{display:block;width:auto;height:clamp(96px,16vh,220px);margin-bottom:calc(var(--space-4) * var(--beamer-scale))}
+.scr-welcome h1{font-size:calc(var(--text-1) * var(--beamer-scale));line-height:var(--lh-1);letter-spacing:-.045em;font-weight:700;margin:0}
+.scr-welcome .sub{font-size:calc(var(--text-2) * var(--beamer-scale));line-height:var(--lh-2);letter-spacing:-.03em;font-weight:700;color:var(--muted);margin:0}
+.join-beamer{margin:0;font-size:var(--text-4);line-height:var(--lh-4)}
+.player-fb{display:inline-flex;margin-top:var(--space-6);min-height:44px}

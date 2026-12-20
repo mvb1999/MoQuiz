@@ -309,6 +309,11 @@ function createWorld() {
       notify('teams', r.id); notify('rooms', r.id); return ok(null);
     },
     is_admin: () => ok(!!W.admin),
+    send_feedback: (a) => { const m = String(a.p_message || '').trim(); if (!m) return err('Bitte schreib zuerst eine Nachricht.'); (W.feedback ||= []).unshift({ id: 'fb' + Date.now() + Math.random().toString(36).slice(2, 6), at: new Date().toISOString(), message: m.slice(0, 2000), contact: (a.p_contact || '').trim() || null, context: a.p_context || null, read: false }); return ok(null); },
+    admin_feedback: () => W.admin ? ok({ unread: (W.feedback || []).filter(f => !f.read).length, items: W.feedback || [] }) : err('Kein Zugriff.'),
+    admin_feedback_unread: () => ok(W.admin ? (W.feedback || []).filter(f => !f.read).length : 0),
+    admin_feedback_mark: (a) => { if (!W.admin) return err('Kein Zugriff.'); const f = (W.feedback || []).find(x => x.id === a.p_id); if (f) f.read = a.p_read !== false; return ok(null); },
+    admin_feedback_delete: (a) => { if (!W.admin) return err('Kein Zugriff.'); W.feedback = (W.feedback || []).filter(x => x.id !== a.p_id); return ok(null); },
     admin_claim: (a) => String(a.p_code || '').trim().toUpperCase() === 'TESTCODE' ? (W.admin = true, ok(true)) : err('Code ungültig oder schon verwendet.'),
     admin_usage: (a) => {
       if (!W.admin) return err('Kein Zugriff.');

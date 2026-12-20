@@ -26,6 +26,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     code = (await host.textContent('#hostCode')).trim();
     [screen] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]); await screen.setViewportSize({ width: 1920, height: 1080 }); await sleep(700);
     expect(!screen.url().includes('#') && screen.url().endsWith('/?beamer'), 'Adresse: ' + screen.url());
+    await host.click('text=QR-Code zeigen'); await sleep(600);
     await screen.reload(); await sleep(900);
     expect((await screen.textContent('#screenBody')).includes(code), 'Beamer nach dem Neuladen ohne Raum');
   });

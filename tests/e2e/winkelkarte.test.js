@@ -61,7 +61,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await screen.isVisible('.ag-target') && (await screen.textContent('.geo-row.is-best')).includes('Quizzards'), 'Beamer: Lösung oder Reihenfolge fehlt');
     expect((await p1.textContent('.geo-result')).includes('2° daneben'), 'Handy-Ergebnis: ' + await p1.textContent('#playerBody'));
     await beamerFits('Winkel'); await shot(screen, 'w02-beamer-winkel'); await shot(p1, 'w03-handy-winkel-ergebnis');
-    await host.click('text=Vorschläge übernehmen'); await sleep(600);
+    await host.click('text=/Vorschläge übernehmen|Gewinner übernehmen/'); await sleep(600);
     await host.click('text=Zurück zum Board'); await sleep(800);
   });
   await step('Winkel: gleiche Frage nochmals öffnen und wieder abgeben', async () => {
@@ -162,7 +162,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(fit.w < fit.full * .95 && fit.out === 0, 'Beamer: Karte zoomt nicht auf die Nadeln ' + JSON.stringify(fit));
     expect(/km daneben|m daneben/.test(await p1.textContent('.geo-result')), 'Handy-Ergebnis: ' + await p1.textContent('#playerBody'));
     await beamerFits('Karte'); await shot(screen, 'w05-beamer-karte'); await shot(p2, 'w06-handy-karte-ergebnis');
-    await host.click('text=Vorschläge übernehmen'); await sleep(500);
+    await host.click('text=/Vorschläge übernehmen|Gewinner übernehmen/'); await sleep(500);
     await host.click('text=Zurück zum Board'); await sleep(700);
   });
   await step('«Wo ist das?» auf der Weltkarte: Beamer zeigt zuerst das Bild, Pins weltweit', async () => {

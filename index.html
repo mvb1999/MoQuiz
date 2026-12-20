@@ -29,7 +29,9 @@
           <div class="pm-name" id="profileName" role="presentation"></div>
           <button class="pm-item" role="menuitem" id="openBuilder" type="button">Meine Quizzes</button>
           <button class="pm-item" role="menuitem" id="openStats" type="button">Statistik</button>
+          <button class="pm-item hidden" role="menuitem" id="openInbox" type="button">Postfach<span class="pm-count hidden" id="inboxCount"></span></button>
           <hr class="pm-sep" id="profileSep">
+          <button class="pm-item" role="menuitem" id="openFeedback" type="button">Feedback geben</button>
           <button class="pm-item" role="menuitem" id="openPassword" type="button">Passwort ändern</button>
           <button class="pm-item" role="menuitem" id="accountButton" type="button">Abmelden</button>
           <button class="pm-item" role="menuitem" id="menuLogin" type="button">Anmelden</button>
@@ -217,6 +219,26 @@
       <button class="btn primary" id="pwSave" type="submit">Speichern</button>
     </div>
     <p class="error" id="pwError" role="alert"></p>
+  </form>
+</div>
+
+<div id="fbModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <form class="modal-card" id="fbForm" novalidate>
+    <div class="section-title">
+      <h3 id="fbTitle">Feedback geben</h3>
+      <button class="modal-close" id="closeFb" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <p class="field-help" style="margin-top:0">Was hat gefallen, was nicht, was fehlt? Die Nachricht geht direkt an das MOQUIZ-Team.</p>
+    <label for="fbMessage">Nachricht</label>
+    <textarea id="fbMessage" rows="5" maxlength="2000" aria-describedby="fbMessageErr"></textarea>
+    <p class="field-error" id="fbMessageErr" role="alert"></p>
+    <label for="fbContact">Name oder E-Mail <span class="muted">freiwillig, falls du eine Antwort möchtest</span></label>
+    <input id="fbContact" type="text" maxlength="200" autocomplete="email">
+    <div class="dlg-actions">
+      <button class="btn ghost" id="fbCancel" type="button">Abbrechen</button>
+      <button class="btn primary" id="fbSend" type="submit">Senden</button>
+    </div>
+    <p class="error" id="fbError" role="alert"></p>
   </form>
 </div>
 

@@ -31,6 +31,8 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Beamer-Fenster öffnet sich', async () => {
     const [popup] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]);
     screen = popup; await screen.setViewportSize({ width: 1920, height: 1080 }); await sleep(900);
+    expect((await screen.textContent('#screenBody')).includes('Herzlich willkommen'), 'kein Willkommen auf dem Beamer');
+    await host.click('text=QR-Code zeigen'); await sleep(700);
     expect((await screen.textContent('#screenBody')).includes(code), 'Code nicht auf dem Beamer'); await shot(screen, '03-screen-lobby');
   });
   await step('Team 1 tritt über den Kurzlink bei', async () => {

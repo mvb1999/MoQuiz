@@ -25,6 +25,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     code = (await host.textContent('#hostCode')).trim();
     const [popup] = await Promise.all([hostCtx.waitForEvent('page'), host.click('#openScreen')]);
     screen = popup; await screen.setViewportSize({ width: 1920, height: 1080 }); await sleep(600);
+    await host.click('text=QR-Code zeigen'); await sleep(500);
   });
   await step('Alle Emojis: Liste lädt erst beim Öffnen', async () => {
     await p1.goto(BASE + '/' + code); await sleep(500);

@@ -94,7 +94,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
       expect((m.bottom <= m.logo || m.left >= lg) && m.right <= m.vw && m.scroll <= m.vw, `Profilbild überlappt bei ${w}x${h}: ` + JSON.stringify(m));
       await adm.click('#profileButton'); await sleep(150);
       const mm = await adm.$eval('#profileMenu', el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, items: [...el.querySelectorAll('.pm-item:not(.hidden)')].map(b => b.textContent.trim()) }; });
-      expect(mm.l >= 0 && mm.r <= w && mm.items.join(',') === 'Meine Quizzes,Statistik,Passwort ändern,Abmelden', 'Menü: ' + JSON.stringify(mm));
+      expect(mm.l >= 0 && mm.r <= w && mm.items.join(',') === 'Meine Quizzes,Statistik,Postfach,Feedback geben,Passwort ändern,Abmelden', 'Menü: ' + JSON.stringify(mm));
       await adm.keyboard.press('Escape'); await sleep(100);
       if (w === 390) await shot(adm, 'r2-04-admin-handy');
     }

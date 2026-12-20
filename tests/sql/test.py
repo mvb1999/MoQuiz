@@ -568,4 +568,24 @@ for i in range(35): call('authenticated', "select public.save_quiz_set(%s, '', %
 vs = call('authenticated', "select public.list_quiz_versions(%s)", (qv,), uid=U1)[0][0]
 check(len(vs) == 30 and vs[0]['title'] == 'S33', 'Höchstens 30 Versionen pro Quiz, die ältesten fallen weg')
 
+# ---------- Feedback und Postfach (Version 18) ----------
+call('anon', "select public.send_feedback('   ')", expect_error='Nachricht')
+call('anon', "select public.send_feedback('Super Abend, aber der Buzzer war knapp.', ' anna@example.ch ', 'Handy, Raum ABCD')")
+call('authenticated', "select public.send_feedback(%s)", ('x' * 3000,), uid=U2)
+call('anon', "select * from private.feedback", expect_error='permission denied')
+call('anon', "select public.admin_feedback()", expect_error='Kein Zugriff')
+call('authenticated', "select public.admin_feedback()", uid=U2, expect_error='Kein Zugriff')
+check(call('authenticated', "select public.admin_feedback_unread()", uid=U2)[0][0] == 0, 'Postfach-Zähler für Nicht-Admins 0')
+fb = call('authenticated', "select public.admin_feedback()", uid=U1)[0][0]
+check(fb['unread'] == 2 and len(fb['items']) == 2, 'Admin sieht zwei ungelesene Nachrichten ' + str(fb['unread']))
+first = [i for i in fb['items'] if i['contact']][0]
+check(first['contact'] == 'anna@example.ch' and first['context'] == 'Handy, Raum ABCD', 'Kontakt und Ort gespeichert')
+check(max(len(i['message']) for i in fb['items']) == 2000, 'Nachricht auf 2000 Zeichen gekürzt')
+call('authenticated', "select public.admin_feedback_mark(%s, true)", (first['id'],), uid=U2, expect_error='Kein Zugriff')
+call('authenticated', "select public.admin_feedback_mark(%s, true)", (first['id'],), uid=U1)
+check(call('authenticated', "select public.admin_feedback_unread()", uid=U1)[0][0] == 1, 'Als gelesen markiert')
+call('authenticated', "select public.admin_feedback_delete(%s)", (first['id'],), uid=U2, expect_error='Kein Zugriff')
+call('authenticated', "select public.admin_feedback_delete(%s)", (first['id'],), uid=U1)
+check(len(call('authenticated', "select public.admin_feedback()", uid=U1)[0][0]['items']) == 1, 'Nachricht gelöscht')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

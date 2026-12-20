@@ -1014,7 +1014,7 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, podiumStep: null, recap: null, showJoin: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, podiumStep: null, recap: null, showJoin: false, lobbyQr: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
 let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
@@ -1161,8 +1161,11 @@ function updateAuthUI() {
   ['profileName', 'openBuilder', 'profileSep', 'openPassword', 'accountButton'].forEach(id => $(id).classList.toggle('hidden', !authUser));
   ['menuLogin', 'menuSignup'].forEach(id => $(id).classList.toggle('hidden', !!authUser));
   /* «Statistik» nur für das Admin-Konto */
-  if (!authUser) { isAdmin = false; $('openStats').classList.add('hidden'); }
-  else { $('openStats').classList.toggle('hidden', !isAdmin); rpc('is_admin', {}).then(v => { isAdmin = !!v; $('openStats').classList.toggle('hidden', !isAdmin); }).catch(() => {}); }
+  if (!authUser) { isAdmin = false; $('openStats').classList.add('hidden'); $('openInbox').classList.add('hidden'); }
+  else {
+    const adminUi = () => { $('openStats').classList.toggle('hidden', !isAdmin); $('openInbox').classList.toggle('hidden', !isAdmin); if (isAdmin) refreshInboxCount(); };
+    adminUi(); rpc('is_admin', {}).then(v => { isAdmin = !!v; adminUi(); }).catch(() => {});
+  }
 }
 function profileMenuOpen() { return !$('profileMenu').classList.contains('hidden'); }
 function toggleProfileMenu(open = !profileMenuOpen(), focusFirst = false) {
@@ -1230,12 +1233,58 @@ async function savePassword() {
    ========================================================= */
 let isAdmin = false, statsDays = 30;
 const STAT_ROWS = [['signups', 'Neue Konten'], ['quizzes', 'Neue Quizze'], ['hosts', 'Aktive Hosts'], ['rooms', 'Eröffnete Räume'], ['games', 'Gespielte Abende'], ['questions', 'Gespielte Fragen'], ['teams', 'Teams'], ['answers', 'Antworten']];
-function statsShell(inner) {
+function statsShell(inner, title = 'Statistik') {
   let el = $('statsPage');
   if (!el) { el = document.createElement('section'); el.id = 'statsPage'; el.className = 'stats-page'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'statsTitle'); document.body.appendChild(el); }
-  el.innerHTML = `<div class="stats-inner"><div class="stats-head"><h2 id="statsTitle">Statistik</h2><button class="btn ghost smallbtn" id="statsClose">Schliessen</button></div>${inner}</div>`;
+  el.innerHTML = `<div class="stats-inner"><div class="stats-head"><h2 id="statsTitle">${safe(title)}</h2><button class="btn ghost smallbtn" id="statsClose">Schliessen</button></div>${inner}</div>`;
   $('statsClose').onclick = closeStats;
   return el;
+}
+/* =========================================================
+   Feedback: Alle können über das Menü (oder auf dem Handy unten) eine Nachricht schicken.
+   Admins lesen sie im Postfach (Menü «Postfach»).
+   ========================================================= */
+function feedbackContext() {
+  const where = current.mode === 'player' ? 'Handy' : current.mode === 'host' ? 'Host' : current.mode === 'screen' ? 'Beamer' : document.body.dataset.mode === 'builder' ? 'Editor' : 'Startseite';
+  return where + (current.code ? ', Raum ' + current.code : '');
+}
+function openFeedback() {
+  $('fbMessage').value = ''; setMsg('fbError'); setMsg('fbMessageErr'); $('fbMessage').removeAttribute('aria-invalid'); $('fbSend').disabled = false;
+  $('fbModal').classList.remove('hidden'); setTimeout(() => $('fbMessage').focus(), 30);
+}
+const closeFeedback = () => $('fbModal').classList.add('hidden');
+async function sendFeedback() {
+  const msg = $('fbMessage').value.trim(); setMsg('fbError'); setMsg('fbMessageErr'); $('fbMessage').removeAttribute('aria-invalid');
+  if (!msg) { setMsg('fbMessageErr', 'Bitte schreib zuerst eine Nachricht.'); $('fbMessage').setAttribute('aria-invalid', 'true'); $('fbMessage').focus(); return; }
+  $('fbSend').disabled = true;
+  try { await rpc('send_feedback', { p_message: msg, p_contact: $('fbContact').value.trim() || null, p_context: feedbackContext() }); closeFeedback(); toast('Danke für dein Feedback'); }
+  catch (e) { setMsg('fbError', errText(e)); }
+  finally { $('fbSend').disabled = false; }
+}
+async function refreshInboxCount() {
+  if (!isAdmin) return;
+  let n = 0; try { n = +(await rpc('admin_feedback_unread', {})) || 0; } catch { /* still */ }
+  const el = $('inboxCount'); el.textContent = n || ''; el.classList.toggle('hidden', !n);
+  $('openInbox').setAttribute('aria-label', n ? `Postfach, ${plural(n, 'neue Nachricht', 'neue Nachrichten')}` : 'Postfach');
+}
+async function openInbox() {
+  if (!isAdmin) return;
+  let d; try { d = await rpc('admin_feedback', {}); } catch (e) { statsShell(`<p class="error">${safe(errText(e))}</p>`, 'Postfach'); return; }
+  const items = d?.items || [];
+  const fmt = t => new Date(t).toLocaleString('de-CH', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const list = items.length ? `<div class="fb-list">${items.map(i => `<article class="fb-item ${i.read ? 'is-read' : ''}">
+      <div class="fb-meta"><span>${fmt(i.at)}</span>${i.context ? `<span>${safe(i.context)}</span>` : ''}${i.read ? '' : '<span class="chip">Neu</span>'}</div>
+      <p class="fb-msg">${safe(i.message)}</p>
+      ${i.contact ? `<p class="fb-contact">${safe(i.contact)}</p>` : ''}
+      <div class="toolbar"><button class="btn smallbtn" onclick="markFeedback('${i.id}',${!i.read})">${i.read ? 'Als ungelesen markieren' : 'Als gelesen markieren'}</button><button class="btn ghost smallbtn" onclick="deleteFeedback('${i.id}')">Löschen</button></div>
+    </article>`).join('')}</div>` : '<p class="muted">Noch keine Nachrichten.</p>';
+  statsShell(`<p class="muted" style="margin-top:0">${d?.unread ? plural(d.unread, 'neue Nachricht', 'neue Nachrichten') : 'Alles gelesen'}</p>${list}`, 'Postfach');
+  refreshInboxCount();
+}
+async function markFeedback(id, read) { try { await rpc('admin_feedback_mark', { p_id: id, p_read: read }); } catch (e) { toast(errText(e)); } openInbox(); }
+async function deleteFeedback(id) {
+  if (!(await askConfirm('Diese Nachricht löschen?', { ok: 'Löschen', danger: true }))) return;
+  try { await rpc('admin_feedback_delete', { p_id: id }); } catch (e) { toast(errText(e)); } openInbox();
 }
 function closeStats() { $('statsPage')?.remove(); if (new URL(location.href).searchParams.has('statistik')) history.replaceState(null, '', '/'); }
 async function openStats() {
@@ -1984,14 +2033,19 @@ function renderTeamList() {
   $('hostTeams').classList.toggle('is-dense', teams.length > 8);
   setHtml('hostTeams', teams.length ? teams.map(t => `<div class="teamrow${t.id === turnId ? ' is-turn' : ''}"${t.id === turnId ? ' aria-current="true" title="Ist an der Reihe"' : ''}><span class="rank">${rankOf(t.id)}.</span><button type="button" class="tr-name" data-team-menu="${t.id}" aria-haspopup="menu" aria-expanded="false" aria-label="${safe(t.name)}: Umbenennen oder Entfernen">${teamBadge(t)}</button><span class="score">${t.score}</span><span class="score-actions"><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',-100)" aria-label="${safe(t.name)}: 100 Punkte abziehen">−100</button><button class="btn ghost smallbtn" onclick="manualAward('${t.id}',100)" aria-label="${safe(t.name)}: 100 Punkte geben">+100</button></span></div>`).join('') : '<p class="muted small">Noch keine Teams.</p>');
 }
+const setLobbyQr = on => setUi({ lobbyQr: !!on });
 function joinPanelHtml() {
+  /* Der Beamer zeigt zuerst «Herzlich willkommen». Nach der Auslosung erscheint der QR-Code von selbst. */
+  const drawn = drawnState.length, qrOn = drawn || ui.lobbyQr, fixed = drawPrefs().mode !== 'draw';
+  const beamer = drawn ? 'Beamer zeigt den QR-Code und die ausgelosten Teams.' : qrOn ? 'Beamer zeigt den QR-Code.' : fixed ? 'Beamer zeigt «Herzlich willkommen».' : 'Beamer zeigt «Herzlich willkommen», nach der Auslosung den QR-Code.';
+  const toggle = drawn ? '' : ui.lobbyQr ? `<button class="btn secondary" onclick="setLobbyQr(false)">Willkommen zeigen</button>` : `<button class="btn secondary" onclick="setLobbyQr(true)">QR-Code zeigen</button>`;
   return `<div class="card join-panel">
     <div class="eyebrow"><span class="step-no">1</span>Teams beitreten lassen${teamsState.length ? ` <span class="step-state">${plural(teamsState.length, 'Team', 'Teams')} dabei</span>` : ''}</div>
     <div class="join-panel-body">
       <div class="qr-box">${qrSvg(joinUrl())}</div>
-      <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div></div>
+      <div><div class="join-url">${safe(joinHost())}/<wbr>${safe(current.code)}</div><p class="join-beamer muted">${beamer}</p></div>
     </div>
-    <div class="toolbar" style="margin-top:var(--space-4)"><button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
+    <div class="toolbar" style="margin-top:var(--space-4)">${toggle}<button class="btn ghost" onclick="copyJoinLink()">Link kopieren</button></div>
   </div>`;
 }
 /* Aus der Quizübersicht «Spielen» (F33): Raum eröffnen, das gewählte Quiz steht in der Lobby zuoberst */
@@ -2226,9 +2280,20 @@ function renderScreen() {
   zoomMapsToFit($('screenBody'));
   if (drawShow && roomState && !((!roomState.quiz_set_id || ui.showJoin) && drawnState.length && !ui.podium)) stopDrawShow();
 }
+/* Beamer beim Eröffnen: zuerst nur «Herzlich willkommen». Der QR-Code erscheint erst, wenn der Host
+   ihn zeigt oder nach der Auslosung (dann mit den ausgelosten Teams), damit niemand zu früh beitritt. */
+function screenWelcome() {
+  return `<div class="scr-welcome">
+    <img class="scr-welcome-logo" src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181">
+    <h1>Herzlich willkommen</h1>
+    <p class="sub">${ui.quizTitle ? safe(ui.quizTitle) : 'Gleich geht es los.'}</p>
+  </div>
+  ${document.fullscreenElement ? '' : '<p class="scr-hint">Zieh dieses Fenster auf den Projektor und drück F für Vollbild.</p>'}`;
+}
 function screenLobby() {
   const teams = teamsState;
   if (drawnState.length) return screenDrawLobby();
+  if (!ui.lobbyQr && !ui.showJoin) return screenWelcome();
   const size = teams.length > 14 ? 'is-lots' : teams.length > 6 ? 'is-many' : '';
   return `<div class="scr-head"><div class="scr-brand"><img src="/brand/moquiz-logo.svg" alt="MOQUIZ" width="489" height="181"></div><div class="scr-title">${safe(ui.quizTitle || '')}</div></div>
   <div class="scr-lobby ${size}">
@@ -2436,7 +2501,7 @@ function miniBoard() {
 }
 function playerLobby() {
   const me = getTeam(current.teamId); const em = me ? splitTeam(me.name).emoji : null;
-  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei.</div><p class="waiting">Schaut auf den Bildschirm, gleich geht es los.</p>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}</div>`;
+  return `<div class="waiting">${em ? `<div class="big-emoji">${em}</div>` : ''}<div class="status-big">Ihr seid dabei.</div><p class="waiting">Schaut auf den Bildschirm, gleich geht es los.</p>${me?.members?.length ? `<div class="lobby-members">${safe(me.members.join(', '))}</div>` : ''}<button type="button" class="linkbtn player-fb" id="playerFeedback" onclick="openFeedback()">Feedback geben</button></div>`;
 }
 function playerBoardWait() {
   return `<div class="waiting"><div class="status-big">Schaut auf den Bildschirm</div></div>${ui.ranking ? miniBoard() : ''}`;
@@ -2449,7 +2514,7 @@ function playerPodium() {
   const title = !anyPoints ? 'Unentschieden' : r === 1 ? (shared ? 'Geteilter Sieg' : 'Ihr habt gewonnen!') : r <= 3 && me?.score > 0 ? `${shared ? 'Geteilter ' : ''}Platz ${r}` : `Platz ${r}`;
   const rc = ui.recap, mine = rc ? rc.awards.filter(a => a.teams.includes(current.teamId)) : [];
   const recap = rc ? `<div class="player-recap"><div><b>${plural(rc.correct?.[current.teamId] || 0, 'richtige Antwort', 'richtige Antworten')}</b> bei ${plural(rc.n, 'Frage', 'Fragen')}</div>${mine.length ? `<div class="chips" style="justify-content:center">${mine.map(a => `<span class="chip ink">${a.icon} ${safe(a.title)}</span>`).join('')}</div>` : ''}</div>` : '';
-  return `<div class="waiting"><div class="big-emoji">${!anyPoints ? '👏' : r === 1 ? '🏆' : r === 2 ? '🥈' : r === 3 ? '🥉' : '👏'}</div><div class="status-big">${title}</div><div>Danke fürs Mitspielen.</div>${recap}${miniBoard()}</div>`;
+  return `<div class="waiting"><div class="big-emoji">${!anyPoints ? '👏' : r === 1 ? '🏆' : r === 2 ? '🥈' : r === 3 ? '🥉' : '👏'}</div><div class="status-big">${title}</div><div>Danke fürs Mitspielen.</div>${recap}${miniBoard()}<button type="button" class="linkbtn player-fb" onclick="openFeedback()">Feedback zum Spiel geben</button></div>`;
 }
 function playerWager() {
   const me = getTeam(current.teamId), maxW = Math.max(0, me?.score || 0);
@@ -4714,6 +4779,11 @@ function bindStatic() {
   $('createRoom').onclick = createRoom;
   $('openBuilder').onclick = () => openBuilder();
   $('openStats').onclick = () => openStats();
+  $('openInbox').onclick = () => openInbox();
+  $('openFeedback').onclick = () => openFeedback();
+  $('closeFb').onclick = $('fbCancel').onclick = closeFeedback;
+  $('fbForm').onsubmit = e => { e.preventDefault(); sendFeedback(); };
+  $('fbMessage').oninput = () => { if ($('fbMessage').value.trim()) { setMsg('fbMessageErr'); $('fbMessage').removeAttribute('aria-invalid'); } };
   $('builderBack').onclick = closeBuilder;
   $('newQuiz').onclick = startNewQuiz;
   $('editorCancel').onclick = leaveEditor;

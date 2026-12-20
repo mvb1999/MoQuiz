@@ -1019,6 +1019,7 @@ let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
 let myWager = null, wagerDraft = null, lastGrade = null;
+let lastBuzzExpired = false, autoClosedKey = null;
 let roundTotal = 0, lastRem = null, prevWinner = undefined, prevFirst = undefined, prevTeamIds = null, lastScreenAlive = 0;
 let selectedEmoji = TEAM_EMOJIS[Math.random() * TEAM_EMOJIS.length | 0];
 let pgChannel = null, uiChannel = null, liveGen = 0, liveOk = true, reconnectTimer = null;
@@ -1059,6 +1060,18 @@ const joinUrl = (code = current.code) => location.protocol + '//' + joinHost() +
 const isRebound = () => !!roomState?.rebound && activeQuestion?.question_type === 'team';
 const qType = q => (q && q.question_type === 'team' && roomState?.rebound) ? 'buzzer' : q?.question_type;
 const reboundPoints = () => Math.round((Number(activeQuestion?.points) || 0) / 2);
+/* Buzzer mit Zeitlimit: 10 Sekunden zum Buzzern ab dem Öffnen, danach 10 Sekunden zum Antworten
+   (wie private.buzz_open_time() und private.buzz_answer_time() in der Datenbank) */
+const BUZZ_OPEN_MS = 10000, BUZZ_ANSWER_MS = 10000;
+/* Millisekunden, die zum Buzzern noch bleiben (null, wenn gerade kein offenes Buzzer-Fenster läuft) */
+function buzzLeftMs() {
+  if (!roomState?.active_question_id || qType(activeQuestion) !== 'buzzer' || roomState.buzzer_winner_team_id) return null;
+  if (!roomState.buzzer_open || roomState.buzz_first_at || !roomState.buzzer_opened_at) return null;
+  return Math.max(0, new Date(roomState.buzzer_opened_at).getTime() + BUZZ_OPEN_MS - Date.now());
+}
+/* Das Fenster ist abgelaufen, ohne dass jemand gebuzzert hat */
+const buzzExpired = () => buzzLeftMs() === 0;
+const buzzOpenNow = () => !!roomState?.buzzer_open && !buzzExpired();
 function canAnswerNow() {
   if (!activeQuestion || !roomState || introPending(activeQuestion)) return false;
   const t = qType(activeQuestion);
@@ -1794,10 +1807,11 @@ function updateTimers() {
   updateChainClocks();
   const rem = remainingSeconds();
   const buzzWait = qType(activeQuestion) === 'buzzer' && !roomState?.buzzer_winner_team_id;
-  /* Nachbuzzern: Wer nachbuzzert, antwortet ohne Zeitlimit, also keine Uhr */
-  const noClock = (isRebound() && !buzzWait) || (rem === 0 && !roomState?.question_paused && (qType(activeQuestion) !== 'all' || roomState?.question_revealed));
+  /* Buzzern: 10 Sekunden ab dem Öffnen; danach 10 Sekunden für die Antwort (auch beim Nachbuzzern) */
+  const bl = buzzLeftMs(), buzzSecs = bl == null ? null : Math.ceil(bl / 1000);
+  const noClock = (buzzWait && buzzSecs == null) || (!buzzWait && rem === 0 && !roomState?.question_paused && (qType(activeQuestion) !== 'all' || roomState?.question_revealed));
   document.querySelectorAll('[data-timer]').forEach(el => {
-    el.textContent = buzzWait ? 'Buzz' : formatTime(rem);
+    el.textContent = buzzWait ? (buzzSecs == null ? 'Buzz' : formatTime(buzzSecs)) : formatTime(rem);
     el.classList.toggle('paused', !!roomState?.question_paused);
     el.closest('.timer-block, .scr-timer-row, .ph-timer')?.classList.toggle('no-clock', noClock);
   });
@@ -1806,11 +1820,12 @@ function updateTimers() {
   const audioWait = !!roomState?.question_paused && full > 0 && rem != null && rem >= full;   // Timer noch nie gelaufen
   document.querySelectorAll('.ph-timer').forEach(el => el.classList.toggle('waiting', audioWait));
   document.querySelectorAll('[data-tbar]').forEach(el => {
-    const idle = buzzWait || rem == null || noClock;
+    const r = buzzWait ? buzzSecs : rem;
+    const idle = (buzzWait ? buzzSecs == null : rem == null) || noClock;
     el.classList.toggle('idle', idle);
-    el.classList.toggle('urgent', !idle && rem > 0 && rem <= 5 && !roomState?.question_paused);
-    el.classList.toggle('done', !idle && rem === 0);
-    if (el.classList.contains('ph-time')) el.dataset.secs = !idle && rem > 0 && rem <= 10 && !roomState?.question_paused ? rem : '';
+    el.classList.toggle('urgent', !idle && r > 0 && r <= 5 && !roomState?.question_paused);
+    el.classList.toggle('done', !idle && r === 0);
+    if (el.classList.contains('ph-time')) el.dataset.secs = !idle && r > 0 && r <= 10 && !roomState?.question_paused ? r : '';
   });
   kickBars();
 }
@@ -1818,6 +1833,13 @@ function updateTimers() {
    gesetzt (transform statt Breite, ohne CSS-Übergang). Bisher sprang der Balken einmal pro Sekunde. */
 function barFrac() {
   if (!roomState?.active_question_id || !activeQuestion) return null;
+  if (qType(activeQuestion) === 'buzzer') {   // Buzzern und Antworten nach dem Buzz: je 10 Sekunden
+    const bl = buzzLeftMs();
+    if (bl != null) return bl / BUZZ_OPEN_MS;
+    if (!roomState.buzzer_winner_team_id) return null;
+    const ms = roomState.question_paused ? (roomState.paused_remaining_seconds ?? 0) * 1000 : roomState.question_ends_at ? new Date(roomState.question_ends_at).getTime() - Date.now() : null;
+    return ms == null ? null : Math.max(0, Math.min(1, ms / Math.max(BUZZ_ANSWER_MS, roundTotal * 1000)));
+  }
   let ms;
   if (roomState.question_paused) ms = (roomState.paused_remaining_seconds ?? 0) * 1000;
   else if (roomState.question_ends_at) ms = new Date(roomState.question_ends_at).getTime() - Date.now();
@@ -2028,9 +2050,10 @@ function renderHostQuestion() {
   const sugg = visible ? suggestionsFor(q, correct, rows) : {};
   const submittedCount = rows.filter(r => r.sub?.submitted_at).length;
   let status = '';
-  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz. Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Nachbuzzern für halbe Punkte' : 'Buzzer gesperrt';
+  const closedLabel = roomState.buzzer_opened_at ? 'Niemand hat gebuzzert' : 'Buzzer gesperrt';
+  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz. Das schnellste Team wird ermittelt' : buzzOpenNow() ? 'Nachbuzzern für halbe Punkte, 10 Sekunden' : closedLabel;
   else if (q.question_type === 'all') status = `${submittedCount} von ${teamsState.length} haben geantwortet`;
-  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz. Das schnellste Team wird ermittelt' : roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer gesperrt';
+  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz. Das schnellste Team wird ermittelt' : buzzOpenNow() ? 'Buzzer offen, 10 Sekunden' : closedLabel;
   if (!winner && tStage === 'listen') status = 'Nach dem Song erscheint die Aufgabe';
   else if (!winner && tStage === 'explain') status = 'Die Teams lesen die Aufgabe';
   else if (!tp && heldForAudio(q) && ui.audioGo !== q.id && roomState.question_paused) status = 'Der Timer startet, wenn das Audio einmal ganz gelaufen ist';
@@ -2041,16 +2064,17 @@ function renderHostQuestion() {
   const subsHtml = rows.map(({ team, sub }) => {
     const submitted = !!sub?.submitted_at, pts = pointsFor(team.id, sub), g = gradeOf(team.id, sub), s = sugg[team.id];
     const wager = isFinalActive() ? (parseWager(sub?.answer_text).wager ?? hostWagers[team.id]) : null;
-    /* Wer zuerst gebuzzert hat, antwortet oft mündlich: Wertung sofort möglich */
-    const oral = !submitted && qType(q) === 'buzzer' && roomState.buzzer_winner_team_id === team.id;
-    const shown = (submitted && visible) || oral;
+    /* Wer gebuzzert hat, tippt die Antwort immer ein. Kommt in den 10 Sekunden nichts,
+       kann der Host trotzdem «falsch» geben. */
+    const noAnswer = !submitted && qType(q) === 'buzzer' && roomState.buzzer_winner_team_id === team.id && rem === 0 && answerClosed();
+    const shown = (submitted && visible) || noAnswer;
     const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
-    const ans = oral ? `<div class="submission-answer"><span class="muted">Antwortet mündlich</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : isAngle(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtDeg(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isPin(q) ? `<span class="a">${parseGeo(answerOnly(sub.answer_text)) ? 'Pin gesetzt' : '(leer)'}</span>` : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const ans = noAnswer ? `<div class="submission-answer"><span class="muted">Keine Antwort</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : isAngle(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtDeg(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isPin(q) ? `<span class="a">${parseGeo(answerOnly(sub.answer_text)) ? 'Pin gesetzt' : '(leer)'}</span>` : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
 ` : '';
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="Keine Punkte" title="Keine Punkte">0</button>
-        <button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>
+        ${singleWinner(q) ? '' : `<button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>`}
       </div>` : '';
     const state = shown ? '' : `<span class="sub-state ${submitted ? 'ok' : ''}">${submitted ? '✓' : 'wartet'}</span>`;
     return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}${grade}</div>`;
@@ -2062,15 +2086,15 @@ function renderHostQuestion() {
   if (introPending(q)) tools.unshift(`<button class="btn primary" onclick="startIntro()">${isPhotoPin(q) ? 'Timer starten' : 'Aufgabe starten'}</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
-    if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Nachbuzzern öffnen (halbe Punkte)</button>`);
+    if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Falsch ${signed(-pointsFor(sel))}, Nachbuzzern öffnen</button>`);
   }
-  if (qType(q) === 'buzzer' && !winner) tools.push(roomState.buzzer_open ? `<button class="btn secondary" onclick="closeBuzzer()">Buzzer sperren</button>` : `<button class="btn primary" onclick="reopenBuzzer()">Buzzer freigeben</button>`);
+  if (qType(q) === 'buzzer' && !winner) tools.push(buzzOpenNow() ? `<button class="btn secondary" onclick="closeBuzzer()">Buzzer sperren</button>` : `<button class="btn ${roomState.buzzer_opened_at ? 'secondary' : 'primary'}" onclick="reopenBuzzer()">Buzzer neu freigeben (10 Sek.)</button>`);
   if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0 && submittedCount) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   const mcAuto = (mc || ct || tp || ((parseEstimate(q.prompt) || parseList(q.prompt)) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
-  else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
+  else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">${singleWinner(q) ? 'Gewinner übernehmen' : `Vorschläge übernehmen (${toApply.length}× richtig)`}</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
   if (timerActive && !introPending(q)) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
@@ -2235,10 +2259,10 @@ function screenQuestion() {
   const solShown = ui.solution?.qid === q.id;
   const correctL = solShown && mc ? mcLetter(ui.solution.text) : null;
   let status = '';
-  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz' : roomState.buzzer_open ? `Nachbuzzern für halbe Punkte` : 'Buzzer gesperrt';
+  if (isRebound()) status = winner ? '' : roomState.buzz_first_at ? 'Buzz' : buzzOpenNow() ? `Nachbuzzern für halbe Punkte` : roomState.buzzer_opened_at ? 'Niemand hat gebuzzert' : 'Buzzer gesperrt';
   else if (q.question_type === 'all') { const n = rows.filter(r => r.sub?.submitted_at).length; status = `${n} / ${teamsState.length} Antworten`; }
-  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz' : roomState.buzzer_open ? 'Wer buzzert zuerst?' : 'Buzzer gesperrt';
-  else if (q.question_type === 'team' && !rows.some(r => r.sub?.submitted_at)) status = `Frage an ${teamBadge(getTeam(roomState.active_team_id))}`;
+  else if (q.question_type === 'buzzer' && !winner) status = roomState.buzz_first_at ? 'Buzz' : buzzOpenNow() ? 'Wer buzzert zuerst?' : roomState.buzzer_opened_at ? 'Niemand hat gebuzzert' : 'Buzzer gesperrt';
+  else if (q.question_type === 'team' && !rows.some(r => r.sub?.submitted_at)) status = `Frage an ${safe(teamLabel(getTeam(roomState.active_team_id)))}`;
   const showAnswers = q.question_type === 'all' ? visible : true;
   const ct = colorTaskOf(q);
   if (isChain(q) && !introPending(q)) return screenChain(q);
@@ -2270,7 +2294,7 @@ function screenQuestion() {
   const buzzWait = qType(q) === 'buzzer' && !winner;
   const solution = solShown && !lq && !mc ? `<div class="scr-solution"><small>Lösung</small>${safe(ui.solution.text || '')}</div>` : '';
   /* Buzzer auf dem Beamer: kleine Statuszeile mit Punkt statt grossem Knopf */
-  const clock = buzzWait ? `<div class="scr-buzz ${roomState.buzzer_open ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}"><i aria-hidden="true"></i><span>${status || (roomState.buzzer_open ? 'Buzzer offen' : 'Buzzer zu')}</span></div>`
+  const clock = buzzWait ? `<div class="scr-buzz ${buzzOpenNow() ? 'is-open' : ''} ${roomState.buzz_first_at ? 'is-hit' : ''}"><i aria-hidden="true"></i><span>${status || (buzzOpenNow() ? 'Buzzer offen' : 'Buzzer zu')}</span></div>${buzzOpenNow() && !roomState.buzz_first_at ? `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>` : ''}`
     : timerDone ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
   return `<div class="scr-q ${enter ? 'is-enter' : ''} ${isFinalActive() ? 'is-final' : ''} ${revealed ? 'is-revealed' : ''} ${rowsN >= 3 || cols >= 5 ? 'is-dense' : ''}" style="--n:${n};--cols:${cols};--rows:${rowsN}">
     <div class="chips">${questionBadges(q)}</div>
@@ -2401,7 +2425,7 @@ function announcePlayer() {
   const q = roomState?.active_question_id ? activeQuestion : null;
   let text = '';
   if (ui.podium) text = 'Siegerehrung';
-  else if (q && qType(q) === 'buzzer' && !roomState.buzzer_winner_team_id && roomState.buzzer_open) text = 'Buzzer offen';
+  else if (q && qType(q) === 'buzzer' && !roomState.buzzer_winner_team_id && buzzOpenNow()) text = 'Buzzer offen, 10 Sekunden';
   else if (q && myGrade()) { const d = myDelta(); text = (myGrade() === 'is-good' ? 'Richtig' : 'Nicht richtig') + (d ? ', ' + signed(d) + ' Punkte' : ''); }
   else if (q && roomState.question_revealed) text = 'Antworten aufgedeckt';
   else if (q) text = 'Neue Frage: ' + promptText(q);
@@ -2466,7 +2490,7 @@ function playerQuestion() {
     if (q.has_buzzed && myBuzzKey !== activeRoundKey) body += `<div class="status-big muted">Ihr habt bereits gebuzzert.</div><div class="waiting">Bei dieser Frage könnt ihr nicht nochmals buzzern.</div>`;
     else if (myBuzzKey === activeRoundKey) body += `<div class="status-big ok">Gebuzzert${myBuzzMs != null ? `: ${(myBuzzMs / 1000).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s` : ''}</div><div class="waiting">Wer am schnellsten war, steht gleich fest.</div><button class="buzzer is-pressed" disabled aria-label="Gebuzzert">${ICON_CHECK}</button>`;
     /* Der Buzzer erscheint nur, wenn er offen ist: schlichter Knopf ohne Beschriftung */
-    else body += roomState.buzzer_open ? `<button id="buzzButton" class="buzzer" aria-label="Buzzern"></button>` : `<div class="waiting buzz-wait">Der Buzzer öffnet gleich.</div>`;
+    else body += buzzOpenNow() ? `<button id="buzzButton" class="buzzer" aria-label="Buzzern"></button>` : buzzExpired() || (!roomState.buzzer_open && roomState.buzzer_opened_at) ? `<div class="waiting buzz-wait">Die Zeit zum Buzzern ist um.</div>` : `<div class="waiting buzz-wait">Der Buzzer öffnet gleich.</div>`;
     return body + solution;
   }
   if (qType(q) === 'buzzer' && winner?.id !== current.teamId) return body + `<div class="status-big">Zuerst gebuzzert: ${safe(teamLabel(winner))}</div><div class="waiting">Dieses Team antwortet jetzt.</div>${solution}`;
@@ -2985,6 +3009,10 @@ async function maybeAutoColor() {
   if (activeQuestion?.id === q.id && ui.solution?.qid !== q.id) toggleSolution();
 }
 async function openRebound() {
+  /* Das gewählte Team hat falsch geantwortet: es verliert die vollen Punkte, die übrigen buzzern um die halben */
+  const sel = roomState?.active_team_id;
+  if (sel && !(await gradeOne(sel, -pointsFor(sel)))) return;
+  playFx('wrong');
   if (!(await hostCall('host_open_rebound'))) return;
   playFx('start'); await refreshState();
 }
@@ -2999,13 +3027,32 @@ async function gradeOne(teamId, delta) {
   sendBroadcast('grade', { teamId, delta, rk: activeRoundKey });
   return true;
 }
+/* «Für alle»: Es gewinnt genau ein Team. Wer richtig ist, bekommt die Punkte, alle übrigen 0,
+   ohne Minuspunkte (die Finalrunde mit Einsätzen bleibt wie bisher) */
+const singleWinner = q => !!q && q.question_type === 'all' && !isFinalActive();
+async function zeroOthers(winnerId) {
+  for (const { team, sub } of rowsForQuestion(activeQuestion)) {
+    if (team.id === winnerId || !sub?.submitted_at || gradeOf(team.id, sub) === 0) continue;
+    await gradeOne(team.id, 0);
+  }
+}
 async function gradeSubmission(teamId, delta) {
   if (await gradeOne(teamId, delta)) playFx(delta > 0 ? 'correct' : delta < 0 ? 'wrong' : '');
+  if (delta > 0 && singleWinner(activeQuestion)) await zeroOthers(teamId);
   await refreshState();
 }
 async function applySuggestions(includeWrong) {
   const q = activeQuestion; if (!q) return;
   const rows = rowsForQuestion(q), sugg = suggestionsFor(q, hostQuestionDetails?.correct_answer || '', rows);
+  if (singleWinner(q)) {   // nur ein Gewinner: das schnellste Team mit richtiger (oder nächster) Antwort
+    const rank = { match: 0, nearest: 0, close: 1 };
+    const best = rows.filter(({ team, sub }) => sub?.submitted_at && sugg[team.id] && sugg[team.id].kind in rank)
+      .sort((a, b) => rank[sugg[a.team.id].kind] - rank[sugg[b.team.id].kind] || new Date(a.sub.submitted_at) - new Date(b.sub.submitted_at))[0];
+    if (best && await gradeOne(best.team.id, pointsFor(best.team.id, best.sub))) playFx('correct');
+    await zeroOthers(best?.team.id || null);
+    toast(best ? `${teamLabel(best.team)} gewinnt` : 'Kein Team richtig');
+    return refreshState();
+  }
   let good = 0;
   for (const { team, sub } of rows) {
     const s = sugg[team.id]; if (!s || gradeOf(team.id, sub) !== undefined) continue;
@@ -4596,6 +4643,12 @@ function tick() {
   const rem = remainingSeconds();
   if (roomState.active_question_id && rem != null && !roomState.question_paused) roundTotal = Math.max(roundTotal, rem);
   updateTimers();
+  /* Buzzer-Fenster abgelaufen: alle Ansichten neu zeichnen, der Host schliesst den Buzzer */
+  const bx = buzzExpired();
+  if (bx !== lastBuzzExpired) {
+    lastBuzzExpired = bx;
+    if (bx) { render(); if (current.mode === 'host' && autoClosedKey !== activeRoundKey) { autoClosedKey = activeRoundKey; closeBuzzer(); } }
+  }
   if (roomState.active_question_id && rem != null && lastRem != null && rem !== lastRem && !roomState.question_paused) {
     if (rem > 0 && rem <= 5) playFx('tick');
     if (rem === 0 && lastRem > 0) { playFx('end'); if (current.mode === 'player' && canAnswerNow() && !mySubmission) vibrate(200); }

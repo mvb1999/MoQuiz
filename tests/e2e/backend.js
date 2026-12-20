@@ -67,6 +67,7 @@ function startServer(port = PORT) {
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 10);
 const BUZZ_WINDOW = 600;   // wie private.buzz_window() in der Datenbank
+const BUZZ_OPEN = +(process.env.MOQUIZ_BUZZ_OPEN_MS || 10000), BUZZ_ANSWER = 10000;   // wie private.buzz_open_time() / buzz_answer_time()
 const now = () => Date.now();
 
 function createWorld() {
@@ -215,6 +216,7 @@ function createWorld() {
       if (r.rebound && t.id === r.active_team_id) return err('Ihr wart bei dieser Frage schon an der Reihe.');
       if (!r.buzzer_open || r.buzzer_winner_team_id) return err('Zu spät, jemand war schneller.');
       if (W.buzzed[r.id].has(t.id)) return err('Du hast schon gebuzzert.');
+      if (!r.buzz_first_at && r.buzzer_opened_at && now() > new Date(r.buzzer_opened_at).getTime() + BUZZ_OPEN + 1000) return err('Die Zeit zum Buzzern ist abgelaufen.');
       if (a.p_reaction_ms != null) {   // fair: Versuch merken, nach 600 ms entscheidet settle_buzzer
         const first = r.buzz_first_at ? new Date(r.buzz_first_at).getTime() : null;
         if (first && now() > first + BUZZ_WINDOW) return err('Zu spät, ein anderes Team war schneller.');
@@ -227,7 +229,7 @@ function createWorld() {
       }
       W.buzzed[r.id].add(t.id); const q = allQ().find(x => x.id === r.active_question_id);
       (W.buzzMs[r.id] ||= []).push({ team_id: t.id, question_id: q.id, ms: now() - (W.startedAt[r.id] || now()) });
-      Object.assign(r, { buzzer_winner_team_id: t.id, buzzer_open: false, question_ends_at: r.rebound ? null : new Date(now() + q.duration_seconds * 1000).toISOString() });   // Nachbuzzern: kein Timer
+      Object.assign(r, { buzzer_winner_team_id: t.id, buzzer_open: false, question_ends_at: new Date(now() + BUZZ_ANSWER).toISOString() });   // Nachbuzzern: kein Timer
       if (t.joker_state === 'armed' && !r.rebound) { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
       notify('rooms', r.id); return ok(null);
     },
@@ -243,7 +245,7 @@ function createWorld() {
       if (!att.length) { r.buzz_first_at = null; notify('rooms', r.id); return ok({ done: true }); }
       const [tid, x] = att[0], t = W.teams[tid], q = allQ().find(z => z.id === r.active_question_id);
       W.buzzed[r.id].add(tid); (W.buzzMs[r.id] ||= []).push({ team_id: tid, question_id: q.id, ms: x.arrived - (W.startedAt[r.id] || x.arrived) });
-      Object.assign(r, { buzzer_winner_team_id: tid, buzzer_open: false, question_ends_at: r.rebound ? null : new Date(now() + q.duration_seconds * 1000).toISOString() });   // Nachbuzzern: kein Timer
+      Object.assign(r, { buzzer_winner_team_id: tid, buzzer_open: false, question_ends_at: new Date(now() + BUZZ_ANSWER).toISOString() });   // Nachbuzzern: kein Timer
       if (t.joker_state === 'armed' && !r.rebound) { Object.assign(t, { joker_state: 'used', joker_question_id: q.id, joker_amount: Math.max(0, Math.min(t.joker_amount || 0, t.score)) }); notify('teams', r.id); }
       W.log.push(['buzz-winner', t.name, eff(x)]);
       notify('rooms', r.id); return ok({ done: true, winner: tid });

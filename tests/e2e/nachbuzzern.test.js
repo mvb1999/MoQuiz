@@ -39,12 +39,11 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('#teamPicker button:first-child'); await sleep(900);
     expect(!(await host.isVisible('text=/Nachbuzzern öffnen/')), 'Knopf schon vor der Antwort sichtbar');
     await p1.fill('#playerAnswer', 'Phoenix'); await p1.click('#submitAnswer'); await sleep(900);
-    await host.click('.submission:has-text("Quizzards") >> [aria-label^="Falsch"]'); await sleep(700);
-    expect(team('Quizzards').score === -100, 'Team 1: ' + team('Quizzards').score);
-    expect(await host.isVisible('text=Nachbuzzern öffnen (halbe Punkte)'), 'Knopf fürs Nachbuzzern fehlt');
+    expect(await host.isVisible('text=Falsch −100, Nachbuzzern öffnen'), 'Knopf fürs Nachbuzzern fehlt');
   });
-  await step('Freigeben: übrige Teams buzzern, das ausgewählte nicht', async () => {
+  await step('Freigeben: gewähltes Team verliert die Punkte, übrige Teams buzzern', async () => {
     await host.click('text=/Nachbuzzern öffnen/'); await sleep(1000);
+    expect(team('Quizzards').score === -100, 'Team 1 ohne Minuspunkte: ' + team('Quizzards').score);
     expect(W.rooms[Object.keys(W.rooms)[0]].rebound, 'Raum nicht im Nachbuzzern');
     expect(!(await p1.isVisible('#buzzButton')) && (await body(p1)).includes('anderen Teams nachbuzzern'), 'ausgewähltes Team kann buzzern');
     expect(await p2.isEnabled('#buzzButton') && await p3.isEnabled('#buzzButton'), 'übrige Teams können nicht buzzern');
@@ -55,11 +54,10 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
   await step('Falsch beim Nachbuzzern kostet die Hälfte, dann darf das nächste Team', async () => {
     await p2.click('#buzzButton'); await sleep(1500);
     expect(await p2.isVisible('#playerAnswer'), 'Gewinner kann nicht antworten');
-    /* Nachbuzzern ohne Timer: keine Zeit in der Datenbank, keine Uhr auf Beamer, Host und Handy */
-    expect(W.rooms[Object.keys(W.rooms)[0]].question_ends_at == null, 'Nachbuzzern startet einen Timer');
-    expect(!(await screen.isVisible('.scr-timer-row')) && !(await screen.isVisible('[data-timer]')), 'Beamer zeigt beim Nachbuzzern eine Uhr');
-    expect(!(await host.isVisible('[data-timer]')) && !(await host.isVisible('text=Timer pausieren')), 'Host zeigt beim Nachbuzzern eine Uhr');
-    expect(!(await p2.isVisible('.ph-time')), 'Handy zeigt beim Nachbuzzern einen Zeitbalken');
+    /* Nach dem Buzz bleiben 10 Sekunden für die getippte Antwort */
+    const left = new Date(W.rooms[Object.keys(W.rooms)[0]].question_ends_at).getTime() - Date.now();
+    expect(left > 6000 && left <= 10000, 'Antwortzeit nach dem Buzz: ' + left);
+    expect(await screen.isVisible('[data-timer]') && await host.isVisible('[data-timer]'), 'Beamer oder Host ohne Uhr');
     expect((await body(p3)).includes('Zuerst gebuzzert'), 'drittes Team sieht den Gewinner nicht');
     await p2.fill('#playerAnswer', 'Santa Fe'); await p2.click('#submitAnswer'); await sleep(900);
     await host.click('text=/Falsch −50 und neu buzzern/'); await sleep(900);
@@ -85,7 +83,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await host.click('button.qcell[aria-label="Film & Serien 200 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', 'falsch'); await p1.click('#submitAnswer'); await sleep(700);
     await reveal(host); await sleep(500);
-    await host.click('.submission:has-text("Quizzards") >> [aria-label^="Falsch"]'); await sleep(600);
+    await host.click('.submission:has-text("Quizzards") >> [aria-label="Keine Punkte"]'); await sleep(600);
     expect(!(await host.isVisible('text=/Nachbuzzern öffnen/')), 'Knopf bei «Alle antworten»');
     await host.click('text=Zurück zum Board'); await sleep(600);
     await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(900);

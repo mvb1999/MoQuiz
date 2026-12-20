@@ -51,7 +51,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p1.fill('#playerAnswer', 'biel'); await p1.click('#submitAnswer');
     await p2.fill('#playerAnswer', 'Bern'); await p2.click('#submitAnswer'); await sleep(700);
     await reveal(host); await sleep(600);
-    await host.click('text=/Vorschläge übernehmen/'); await sleep(800);
+    await host.click('text=/Vorschläge übernehmen|Gewinner übernehmen/'); await sleep(800);
     await host.click('text=Zurück zum Board'); await sleep(800);
     expect(team('Quizzards').score === 100, 'Punkte ' + team('Quizzards').score);
   });

@@ -1,5 +1,5 @@
 // Schutz vor Fehlklicks: Rückfragen beim Host, gespielte Fragen nochmals öffnen, Multiple Choice ändern,
-// mündliche Buzzer-Antwort bewerten, Beamer ohne Schlüssel in der Adresszeile, Editor mit Fehlern beim Feld,
+// getippte Buzzer-Antwort bewerten, Beamer ohne Schlüssel in der Adresszeile, Editor mit Fehlern beim Feld,
 // «Rückgängig» nach dem Löschen und Entwurf nach einem Neuladen.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
@@ -65,11 +65,12 @@ const { BASE, sleep, runner, expect } = require('./lib');
     expect(await host.isVisible('#hostQuestion .question-prompt'), 'Frage nicht geöffnet');
     await host.click('text=Zurück zum Board'); await sleep(300); if (await host.isVisible('#dlgOk')) await host.click('#dlgOk'); await sleep(700);
   });
-  await step('Buzzer: mündliche Antwort sofort bewerten', async () => {
+  await step('Buzzer: Antwort wird immer getippt, dann bewertet', async () => {
     await host.click('button.qcell[aria-label="Musik 100 Punkte"]'); await sleep(1000);
     await p2.click('#buzzButton'); await sleep(1800);
     const tile = '#hostQuestion .submission:has-text("Fondue")';
-    expect((await host.textContent(tile)).includes('mündlich'), 'kein Hinweis auf mündliche Antwort');
+    expect(!(await host.isVisible(tile + ' [aria-label^="Richtig"]')), 'Wertung schon vor der getippten Antwort');
+    await p2.fill('#playerAnswer', 'Leonard Cohen'); await p2.click('#submitAnswer'); await sleep(900);
     await host.click(tile + ' [aria-label^="Richtig"]'); await sleep(800);
     expect(team('Fondue').score === 100, 'Punkte: ' + team('Fondue').score);
     await host.click('text=Zurück zum Board'); await sleep(300); if (await host.isVisible('#dlgOk')) await host.click('#dlgOk'); await sleep(700);

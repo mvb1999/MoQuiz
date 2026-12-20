@@ -352,18 +352,25 @@ check(rr == ('buzzer', True, True, True, True, True), 'Nachbuzzern: Buzzer offen
 call('anon', "select public.buzz(%s, %s)", (code, TOK2), expect_error='schon an der Reihe')
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TOK1), expect_error='zuerst gebuzzert')
 call('anon', "select public.buzz(%s, %s)", (code, TOK1))
-check(call('anon', "select question_ends_at is null and not question_paused from public.rooms where id = %s", (rid,))[0][0], 'Nachbuzzern: nach dem Buzzern läuft kein Timer')
+check(call('anon', "select question_ends_at between now() + interval '9 seconds' and now() + interval '10 seconds' and not question_paused from public.rooms where id = %s", (rid,))[0][0], 'Nachbuzzern: nach dem Buzzern 10 Sekunden zum Antworten')
 call('anon', "select public.submit_answer(%s, %s, 'auch falsch')", (code, TOK1))
 check(call('anon', "select joker_state from public.teams where id = %s", (T1,))[0][0] == 'armed', 'Joker wird beim Nachbuzzern nicht verbraucht')
 check(call('anon', "select question_ends_at <= now() from public.rooms where id = %s", (rid,))[0][0], 'Zeit endet nach der Antwort beim Nachbuzzern')
 call('anon', "select public.host_grade_submission(%s, %s, %s, -150)", (code, sec, T1))
 call('anon', "select public.host_reopen_buzzer(%s, %s)", (code, sec))
 call('anon', "select public.buzz(%s, %s)", (code, TOK1), expect_error='schon gebuzzert')
+# Buzzer mit Zeitlimit: 10 Sekunden nach dem Öffnen (plus 1 Sekunde Kulanz) nimmt der Server keinen Buzz mehr an
+with psycopg.connect(DSN, autocommit=True) as c:
+    c.execute("update public.rooms set buzzer_opened_at = now() - interval '12 seconds' where id = %s", (rid,))
+call('anon', "select public.buzz(%s, %s, 250)", (code, TG3), expect_error='abgelaufen')
+with psycopg.connect(DSN, autocommit=True) as c:
+    c.execute("update public.rooms set buzzer_opened_at = now() - interval '9 seconds' where id = %s", (rid,))
 call('anon', "select public.buzz(%s, %s, 250)", (code, TG3))
 time.sleep(0.75)
 call('anon', "select public.settle_buzzer(%s)", (code,))
-rr = call('anon', "select buzzer_winner_team_id = %s, question_ends_at is null from public.rooms where id = %s", (g3[1], rid))[0]
-check(rr == (True, True), 'Nachbuzzern fair entschieden, ohne Timer ' + str(rr))
+rr = call('anon', "select buzzer_winner_team_id = %s, question_ends_at between now() + interval '9 seconds' and now() + interval '10 seconds' from public.rooms where id = %s", (g3[1], rid))[0]
+check(rr == (True, True), 'Nachbuzzern fair entschieden, 10 Sekunden zum Antworten ' + str(rr))
+
 call('anon', "select public.submit_answer(%s, %s, 'x')", (code, TG3))
 call('anon', "select public.host_grade_submission(%s, %s, %s, 150)", (code, sec, g3[1]))
 sc = dict(call('anon', "select name, score from public.teams where room_id = %s", (rid,)))

@@ -1896,3 +1896,16 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 .scr-welcome .sub{font-size:calc(var(--text-2) * var(--beamer-scale));line-height:var(--lh-2);letter-spacing:-.03em;font-weight:700;color:var(--muted);margin:0}
 .join-beamer{margin:0;font-size:var(--text-4);line-height:var(--lh-4)}
 .player-fb{display:inline-flex;margin-top:var(--space-6);min-height:44px}
+/* Spielanleitung (Host) */
+.guide-card{width:min(680px,100%);max-height:min(88vh,900px);overflow:auto}
+.guide-body section+section{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--hair)}
+.guide-body h4{font-size:var(--text-3);line-height:var(--lh-3);font-weight:700;margin:0 0 var(--space-2)}
+.guide-body h5{font-size:var(--text-4);line-height:var(--lh-4);font-weight:700;color:var(--muted);margin:var(--space-4) 0 var(--space-1)}
+.guide-body p{margin:0 0 var(--space-2);font-size:var(--text-4);line-height:var(--lh-4)}
+.guide-steps{margin:0;padding-left:var(--space-5);display:grid;gap:var(--space-2)}
+.guide-list{margin:0;display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:var(--space-2) var(--space-4)}
+.guide-list dt{font-weight:700}
+.guide-list dd{margin:0}
+@media (max-width:639px){.guide-list{grid-template-columns:1fr;gap:0}.guide-list dd{margin-bottom:var(--space-2)}}
+.guide-hint{margin:var(--space-2) 0 0}
+.guide-link{display:inline;padding:0;min-height:0;font-size:inherit;text-decoration:underline}

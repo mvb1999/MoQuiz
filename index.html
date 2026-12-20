@@ -31,6 +31,7 @@
           <button class="pm-item" role="menuitem" id="openStats" type="button">Statistik</button>
           <button class="pm-item hidden" role="menuitem" id="openInbox" type="button">Postfach<span class="pm-count hidden" id="inboxCount"></span></button>
           <hr class="pm-sep" id="profileSep">
+          <button class="pm-item hidden" role="menuitem" id="openGuideMenu" type="button">Spielanleitung</button>
           <button class="pm-item" role="menuitem" id="openFeedback" type="button">Feedback geben</button>
           <button class="pm-item" role="menuitem" id="openPassword" type="button">Passwort ändern</button>
           <button class="pm-item" role="menuitem" id="accountButton" type="button">Abmelden</button>
@@ -85,7 +86,7 @@
     <div id="builderEditor" class="hidden">
       <div class="builder-head builder-titlebar">
         <h2 id="builderHeading">Quiz erstellen</h2>
-        <button class="btn ghost" id="editorCancel" type="button">Zurück</button>
+        <div class="toolbar"><button class="btn ghost" id="openGuideEditor" type="button">Spielanleitung</button><button class="btn ghost" id="editorCancel" type="button">Zurück</button></div>
       </div>
       <div class="builder-bar">
         <div class="bb-history" role="group" aria-label="Bearbeitung">
@@ -240,6 +241,13 @@
     </div>
     <p class="error" id="fbError" role="alert"></p>
   </form>
+</div>
+
+<div id="guideModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+  <div class="modal-card guide-card">
+    <div class="section-title"><h3 id="guideTitle">Spielanleitung</h3><button class="modal-close" id="closeGuide" type="button" aria-label="Schliessen"><svg class="ico-x" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div id="guideBody" class="guide-body"></div>
+  </div>
 </div>
 
 <div id="teamModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="teamPickerTitle">

@@ -30,6 +30,26 @@ const normaliseCode = v => String(v ?? '').trim().toUpperCase().replace(/[^A-Z0-
 const typeLabel = t => ({ buzzer: 'Buzzer', all: 'Alle antworten', team: 'Ein Team' }[t] || t);
 const MC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const TYPES = [['all', 'Alle antworten'], ['team', 'Ein Team'], ['buzzer', 'Buzzer']];
+/* Spielanleitung für Hosts (Editor, Lobby, Menü): wer antwortet und was die Formate tun */
+const GUIDE_TYPES = {
+  all: 'Alle Teams tippen ihre Antwort aufs Handy. Genau ein Team gewinnt die Punkte, bei mehreren richtigen Antworten das schnellste. Falsch kostet nichts.',
+  team: 'Du wählst ein Team, nur dieses antwortet. Richtig gibt die Punkte. Falsch kostet die Punkte, danach dürfen die übrigen Teams um die halben Punkte nachbuzzern.',
+  buzzer: 'Alle haben 10 Sekunden zum Buzzern. Das schnellste Team hat 10 Sekunden, um die Antwort einzutippen. Richtig gibt die Punkte, falsch kostet sie, danach wird neu gebuzzert.',
+};
+const GUIDE_FORMATS = {
+  text: 'Die Teams tippen eine Antwort. Ist eine Lösung hinterlegt, schlägt MOQUIZ die Wertung vor und toleriert Tippfehler; sonst bewertest du selbst.',
+  mc: 'Vier Antworten zum Antippen (A bis D). Wird automatisch bewertet.',
+  estimate: 'Die Teams schätzen eine Zahl, auf Wunsch mit Einheit. Bei «Alle antworten» gewinnt die nächste Zahl.',
+  list: 'In 45 Sekunden so viele passende Begriffe wie möglich nennen. Bei «Alle antworten» gewinnt, wer am meisten gültige nennt.',
+  chain: 'Alle Teams spielen. Reihum nennt jedes Team einen Begriff, 10 Sekunden pro Zug. Wer nichts Gültiges nennt, scheidet aus; das letzte Team gewinnt.',
+  color: 'Ein Logo mit einer grauen Fläche. Die Teams mischen die fehlende Farbe auf dem Handy. Bei «Alle antworten» gewinnt die genaueste Farbe, sonst zählt ab 90 % als richtig.',
+  image: 'Eine Frage zu einem Bild, das auf Beamer und Handy erscheint.',
+  outline: 'Der Umriss eines Landes erscheint, die Teams nennen das Land.',
+  audio: 'Ein Ausschnitt läuft auf dem Beamer. Der Timer startet, wenn er einmal ganz gelaufen ist.',
+  tempo: 'Ein Song läuft, danach tippen die Teams den Takt auf dem Handy nach. Bei «Alle antworten» gewinnt die kleinste Abweichung, sonst zählt ±5 % als richtig.',
+  angle: 'Die Teams neigen das Handy, bis der Winkel stimmt (z.B. die Steilheit einer Piste). Bei «Alle antworten» gewinnt der nächste Winkel, sonst zählen ±3°.',
+  pin: 'Die Teams setzen einen Pin auf der Karte. Bei «Alle antworten» gewinnt der nächste Pin, sonst zählen bis 10 km als richtig.',
+};
 /* Wer antwortet, wird pro Kategorie festgelegt. Gespeichert wird es weiterhin bei jeder Frage;
    bei älteren Quizzes mit gemischten Arten gilt die häufigste Art der Kategorie. */
 function categoryType(qs) {
@@ -1161,6 +1181,7 @@ function updateAuthUI() {
   ['profileName', 'openBuilder', 'profileSep', 'openPassword', 'accountButton'].forEach(id => $(id).classList.toggle('hidden', !authUser));
   ['menuLogin', 'menuSignup'].forEach(id => $(id).classList.toggle('hidden', !!authUser));
   /* «Statistik» nur für das Admin-Konto */
+  $('openGuideMenu').classList.toggle('hidden', !authUser);   // Spielanleitung nur für Hosts (mit Konto)
   if (!authUser) { isAdmin = false; $('openStats').classList.add('hidden'); $('openInbox').classList.add('hidden'); }
   else {
     const adminUi = () => { $('openStats').classList.toggle('hidden', !isAdmin); $('openInbox').classList.toggle('hidden', !isAdmin); if (isAdmin) refreshInboxCount(); };
@@ -1286,6 +1307,24 @@ async function deleteFeedback(id) {
   if (!(await askConfirm('Diese Nachricht löschen?', { ok: 'Löschen', danger: true }))) return;
   try { await rpc('admin_feedback_delete', { p_id: id }); } catch (e) { toast(errText(e)); } openInbox();
 }
+/* Spielanleitung (nur für Hosts: Editor, Lobby und Menü mit Konto) */
+function guideHtml() {
+  const fl = Object.fromEntries(FORMATS);
+  return `<section><h4>So läuft ein Abend</h4><ol class="guide-steps">
+      <li>Raum erstellen und die Beamer-Ansicht öffnen. Der Beamer begrüsst zuerst alle.</li>
+      <li>Teams einteilen: Stehen sie fest, zeigst du den QR-Code. Sonst Namen eintippen und auslosen, danach erscheint der QR-Code von selbst.</li>
+      <li>Die Teams treten mit dem Handy bei und wählen ein Teambild.</li>
+      <li>Quiz wählen. Auf dem Board wählt ihr Kategorie und Punkte; mehr Punkte heisst schwieriger.</li>
+      <li>Wer will, spielt am Schluss eine Finalrunde: Jedes Team setzt einen Teil seiner Punkte. Dann folgt die Siegerehrung.</li>
+    </ol></section>
+    <section><h4>Wer antwortet</h4><p class="muted">Gilt pro Kategorie, im Editor unter «Wer antwortet».</p><dl class="guide-list">${TYPES.map(([t, l]) => `<dt>${l}</dt><dd>${GUIDE_TYPES[t]}</dd>`).join('')}</dl></section>
+    <section><h4>Formate</h4><p class="muted">Gilt pro Frage, im Editor oben in jeder Frage.</p>${FORMAT_GROUPS.map(([g, fs]) => `<h5>${g}</h5><dl class="guide-list">${fs.map(f => `<dt>${fl[f]}</dt><dd>${GUIDE_FORMATS[f]}</dd>`).join('')}</dl>`).join('')}</section>`;
+}
+function openGuide() {
+  setHtml('guideBody', guideHtml());
+  $('guideModal').classList.remove('hidden'); setTimeout(() => $('closeGuide').focus(), 30);
+}
+const closeGuide = () => $('guideModal').classList.add('hidden');
 function closeStats() { $('statsPage')?.remove(); if (new URL(location.href).searchParams.has('statistik')) history.replaceState(null, '', '/'); }
 async function openStats() {
   if (!authUser) { statsShell('<p>Bitte zuerst mit deinem Konto anmelden.</p>'); openAuthModal(() => openStats()); return; }
@@ -2062,7 +2101,7 @@ function renderHostLobby() {
     : `<div class="empty-state"><p><strong>Noch kein Quiz gespeichert.</strong></p></div>`;
   setHtml('hostLobby', `<div class="lobby-grid">${joinPanelHtml()}
     <div class="card"><div class="eyebrow"><span class="step-no">3</span>Quiz wählen und starten</div>${list}
-      <div class="toolbar" style="margin-top:var(--space-4)"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button></div>
+      <div class="toolbar" style="margin-top:var(--space-4)"><button class="btn secondary" onclick="openBuilder('host')">Neues Quiz erstellen</button><button class="btn ghost" onclick="openGuide()">Spielanleitung</button></div>
     </div><div class="card teams-card" id="teamsCard"></div></div>`);
   renderTeamsCard();
   if (authUser && !renderHostLobby.loaded) { renderHostLobby.loaded = true; loadQuizSets().then(() => render()).catch(e => setMsg('hostError', errText(e))); }
@@ -4124,6 +4163,7 @@ function questionEditorHtml(q, ci, qi) {
   const moves = n > 1 ? `<span class="q-move"><span class="q-grip" draggable="true" data-drag="${key}" title="Ziehen zum Verschieben" aria-hidden="true">${ICON_GRIP}</span><button type="button" class="icon-btn" data-move="${key}:-1" ${qi === 0 ? 'disabled' : ''} aria-label="Nach oben (weniger Punkte)" title="Nach oben">${ICON_UP}</button><button type="button" class="icon-btn flip" data-move="${key}:1" ${qi === n - 1 ? 'disabled' : ''} aria-label="Nach unten (mehr Punkte)" title="Nach unten">${ICON_UP}</button></span>` : '';
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
+    ${GUIDE_FORMATS[q.format] ? `<p class="field-help guide-hint">${GUIDE_FORMATS[q.format]}</p>` : ''}
     <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'outline' ? 'Welches Land ist das?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
@@ -4164,6 +4204,7 @@ function renderCategoryEditors() {
         ${catLookHtml(c, ci)}
         <label>Wer antwortet</label>
         <div class="segmented cat-type" role="group" aria-label="Wer antwortet">${TYPES.map(([t, l]) => `<button type="button" data-cat-type="${ci}:${t}" aria-pressed="${(c.question_type || 'all') === t}">${l}</button>`).join('')}</div>
+        <p class="field-help guide-hint">${GUIDE_TYPES[c.question_type || 'all']} <button type="button" class="linkbtn guide-link" onclick="openGuide()">Spielanleitung</button></p>
         <div class="q-list">${c.questions.map((q, qi) => questionEditorHtml(q, ci, qi)).join('')}</div>
         <button class="btn ghost smallbtn add-q" type="button" onclick="addQuestion(${ci})">+ Frage</button>
       </div>` : ''}
@@ -4781,6 +4822,8 @@ function bindStatic() {
   $('openStats').onclick = () => openStats();
   $('openInbox').onclick = () => openInbox();
   $('openFeedback').onclick = () => openFeedback();
+  $('openGuideMenu').onclick = $('openGuideEditor').onclick = () => openGuide();
+  $('closeGuide').onclick = closeGuide;
   $('closeFb').onclick = $('fbCancel').onclick = closeFeedback;
   $('fbForm').onsubmit = e => { e.preventDefault(); sendFeedback(); };
   $('fbMessage').oninput = () => { if ($('fbMessage').value.trim()) { setMsg('fbMessageErr'); $('fbMessage').removeAttribute('aria-invalid'); } };

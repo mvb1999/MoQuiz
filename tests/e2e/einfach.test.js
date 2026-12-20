@@ -41,7 +41,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     expect(box[0] >= 44 && box[1] >= 44 && box[2] === 36, 'Profilbild-Grösse: ' + box);
     await host.click('#profileButton'); await sleep(150);
     const items = await host.$$eval('#profileMenu > :not(.hidden)', els => els.map(e => e.tagName === 'HR' ? '|' : e.textContent.trim()));
-    expect(items.join(',') === 'moritz,Meine Quizzes,|,Feedback geben,Passwort ändern,Abmelden', 'Menü angemeldet: ' + items);
+    expect(items.join(',') === 'moritz,Meine Quizzes,|,Spielanleitung,Feedback geben,Passwort ändern,Abmelden', 'Menü angemeldet: ' + items);
     await host.keyboard.press('Escape'); await sleep(150);
     expect(!(await host.isVisible('#profileMenu')), 'Esc schliesst das Menü nicht');
     await shot(host, 'e02-start-desktop');

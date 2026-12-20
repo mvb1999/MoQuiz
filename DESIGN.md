@@ -155,7 +155,7 @@ Kreidegrau und Tinte tragen die Fläche, vier Signalfarben tragen die Bedeutung.
 
 **The Cool Ground Rule.** Der Grund ist kühl und neutral. Kein Creme, kein Beige, kein warmes Grau; warme Töne gehören den Signalfarben.
 
-**The Token Rule.** Jede Farbe kommt aus einer Variablen in `:root` (`--surface`, `--ink`, `--fill2` usw.). Feste Hex-Werte in Regeln sind Drift.
+**The Token Rule.** Jede Farbe kommt aus einer Variablen im einen `:root`-Block am Anfang von `app.css` (`--surface`, `--ink`, `--fill2`, `--on-ink` usw.). Feste Hex-Werte in Regeln sind Drift. Ausgenommen sind Inhaltsfarben, die selbst die Information sind, etwa der Farbverlauf im Farbwähler der Farbfrage.
 
 ## Typography
 
@@ -178,7 +178,7 @@ Timer, Punkte und Ränge setzen tabellarische Ziffern (`font-variant-numeric: ta
 
 Eine weisse Karte pro Ansicht, innen feine Haarlinien statt Kästchen; Nebensachen stehen ohne Rahmen auf dem Grund. Inhalt ist auf 1340px begrenzt, mit 32px Seitenrand (16px unter 640px). Abstände kommen nur aus dem Raster 4, 8, 12, 16, 24, 32 und 48px (`--space-1` bis `--space-7`); Karteninnenabstand 16px (12px unter 640px), Abstand zwischen Abschnitten 32px (24px unter 640px). Startseite, Handy, Host und Beamer passen ohne Scrollen in die Bildschirmhöhe; der Beamer wird bei 1024×768, 1280×720 und 1920×1080 geprüft. Das Handy zeigt nur Frage und Eingabe, ohne Rahmen um den Bildschirm.
 
-Umbrüche: 950px (Host von zwei Spalten auf eine), 640px (Handy-Raster, kleinere Schriftstufen) und 420px (sehr schmale Handys). Für knappe Höhen gibt es zusätzlich Höhenabfragen (700px und 600px).
+Umbrüche: 950px (Host von zwei Spalten auf eine), 640px (Handy-Raster, kleinere Schriftstufen) und 420px (sehr schmale Handys); einzig die Fusszeile des Handys verkleinert sich zusätzlich unter 380px. Für knappe Höhen gibt es zusätzlich Höhenabfragen (700px und 600px).
 
 ## Elevation & Depth
 

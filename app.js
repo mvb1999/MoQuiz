@@ -4578,6 +4578,13 @@ async function prepareColorTask(q, quizId) {
    Alles andere (HEIC, AVIF, TIFF, BMP, grosse Fotos) liest der Browser ein und speichert es neu:
    höchstens 2400 Pixel lang, als JPEG oder bei möglicher Transparenz als WebP. */
 const IMG_DIRECT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+/* true, wenn mindestens ein Pixel nicht voll deckend ist (Stichprobe, bei grossen Bildern jeder n-te Pixel) */
+function hasTransparency(c) {
+  const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
+  const step = Math.max(1, Math.floor(d.length / 4 / 400000)) * 4;
+  for (let i = 3; i < d.length; i += step) if (d[i] < 255) return true;
+  return false;
+}
 const IMG_MAX_BYTES = 6 * 1024 * 1024, IMG_MAX_SIDE = 2400;
 async function prepareQuestionImage(file) {
   const type = (file.type || '').toLowerCase(), heic = /hei[cf]/.test(type) || /\.hei[cf]$/i.test(file.name || '');
@@ -4589,17 +4596,32 @@ async function prepareQuestionImage(file) {
     if (IMG_DIRECT.includes(type) && file.size <= IMG_MAX_BYTES) return file;
     throw new Error(heic ? 'Dieser Browser kann HEIC-Bilder (iPhone-Fotos) nicht lesen. Exportiere das Bild als JPG oder öffne MOQUIZ in Safari.' : 'Dieses Bild lässt sich nicht öffnen. Speichere es als JPG oder PNG und versuche es nochmals.');
   }
-  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  /* SVG ohne feste Grösse: auf 1200 Pixel Breite zeichnen */
+  let w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  if (!w || !h) { w = 1200; h = 900; }
+  if (/svg/.test(type) || /\.svg$/i.test(file.name || '')) { const f = 1600 / Math.max(w, h); w *= f; h *= f; }   // Vektorlogos scharf rendern
   if (IMG_DIRECT.includes(type) && file.size <= IMG_MAX_BYTES && Math.max(w, h) <= IMG_MAX_SIDE) { src.close?.(); return file; }
-  const k = Math.min(1, IMG_MAX_SIDE / Math.max(w, h)), c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); src.close?.();
-  const alpha = type === 'image/png' || type === 'image/webp' || type === 'image/gif' || type === 'image/avif';
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  const draw = k => { c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); g.clearRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height); };
+  let k = Math.min(1, IMG_MAX_SIDE / Math.max(w, h)); draw(k);
+  /* Transparenz an den Pixeln erkennen, nicht am Dateityp (SVG-Logos, Dateien ohne Typ).
+     Transparente Bilder nie als JPEG speichern: JPEG kennt keine Transparenz, der Hintergrund würde schwarz. */
+  const alpha = hasTransparency(c);
   const toBlob = (t, q) => new Promise(ok => c.toBlob(ok, t, q));
-  let out = alpha ? await toBlob('image/webp', .9) : null;
-  if (!out || out.type !== 'image/webp') out = alpha ? await toBlob('image/png') : null;
-  if (!out || out.size > IMG_MAX_BYTES) out = await toBlob('image/jpeg', .86);
-  if (!out || out.size > IMG_MAX_BYTES) out = await toBlob('image/jpeg', .7);
+  let out = null;
+  if (alpha) {
+    for (let tries = 0; tries < 6; tries++) {
+      out = await toBlob('image/webp', .9);
+      if (!out || out.type !== 'image/webp') out = await toBlob('image/png');
+      if (out && out.size <= IMG_MAX_BYTES) break;
+      k *= .75; draw(k);   // zu gross: kleiner zeichnen statt JPEG
+    }
+  } else {
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
+    out = await toBlob('image/jpeg', .86);
+    if (!out || out.size > IMG_MAX_BYTES) out = await toBlob('image/jpeg', .7);
+  }
+  src.close?.();
   if (!out || out.size > IMG_MAX_BYTES) throw new Error('Das Bild ist zu gross. Bitte ein kleineres Bild wählen.');
   const ext = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }[out.type] || 'jpg';
   return new File([out], (file.name || 'bild').replace(/\.[^.]*$/, '') + '.' + ext, { type: out.type });
@@ -4854,7 +4876,6 @@ function bindStatic() {
   $('closeTeamPhone').onclick = () => $('teamPhoneModal').classList.add('hidden');
   $('copyTeamLink').onclick = () => copyText(teamLink(), 'Link fürs Team kopiert');
   $('closeKeys').onclick = () => $('keysModal').classList.add('hidden');
-  $('openKeysLink').onclick = openKeys;
   $('openHistory').onclick = openHistory;
   $('closeHistory').onclick = () => $('historyModal').classList.add('hidden');
   $('scrTheme').onclick = () => setBeamerDark(!document.body.classList.contains('beamer-dark'));

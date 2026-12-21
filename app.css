@@ -1401,7 +1401,7 @@ input[type=range]:focus,input[type=radio]:focus,input[type=checkbox]:focus{box-s
 #host.in-lobby:not(.screen-on) #openScreen{background:var(--ink);color:var(--on-ink)}
 #host.in-lobby .teamrow{grid-template-columns:minmax(0,1fr)}
 #host.in-lobby .teamrow .rank,#host.in-lobby .teamrow .score,#host.in-lobby .teamrow .score-actions{display:none}
-/* Hilfe: Tastenkürzel dauerhaft auffindbar */
+/* Punkteverlauf-Link in der Seitenleiste */
 .history-link{display:block;margin:var(--space-3) auto 0;font-size:var(--text-4);font-weight:400;min-height:36px;line-height:var(--lh-4)}
 .history-card{width:min(560px,100%)}
 .history-sub{margin:0 0 var(--space-4)}
@@ -1417,8 +1417,6 @@ input[type=range]:focus,input[type=radio]:focus,input[type=checkbox]:focus{box-s
 .hist-delta.up{color:var(--good-ink)}.hist-delta.down{color:var(--bad-ink)}
 .hist-score{grid-column:4;min-width:5.8em;text-align:right;font-size:var(--text-4);color:var(--muted);font-variant-numeric:tabular-nums;line-height:var(--lh-4)}
 .history-empty{margin:var(--space-2) 0}
-.keys-link{align-self:center;font-size:var(--text-4);color:var(--muted);min-height:36px;line-height:var(--lh-4)}
-.keys-link kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-left:var(--space-1);border-radius:8px;background:var(--fill2);color:var(--ink);font:700 var(--text-4)/var(--lh-4) inherit}
 /* Editor: Formate in drei Gruppen */
 .fmt-groups{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);margin:var(--space-1) 0 var(--space-1)}
 .fmt-group{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}

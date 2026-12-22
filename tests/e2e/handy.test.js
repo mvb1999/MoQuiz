@@ -43,7 +43,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await shot(p1, 'h02-abgegeben');
     await p2.fill('#playerAnswer', 'Genf'); await p2.click('#submitAnswer'); await sleep(1200);
     await host.click('#hostQuestion .submission:has-text("Quizzards") [aria-label^="Richtig"]'); await sleep(600);
-    await sleep(900);   // «Alle antworten»: ein Gewinner, die übrigen erhalten automatisch 0
+    await host.click('#hostQuestion .submission:has-text("Fondue") [aria-label="Keine Punkte"]'); await sleep(900);
     expect(await p1.isVisible('.submitted.is-good .rcv.is-good'), 'richtig nicht grün');
     expect(await p2.isVisible('.submitted.is-bad .rcv.is-bad'), 'falsch nicht orange');
     expect(!/Punkte|\+100|−100/.test(await p1.textContent('#playerBody')), 'Handy zeigt Punkte');

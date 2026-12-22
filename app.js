@@ -32,14 +32,14 @@ const MC_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const TYPES = [['all', 'Alle antworten'], ['team', 'Ein Team'], ['buzzer', 'Buzzer']];
 /* Spielanleitung für Hosts (Editor, Lobby, Menü): wer antwortet und was die Formate tun */
 const GUIDE_TYPES = {
-  all: 'Alle Teams tippen ihre Antwort aufs Handy. Genau ein Team gewinnt die Punkte, bei mehreren richtigen Antworten das schnellste. Falsch kostet nichts.',
+  all: 'Alle Teams tippen ihre Antwort aufs Handy. Jedes Team mit richtiger Antwort erhält die Punkte, falsch kostet nichts.',
   team: 'Du wählst ein Team, nur dieses antwortet. Richtig gibt die Punkte. Falsch kostet die Punkte, danach dürfen die übrigen Teams um die halben Punkte nachbuzzern.',
   buzzer: 'Alle haben 10 Sekunden zum Buzzern. Das schnellste Team hat 10 Sekunden, um die Antwort einzutippen. Richtig gibt die Punkte, falsch kostet sie, danach wird neu gebuzzert.',
 };
 const GUIDE_FORMATS = {
   text: 'Die Teams tippen eine Antwort. Ist eine Lösung hinterlegt, schlägt MOQUIZ die Wertung vor und toleriert Tippfehler; sonst bewertest du selbst.',
   mc: 'Vier Antworten zum Antippen (A bis D). Wird automatisch bewertet.',
-  estimate: 'Die Teams schätzen eine Zahl, auf Wunsch mit Einheit. Bei «Alle antworten» gewinnt die nächste Zahl.',
+  estimate: 'Die Teams schätzen eine Zahl, auf Wunsch mit Einheit und Bild (z.B. «Wie teuer ist dieser Schuh?»). Bei «Alle antworten» gewinnt die nächste Zahl.',
   list: 'In 45 Sekunden so viele passende Begriffe wie möglich nennen. Bei «Alle antworten» gewinnt, wer am meisten gültige nennt.',
   chain: 'Alle Teams spielen. Reihum nennt jedes Team einen Begriff, 10 Sekunden pro Zug. Wer nichts Gültiges nennt, scheidet aus; das letzte Team gewinnt.',
   color: 'Ein Logo mit einer grauen Fläche. Die Teams mischen die fehlende Farbe auf dem Handy. Bei «Alle antworten» gewinnt die genaueste Farbe, sonst zählt ab 90 % als richtig.',
@@ -77,9 +77,33 @@ function focusKey(el) {
   for (const a of ['onclick', 'data-mc', 'data-grade', 'data-q', 'aria-label']) { const v = el.getAttribute(a); if (v) return `${el.tagName.toLowerCase()}[${a}="${CSS.escape(v)}"]`; }
   return null;
 }
-function setHtml(id, html) {
+/* Neuen Inhalt in den bestehenden einarbeiten, statt alles zu ersetzen: Elemente, Bilder und laufende
+   Animationen bleiben stehen, nur Geändertes wird angepasst (sonst flackert der Beamer bei jeder Abgabe). */
+const sameNode = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && (a.id || '') === (b.id || '') && (a.getAttribute('data-key') || '') === (b.getAttribute('data-key') || '')));
+function morphChildren(from, to) {
+  const next = [...to.childNodes];
+  next.forEach((t, i) => {
+    const f = from.childNodes[i];
+    if (!f) from.appendChild(document.importNode(t, true));
+    else if (sameNode(f, t)) morphNode(f, t);
+    else from.replaceChild(document.importNode(t, true), f);
+  });
+  while (from.childNodes.length > next.length) from.removeChild(from.lastChild);
+}
+function morphNode(f, t) {
+  if (f.nodeType !== 1) { if (f.nodeValue !== t.nodeValue) f.nodeValue = t.nodeValue; return; }
+  for (const { name } of [...f.attributes]) if (!t.hasAttribute(name)) f.removeAttribute(name);
+  for (const { name, value } of [...t.attributes]) if (f.getAttribute(name) !== value) f.setAttribute(name, value);
+  morphChildren(f, t);
+}
+function morphHtml(el, html) {
+  const tpl = document.createElement('template'); tpl.innerHTML = html;
+  morphChildren(el, tpl.content);
+}
+function setHtml(id, html, { morph = false } = {}) {
   const el = $(id); if (!el) return false;
   if (viewCache[id] === html && el.innerHTML) return false;
+  if (morph && el.firstChild) { viewCache[id] = html; morphHtml(el, html); return true; }
   const act = document.activeElement, inside = act && act !== document.body && el.contains(act);
   const key = inside ? focusKey(act) : null;
   const idx = inside ? [...el.querySelectorAll('button,a[href],input,textarea,select,[tabindex]')].indexOf(act) : -1;
@@ -2167,7 +2191,7 @@ function renderHostQuestion() {
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="Keine Punkte" title="Keine Punkte">0</button>
-        ${singleWinner(q) ? '' : `<button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>`}
+        ${noMinus(q) ? '' : `<button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>`}
       </div>` : '';
     const state = shown ? '' : `<span class="sub-state ${submitted ? 'ok' : ''}">${submitted ? '✓' : 'wartet'}</span>`;
     return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}${grade}</div>`;
@@ -2187,13 +2211,15 @@ function renderHostQuestion() {
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   const mcAuto = (mc || ct || tp || ((parseEstimate(q.prompt) || parseList(q.prompt)) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   if (mcAuto) tools.push(`<button class="btn green" onclick="applySuggestions(true)">Automatisch bewerten</button>`);
-  else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">${singleWinner(q) ? 'Gewinner übernehmen' : `Vorschläge übernehmen (${toApply.length}× richtig)`}</button>`);
+  else if (toApply.length) tools.push(`<button class="btn green" onclick="applySuggestions(false)">Vorschläge übernehmen (${toApply.length}× richtig)</button>`);
   const timerActive = (qType(q) !== 'buzzer' || winner) && rem != null && rem > 0 && !roomState.question_revealed && tStage !== 'listen' && tStage !== 'explain';
   if (timerActive && !introPending(q)) { tools.push(`<button class="btn ghost" onclick="togglePause()">${roomState.question_paused ? 'Timer fortsetzen' : 'Timer pausieren'}</button>`); tools.push(`<button class="btn ghost" onclick="addTime(10)">+10 Sek.</button>`); }
   const solShown = ui.solution?.qid === q.id;
   if (hasSolution(q, correct)) tools.push(`<button class="btn ${solShown ? 'is-on' : 'secondary'}" onclick="toggleSolution()">${solShown ? (lq ? 'Ergebnisse verbergen' : 'Lösung verbergen') : (lq ? 'Ergebnisse allen zeigen' : 'Lösung allen zeigen')}</button>`);
   /* Solange bewertet werden muss, ist «Zurück zum Board» nur ein Nebenknopf */
   const openGrades = rows.filter(({ team, sub }) => sub?.submitted_at && visible && gradeOf(team.id, sub) === undefined).length;
+  /* «Alle antworten»: Stehen die Gewinner fest, bekommen die übrigen mit einem Klick 0 Punkte */
+  if (noMinus(q) && openGrades && rows.some(({ team, sub }) => gradeOf(team.id, sub) > 0)) tools.push(`<button class="btn secondary" onclick="zeroRest()">Übrige mit 0 bewerten</button>`);
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="backToBoard()">Zurück zum Board</button>` : `<button class="btn ${openGrades ? 'secondary' : 'primary'}" onclick="backToBoard()">Zurück zum Board</button>`);
 
   const revealedHost = visible && rows.some(r => r.sub?.submitted_at);
@@ -2315,7 +2341,8 @@ function renderScreen() {
   else if (roomState.active_question_id && activeQuestion) html = screenQuestion();
   else if (ui.final?.stage === 'wager') html = screenFinalWager();
   else html = screenBoard();
-  setHtml('screenBody', html);
+  setHtml('screenBody', html, { morph: true });
+  updateTimers(); updateChainClocks();   // Uhren und Zeitbalken sofort wieder setzen, nicht erst beim nächsten Tick
   zoomMapsToFit($('screenBody'));
   if (drawShow && roomState && !((!roomState.quiz_set_id || ui.showJoin) && drawnState.length && !ui.podium)) stopDrawShow();
 }
@@ -3131,32 +3158,24 @@ async function gradeOne(teamId, delta) {
   sendBroadcast('grade', { teamId, delta, rk: activeRoundKey });
   return true;
 }
-/* «Für alle»: Es gewinnt genau ein Team. Wer richtig ist, bekommt die Punkte, alle übrigen 0,
-   ohne Minuspunkte (die Finalrunde mit Einsätzen bleibt wie bisher) */
-const singleWinner = q => !!q && q.question_type === 'all' && !isFinalActive();
-async function zeroOthers(winnerId) {
+/* «Alle antworten»: Jedes Team mit richtiger Antwort kann Punkte erhalten; falsch kostet nichts
+   (die Finalrunde mit Einsätzen bleibt wie bisher) */
+const noMinus = q => !!q && q.question_type === 'all' && !isFinalActive();
+/* Alle noch offenen Antworten mit 0 bewerten (wenn die Gewinner feststehen) */
+async function zeroRest() {
   for (const { team, sub } of rowsForQuestion(activeQuestion)) {
-    if (team.id === winnerId || !sub?.submitted_at || gradeOf(team.id, sub) === 0) continue;
+    if (!sub?.submitted_at || gradeOf(team.id, sub) != null) continue;
     await gradeOne(team.id, 0);
   }
+  await refreshState();
 }
 async function gradeSubmission(teamId, delta) {
   if (await gradeOne(teamId, delta)) playFx(delta > 0 ? 'correct' : delta < 0 ? 'wrong' : '');
-  if (delta > 0 && singleWinner(activeQuestion)) await zeroOthers(teamId);
   await refreshState();
 }
 async function applySuggestions(includeWrong) {
   const q = activeQuestion; if (!q) return;
   const rows = rowsForQuestion(q), sugg = suggestionsFor(q, hostQuestionDetails?.correct_answer || '', rows);
-  if (singleWinner(q)) {   // nur ein Gewinner: das schnellste Team mit richtiger (oder nächster) Antwort
-    const rank = { match: 0, nearest: 0, close: 1 };
-    const best = rows.filter(({ team, sub }) => sub?.submitted_at && sugg[team.id] && sugg[team.id].kind in rank)
-      .sort((a, b) => rank[sugg[a.team.id].kind] - rank[sugg[b.team.id].kind] || new Date(a.sub.submitted_at) - new Date(b.sub.submitted_at))[0];
-    if (best && await gradeOne(best.team.id, pointsFor(best.team.id, best.sub))) playFx('correct');
-    await zeroOthers(best?.team.id || null);
-    toast(best ? `${teamLabel(best.team)} gewinnt` : 'Kein Team richtig');
-    return refreshState();
-  }
   let good = 0;
   for (const { team, sub } of rows) {
     const s = sugg[team.id]; if (!s || gradeOf(team.id, sub) !== undefined) continue;
@@ -4142,7 +4161,7 @@ function audioBlock(q, key, ci, qi) {
 function questionEditorHtml(q, ci, qi) {
   const key = ci + ':' + qi, hasImg = !!(q._imagePreview || q.image_url), hasAud = !!(q._audioPreview || q.audio_url);
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
-  const showImg = q.format === 'image' || q.format === 'pin' || (hasImg && q.format !== 'color' && q.format !== 'outline'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
+  const showImg = q.format === 'image' || q.format === 'pin' || q.format === 'estimate' || (hasImg && q.format !== 'color' && q.format !== 'outline'), showAud = q.format === 'audio' || q.format === 'tempo' || hasAud;
   const answer = q.format === 'color' ? colorEditorHtml(q, key, ci, qi)
     : q.format === 'outline' ? outlineEditorHtml(q, key)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`

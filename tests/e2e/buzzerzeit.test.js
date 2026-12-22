@@ -1,5 +1,5 @@
 // Buzzer mit Zeitlimit (10 Sekunden buzzern, 10 Sekunden antworten), getippte Buzzer-Antworten,
-// «Frage an …» auf dem Beamer ohne Teambild und bei «Alle antworten» genau ein Gewinner.
+// «Frage an …» auf dem Beamer ohne Teambild und bei «Alle antworten» mehrere Gewinner ohne Minus.
 const { chromium, devices } = require('playwright');
 const { startServer, createWorld } = require('./backend');
 const { BASE, sleep, runner, expect, reveal } = require('./lib');
@@ -94,7 +94,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await back();
   });
 
-  await step('«Alle antworten»: ein Gewinner, die übrigen 0, kein Minus', async () => {
+  await step('«Alle antworten»: mehrere Gewinner, kein Minus, übrige mit einem Klick auf 0', async () => {
     await host.click('button.qcell[aria-label="Geografie 100 Punkte"]'); await sleep(900);
     await p1.fill('#playerAnswer', 'Biel'); await p1.click('#submitAnswer'); await sleep(300);
     await p2.fill('#playerAnswer', 'Biel / Bienne'); await p2.click('#submitAnswer'); await sleep(300);
@@ -102,15 +102,16 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await reveal(host); await sleep(600);
     expect(!(await host.isVisible('#hostQuestion [aria-label^="Falsch"]')), 'Minus-Knopf bei «Alle antworten»');
     const s = { q: team('Quizzards').score, f: team('Fondue').score, x: team('Füchse').score };
-    await host.click('.submission:has-text("Quizzards") >> [aria-label^="Richtig"]'); await sleep(1200);
-    expect(team('Quizzards').score === s.q + 100, 'Gewinner ohne Punkte');
-    expect(team('Fondue').score === s.f && team('Füchse').score === s.x, 'andere Punkte verändert');
-    expect(await host.isVisible('.submission:has-text("Fondue") .is-chosen[aria-label="Keine Punkte"]') && await host.isVisible('.submission:has-text("Füchse") .is-chosen[aria-label="Keine Punkte"]'), 'übrige Teams nicht auf 0');
+    await host.click('.submission:has-text("Quizzards") >> [aria-label^="Richtig"]'); await sleep(900);
+    await host.click('.submission:has-text("Fondue") >> [aria-label^="Richtig"]'); await sleep(900);
+    expect(team('Quizzards').score === s.q + 100 && team('Fondue').score === s.f + 100, 'nicht beide Gewinner haben Punkte');
+    expect(team('Füchse').score === s.x, 'Punkte der Füchse verändert');
+    expect(!(await host.isVisible('button.btn.primary:has-text("Zurück zum Board")')), 'Füchse noch offen, trotzdem fertig');
+    await shot(host, 'bz04-host-mehrere-gewinner', true);
+    await host.click('text=Übrige mit 0 bewerten'); await sleep(900);
+    expect(await host.isVisible('.submission:has-text("Füchse") .is-chosen[aria-label="Keine Punkte"]'), 'Füchse nicht auf 0');
+    expect(team('Quizzards').score === s.q + 100 && team('Fondue').score === s.f + 100, 'Gewinner verloren Punkte');
     expect(await host.isVisible('button.btn.primary:has-text("Zurück zum Board")'), 'es bleibt noch etwas zu bewerten');
-    /* Wechsel des Gewinners: der bisherige fällt auf 0 */
-    await host.click('.submission:has-text("Fondue") >> [aria-label^="Richtig"]'); await sleep(1200);
-    expect(team('Fondue').score === s.f + 100 && team('Quizzards').score === s.q, 'Gewinnerwechsel falsch');
-    await shot(host, 'bz04-host-ein-gewinner', true);
     await back();
   });
 

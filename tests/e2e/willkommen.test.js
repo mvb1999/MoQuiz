@@ -104,7 +104,7 @@ const { BASE, sleep, runner, expect } = require('./lib');
     await host.click('#profileButton'); await host.click('#openBuilder'); await sleep(500); await host.click('#newQuiz'); await sleep(600);
     expect(await host.isVisible('#openGuideEditor'), 'Spielanleitung fehlt im Editor');
     const hint = host.locator('.cat-body .guide-hint').first();
-    expect((await hint.textContent()).includes('Genau ein Team gewinnt'), 'Hinweis zu «Alle antworten» fehlt');
+    expect((await hint.textContent()).includes('Jedes Team mit richtiger Antwort'), 'Hinweis zu «Alle antworten» fehlt');
     await host.locator('.cat-body [data-cat-type$=":buzzer"]').first().click(); await sleep(300);
     expect((await host.locator('.cat-body .guide-hint').first().textContent()).includes('10 Sekunden zum Buzzern'), 'Hinweis wechselt nicht');
     await shot(host, 'wk07-editor-hinweise');

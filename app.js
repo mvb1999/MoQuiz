@@ -44,7 +44,7 @@ const GUIDE_FORMATS = {
   chain: 'Alle Teams spielen. Reihum nennt jedes Team einen Begriff, 10 Sekunden pro Zug. Wer nichts Gültiges nennt, scheidet aus; das letzte Team gewinnt.',
   color: 'Ein Logo mit einer grauen Fläche. Die Teams mischen die fehlende Farbe auf dem Handy. Bei «Alle antworten» gewinnt die genaueste Farbe, sonst zählt ab 90 % als richtig.',
   image: 'Eine Frage zu einem Bild, das auf Beamer und Handy erscheint.',
-  outline: 'Der Umriss eines Landes erscheint, die Teams nennen das Land.',
+  outline: 'Der Umriss eines Landes oder einer Figur aus einem eigenen Bild erscheint, die Teams nennen den Namen. Bei eigenen Bildern zeigt die Lösung das Original.',
   audio: 'Ein Ausschnitt läuft auf dem Beamer. Der Timer startet, wenn er einmal ganz gelaufen ist.',
   tempo: 'Ein Song läuft, danach tippen die Teams den Takt auf dem Handy nach. Bei «Alle antworten» gewinnt die kleinste Abweichung, sonst zählt ±5 % als richtig.',
   angle: 'Die Teams neigen das Handy, bis der Winkel stimmt (z.B. die Steilheit einer Piste). Bei «Alle antworten» gewinnt der nächste Winkel, sonst zählen ±3°.',
@@ -1687,7 +1687,7 @@ function onGradeEvent(p) {
 /* Bild vergrössern: antippen öffnet die Vollansicht, zwei Finger oder Doppeltippen zoomen */
 let zoom = { s: 1 };
 function openZoom() {
-  const src = activeQuestion?.image_url; if (!src) return;
+  const sq = activeQuestion, src = (isOwnOutline(sq) && ui.solution?.qid === sq?.id && ui.solution.image) || sq?.image_url; if (!src) return;
   const m = $('zoomModal'), img = $('zoomImg'); zoom = { s: 1, base: 0 };
   /* Startgrösse: ganzes Bild sichtbar */
   img.onload = () => { const st = $('zoomStage'); zoom.base = Math.min(st.clientWidth, st.clientHeight * img.naturalWidth / img.naturalHeight); img.style.width = zoom.base + 'px'; };
@@ -1871,6 +1871,7 @@ async function refreshState() {
         rpc('host_get_submissions', hostArgs()).catch(() => []),
       ]);
       hostQuestionDetails = d?.[0] || null; hostSubmissions = s || [];
+      if (hostQuestionDetails) { const o = splitOriginal(hostQuestionDetails.correct_answer); if (o.url) hostQuestionDetails = { ...hostQuestionDetails, correct_answer: o.text, original_url: o.url }; }
     } else { hostQuestionDetails = null; hostSubmissions = []; }
     if (current.mode === 'host') { setTimeout(maybeAutoColor, 0); if (activeQuestion && parseList(activeQuestion.prompt)) updateListResults().then(maybeAutoColor); }
 
@@ -2201,7 +2202,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}" title="${safe(c.title)}"><span class="ct-text">${safe(c.title)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isCompass(q) ? 'Kompass' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) || isOwnOutline(q) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isCompass(q) ? 'Kompass' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte${used ? ', gespielt' : ''}"${used ? ' title="Gespielt. Klicken, um die Frage nochmals zu öffnen."' : ''}>${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -2293,7 +2294,7 @@ function renderHostQuestion() {
     <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div>${timerBlock('inline')}</div>
     <div class="question-prompt">${safe(promptText(q))}</div>
     ${q.audio_url ? hostAudioBar() : ''}
-    ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>` : ''}
+    ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${outlineRevealHtml(q)}${captionHtml(q)}</div></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${winner ? `<div class="winner">Zuerst gebuzzert: ${teamBadge(winner)} Antwortet jetzt.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
     ${venueNote}
@@ -2530,7 +2531,7 @@ function screenQuestion() {
     ${est ? `<div class="scr-unit">${safe(estimateHint(est))}</div>` : ''}
     ${lq && !/wie möglich/i.test(promptText(q)) ? `<div class="scr-unit">So viele wie möglich</div>` : ''}
     ${q.audio_url ? `<div class="scr-audio">${audioBlocked ? `<button class="btn yellow big" id="screenAudioUnlock" onclick="screenAudioPlay()">Ton einschalten</button>` : audioPlaying() ? 'Audio läuft' : 'Hörfrage'}</div>` : ''}
-    ${q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>` : ''}
+    ${q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${outlineRevealHtml(q)}${captionHtml(q)}</div></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: correctL, dimOthers: !!correctL }) : ''}
     ${solution}
     ${clock}
@@ -2706,7 +2707,7 @@ function playerQuestion() {
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
       ? `<div class="player-prompt">${safe(promptText(q) || 'Tippt das Tempo nach!')}</div><p class="tg-howto">${TEMPO_HOWTO}</p><div class="status-big muted">Gleich geht es los</div>`
       : `<div class="tempo-listen"><div class="big-emoji" aria-hidden="true">🎵</div><div class="status-big">Gut zuhören</div></div>`}`
-    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</button>` : ''}`;
+    : `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>${est ? `<div class="unit-hint">${safe(estimateHint(est))}</div>` : ''}${lq ? `<div class="unit-hint">So viele wie möglich</div>` : ''}${ct ? (colorGame ? '' : playerColorView(ct, mineText, solShown)) : q.image_url ? `<button type="button" class="zoom-thumb" onclick="openZoom()" aria-label="Bild vergrössern"><img class="player-question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${outlineRevealHtml(q)}${captionHtml(q)}</button>` : ''}`;
   const solution = solShown && !ct && !lq ? `<div class="solution"><strong>Lösung</strong>${safe(solutionDisplay(q, ui.solution.text || ''))}</div>` : '';
   const me = getTeam(current.teamId);
   if (isRebound() && roomState.active_team_id === current.teamId) {
@@ -3416,7 +3417,7 @@ function toggleSolution() {
     if (!t) { toast('Zuerst den Spielort festlegen.'); return; }
     setUi({ solution: { qid: q.id, text: compassSolText(t) } });
   }
-  else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
+  else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : isOwnOutline(q) ? hostQuestionDetails?.original_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
 async function showPodium() { const open = boardQuestions.filter(x => !usedQuestionIds.has(x.id)).length; if (await askConfirm(`Spiel beenden und zur Siegerehrung?${open ? ` Noch ${plural(open, 'Frage', 'Fragen')} offen.` : ''} Mit «Zurück zum Spiel» geht es danach weiter.`, { ok: 'Spiel beenden' })) setUi({ podium: true, podiumStep: 0, ranking: false, showJoin: false }); }
@@ -4102,6 +4103,7 @@ function fromStoredQuestion(q) {
     const est = parseEstimate(q.prompt); Object.assign(base, { format: 'estimate', prompt: est.text, unit: est.unit });
   } else if (q.audio_url) base.format = 'audio';
   else if (outlineCodeOf(q.image_url)) Object.assign(base, { format: 'outline', outlineCode: outlineCodeOf(q.image_url) });
+  else if (isOwnOutline(q)) { const o = splitOriginal(q.correct_answer); Object.assign(base, { format: 'outline', outlineMode: 'bild', outlineOrig: o.url, correct_answer: o.text }); }
   else if (q.image_url) base.format = 'image';
   return base;
 }
@@ -4391,7 +4393,7 @@ function questionEditorHtml(q, ci, qi) {
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
     ${GUIDE_FORMATS[q.format] ? `<p class="field-help guide-hint">${GUIDE_FORMATS[q.format]}</p>` : ''}
-    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'compass' ? 'In welcher Richtung liegt Rom?' : q.format === 'outline' ? 'Welches Land ist das?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'compass' ? 'In welcher Richtung liegt Rom?' : q.format === 'outline' ? (q.outlineMode === 'bild' ? 'Wer ist das?' : 'Welches Land ist das?') : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
     ${answer}
@@ -4449,6 +4451,7 @@ function renderCategoryEditors() {
   root.querySelectorAll('audio').forEach(a => a.onplay = () => document.querySelectorAll('#builder audio').forEach(o => { if (o !== a) o.pause(); }));
   bindCatLook(root);
   bindOutlinePickers(root);
+  bindOwnOutlines(root);
   root.querySelectorAll('[data-q$=":imageText"]').forEach(el => el.addEventListener('input', () => {
     const pv = root.querySelector(`[data-caption-preview="${el.dataset.q.replace(/:imageText$/, '')}"]`);
     if (pv) { pv.textContent = el.value; pv.classList.toggle('hidden', !el.value.trim()); }
@@ -4645,8 +4648,10 @@ const outlineUrl = code => `${location.origin}/umrisse/${code}.svg`;
 let outlineList = null;
 const loadOutlines = () => outlineList || (outlineList = fetch('/umrisse/laender.json').then(r => r.json()).catch(() => { outlineList = null; return []; }));
 function outlineEditorHtml(q, key) {
-  const code = q.outlineCode;
-  return `<label for="ol-${key}">Land <span class="label-opt">suchen und antippen</span></label>
+  const code = q.outlineCode, mode = q.outlineMode || 'land';
+  const sw = `<label>Umriss von</label><div class="segmented" role="group" aria-label="Umriss von"><button type="button" data-outline-mode="${key}:land" aria-pressed="${mode === 'land'}">Land</button><button type="button" data-outline-mode="${key}:bild" aria-pressed="${mode === 'bild'}">Eigenes Bild</button></div>`;
+  if (mode === 'bild') return sw + ownOutlineEditorHtml(q, key);
+  return sw + `<label for="ol-${key}">Land <span class="label-opt">suchen und antippen</span></label>
     <div class="outline-pick"><input id="ol-${key}" data-outline-search="${key}" type="search" autocomplete="off" placeholder="z.B. Schweiz, Japan, Chile"><div class="outline-results" data-outline-results="${key}" role="listbox" aria-label="Länder"></div></div>
     ${code ? `<div class="outline-chosen"><img src="/umrisse/${code}.svg" alt="Umriss"><div><strong>${safe(q.correct_answer || code.toUpperCase())}</strong><span class="muted">Teams sehen nur den Umriss.</span></div></div>` : '<p class="est-note">Die Teams sehen den Umriss des Landes und tippen den Namen.</p>'}
     <label for="it-${key}">Text auf dem Bild <span class="label-opt">freiwillig</span></label><input id="it-${key}" data-q="${key}:imageText" maxlength="80" value="${safe(q.imageText || '')}" placeholder="z.B. «Tipp: liegt in Südamerika»">
@@ -4675,6 +4680,163 @@ function bindOutlinePickers(root) {
     inp.oninput = show;
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('[data-outline-pick]')?.click(); } };
   });
+}
+/* Umrisse aus eigenem Bild: Der Browser macht beim Hochladen eine schwarze Silhouette. Durchsichtige Bilder
+   (freigestelltes PNG) werden direkt zur Fläche; sonst gilt die Farbe am Bildrand als Hintergrund und fällt vom
+   Rand her weg, soweit sie innerhalb der Toleranz liegt (innere Flächen derselben Farbe bleiben). Gespeichert werden
+   die Silhouette als Fragebild (Dateiname «umriss-…») und das gleich zugeschnittene Original. Dessen Adresse steht nur
+   in der Lösung (letzte Zeile «[Original: …]»), die Teams nie erhalten; der Beamer blendet es mit der Lösung ein. */
+const OWN_OUTLINE_RE = /\/umriss-[a-z0-9]+-[a-z0-9]+\.png$/i, ORIG_RE = /\n?\[Original:\s*(https?:\/\/[^\s\]]+)\]\s*$/;
+const isOwnOutline = q => OWN_OUTLINE_RE.test(q?.image_url || '');
+function splitOriginal(c) { const s = String(c || ''), m = ORIG_RE.exec(s); return m ? { text: s.slice(0, m.index).trim(), url: m[1] } : { text: s, url: null }; }
+const OL_TOL = 48, OL_MAX = 1400, OL_INK = [17, 17, 17];
+function outlineRevealHtml(q) { const s = ui.solution; return isOwnOutline(q) && s?.qid === q.id && s.image ? `<img class="outline-reveal" src="${safe(s.image)}" alt="Original">` : ''; }
+function outlineSource(url) {
+  const k = 'ol:' + url;
+  if (!ceCache.has(k)) {
+    const job = (async () => {
+      const res = await fetch(url, { mode: 'cors' }); if (!res.ok) throw new Error('Bild nicht erreichbar');
+      const bmp = await createImageBitmap(await res.blob());
+      const m = Math.max(bmp.width, bmp.height), sc = m > OL_MAX ? OL_MAX / m : 1, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+      c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+      return c;
+    })();
+    ceCache.set(k, job); job.catch(() => ceCache.delete(k));
+  }
+  return ceCache.get(k);
+}
+/* Liefert { sil, orig, mode: 'alpha'|'color', messy, empty } für eine Quell-Leinwand */
+function outlineFromCanvas(src, tol = OL_TOL) {
+  const w = src.width, h = src.height, n = w * h;
+  const d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+  let clear = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) clear++;
+  const mode = clear >= n * 0.01 ? 'alpha' : 'color';
+  const fg = new Uint8Array(n); let bg = [255, 255, 255], messy = false;
+  if (mode === 'alpha') { for (let i = 0; i < n; i++) fg[i] = d[i * 4 + 3] >= 128 ? 1 : 0; }
+  else {
+    const border = []; for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x); for (let y = 1; y < h - 1; y++) border.push(y * w, y * w + w - 1);
+    const med = ch => { const v = border.map(i => d[i * 4 + ch]).sort((a, b) => a - b); return v[v.length >> 1]; };
+    bg = [med(0), med(1), med(2)];
+    const t2 = tol * tol, near = i => { const r = d[i * 4] - bg[0], g = d[i * 4 + 1] - bg[1], b = d[i * 4 + 2] - bg[2]; return r * r + g * g + b * b <= t2; };
+    const isBg = new Uint8Array(n), queue = new Int32Array(n); let qh = 0, qt = 0, hits = 0;
+    for (const i of border) if (near(i)) { hits++; if (!isBg[i]) { isBg[i] = 1; queue[qt++] = i; } }
+    messy = hits < border.length * 0.6;
+    while (qh < qt) {
+      const i = queue[qh++], x = i % w;
+      if (x > 0 && !isBg[i - 1] && near(i - 1)) { isBg[i - 1] = 1; queue[qt++] = i - 1; }
+      if (x < w - 1 && !isBg[i + 1] && near(i + 1)) { isBg[i + 1] = 1; queue[qt++] = i + 1; }
+      if (i >= w && !isBg[i - w] && near(i - w)) { isBg[i - w] = 1; queue[qt++] = i - w; }
+      if (i < n - w && !isBg[i + w] && near(i + w)) { isBg[i + w] = 1; queue[qt++] = i + w; }
+    }
+    for (let i = 0; i < n; i++) fg[i] = isBg[i] ? 0 : 1;
+  }
+  /* Kleine Flecken (Text, Rauschen) fallen weg: nur Teile ab 1,5 % des grössten bleiben */
+  const lab = new Int32Array(n), sizes = [0], stack = new Int32Array(n);
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!fg[s0] || lab[s0]) continue;
+    const id = sizes.length; let sp = 0, cnt = 0; stack[sp++] = s0; lab[s0] = id;
+    while (sp) {
+      const i = stack[--sp], x = i % w; cnt++;
+      if (x > 0 && fg[i - 1] && !lab[i - 1]) { lab[i - 1] = id; stack[sp++] = i - 1; }
+      if (x < w - 1 && fg[i + 1] && !lab[i + 1]) { lab[i + 1] = id; stack[sp++] = i + 1; }
+      if (i >= w && fg[i - w] && !lab[i - w]) { lab[i - w] = id; stack[sp++] = i - w; }
+      if (i < n - w && fg[i + w] && !lab[i + w]) { lab[i + w] = id; stack[sp++] = i + w; }
+    }
+    sizes.push(cnt);
+  }
+  const big = Math.max(0, ...sizes), keep = sizes.map(c => c >= Math.max(20, big * 0.015));
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0; i < n; i++) { if (!keep[lab[i]] || !lab[i]) { fg[i] = 0; continue; } const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { mode, messy, empty: true, bg };
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, pad = Math.round(Math.max(bw, bh) * 0.06), cw = bw + 2 * pad, chh = bh + 2 * pad, ox = x0 - pad, oy = y0 - pad;
+  const sil = document.createElement('canvas'); sil.width = cw; sil.height = chh;
+  const sctx = sil.getContext('2d'), out = sctx.createImageData(cw, chh), o = out.data;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const si = (y + y0) * w + (x + x0); if (!fg[si]) continue;
+    const oi = ((y + pad) * cw + (x + pad)) * 4;
+    o[oi] = OL_INK[0]; o[oi + 1] = OL_INK[1]; o[oi + 2] = OL_INK[2]; o[oi + 3] = mode === 'alpha' ? d[si * 4 + 3] : 255;
+  }
+  sctx.putImageData(out, 0, 0);
+  if (mode === 'color') {
+    /* Kanten leicht glätten, damit die Silhouette nicht treppig wirkt */
+    const soft = document.createElement('canvas'); soft.width = cw; soft.height = chh;
+    const g = soft.getContext('2d'); g.filter = 'blur(0.6px)'; g.drawImage(sil, 0, 0); sctx.clearRect(0, 0, cw, chh); sctx.drawImage(soft, 0, 0);
+  }
+  const orig = document.createElement('canvas'); orig.width = cw; orig.height = chh;
+  const octx = orig.getContext('2d');
+  if (mode === 'color') { octx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`; octx.fillRect(0, 0, cw, chh); }
+  octx.drawImage(src, -ox, -oy);
+  return { sil, orig, mode, messy, empty: false, bg };
+}
+const canvasBlob = (c, type, q) => new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(new Error('Bild konnte nicht erzeugt werden')), type, q));
+async function prepareOwnOutline(q, quizId) {
+  const r = outlineFromCanvas(await outlineSource(q._outlinePreview || q.outlineOrig), q.outlineTol ?? OL_TOL);
+  if (r.empty) throw new Error('Umrisse: Im Bild wurde keine Figur gefunden. Bitte ein Bild mit durchsichtigem oder einfarbigem Hintergrund wählen.');
+  const sb = await canvasPng(r.sil);
+  let ob = await canvasBlob(r.orig, 'image/webp', 0.9); if (ob.type !== 'image/webp') ob = await canvasPng(r.orig);
+  const [silUrl, origUrl] = await Promise.all([
+    uploadQuestionImage(new File([sb], 'umriss.png', { type: 'image/png' }), quizId, 'image/png', 'umriss'),
+    uploadQuestionImage(new File([ob], ob.type === 'image/webp' ? 'original.webp' : 'original.png', { type: ob.type }), quizId, ob.type),
+  ]);
+  if (q._outlinePreview) URL.revokeObjectURL(q._outlinePreview);
+  Object.assign(q, { image_url: silUrl, outlineOrig: origUrl, outlineCode: null, _outlineFile: null, _outlinePreview: null, _outlineDirty: false });
+}
+function ownOutlineEditorHtml(q, key) {
+  const src = q._outlinePreview || q.outlineOrig || '';
+  return `<div class="media-row"><span class="media-label">Bild</span>${fileButton(src ? 'Anderes Bild' : 'Bild wählen', IMG_ACCEPT, `data-outline-file="${key}"`)}${q._outlineBusy ? '<span class="media-note">Bild wird vorbereitet …</span>' : ''}</div>
+    ${src ? `<div class="outline-own" data-outline-own="${key}"><figure><img src="${safe(src)}" alt="Original"><figcaption>Original</figcaption></figure><figure><img data-ol-sil alt="Silhouette"><figcaption>Das sehen die Teams</figcaption></figure></div>
+    <div class="outline-tol hidden" data-ol-tolrow><label for="olt-${key}">Hintergrund entfernen <span class="label-opt">weiter nach rechts entfernt mehr</span></label><input id="olt-${key}" type="range" min="6" max="160" step="2" value="${Number(q.outlineTol ?? OL_TOL)}" data-outline-tol="${key}"></div>
+    <p class="est-note" data-ol-note>Silhouette wird berechnet …</p>` : '<p class="est-note">Am besten eignet sich ein Bild mit durchsichtigem oder einfarbigem Hintergrund, zum Beispiel eine Comicfigur auf Weiss. Die Teams sehen nur die schwarze Silhouette, mit der Lösung erscheint das Original.</p>'}
+    <label for="it-${key}">Text auf dem Bild <span class="label-opt">freiwillig</span></label><input id="it-${key}" data-q="${key}:imageText" maxlength="80" value="${safe(q.imageText || '')}" placeholder="z.B. «Tipp: aus einem Comic»">
+    <label for="oa-${key}">Lösung</label><input id="oa-${key}" data-q="${key}:correct_answer" value="${safe(q.correct_answer)}" placeholder="z.B. Asterix">`;
+}
+async function drawOutlinePreview(box) {
+  const [ci, qi] = box.dataset.outlineOwn.split(':').map(Number), q = builderState?.categories[ci]?.questions[qi]; if (!q) return;
+  const src = q._outlinePreview || q.outlineOrig, note = box.parentElement.querySelector('[data-ol-note]'), row = box.parentElement.querySelector('[data-ol-tolrow]');
+  if (!src) return;
+  const seq = (box._seq = (box._seq || 0) + 1);
+  try {
+    const r = outlineFromCanvas(await outlineSource(src), q.outlineTol ?? OL_TOL); if (seq !== box._seq) return;
+    const img = box.querySelector('[data-ol-sil]'); if (r.empty) img.removeAttribute('src'); else img.src = r.sil.toDataURL('image/png');
+    row?.classList.toggle('hidden', r.mode !== 'color');
+    if (note) {
+      note.classList.toggle('is-warn', r.empty || r.messy);
+      note.textContent = r.empty ? 'Im Bild wurde keine Figur gefunden. Schieb den Regler nach links oder wähl ein Bild mit ruhigerem Hintergrund.'
+        : r.mode === 'alpha' ? 'Durchsichtiger Hintergrund erkannt: Alles Sichtbare wird zur Silhouette.'
+        : r.messy ? 'Der Hintergrund ist unruhig, die Silhouette wird ungenau. Stell die Figur vorher frei: auf dem Mac im Finder mit Rechtsklick > Schnellaktionen > «Hintergrund entfernen», auf dem iPhone in Fotos die Figur gedrückt halten und teilen.'
+        : 'Einfarbiger Hintergrund erkannt. Mit dem Regler stellst du ein, wie viel davon wegfällt.';
+    }
+  } catch { if (note) { note.classList.add('is-warn'); note.textContent = 'Das Bild konnte nicht gelesen werden.'; } }
+}
+function bindOwnOutlines(root) {
+  root.querySelectorAll('[data-outline-mode]').forEach(b => b.onclick = () => {
+    const [ci, qi, m] = b.dataset.outlineMode.split(':'), q = builderState.categories[+ci].questions[+qi];
+    if ((q.outlineMode || 'land') === m) return;
+    q.outlineMode = m;
+    if (m === 'bild') { if (outlineCodeOf(q.image_url)) Object.assign(q, { image_url: null, outlineCode: null, correct_answer: '' }); if (/^Welches Land ist das\?$/.test(String(q.prompt).trim())) q.prompt = ''; }
+    else if (isOwnOutline(q)) Object.assign(q, { image_url: null, outlineOrig: null, correct_answer: '' });
+    markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-outline-file]').forEach(el => el.onchange = async e => {
+    const picked = e.target.files?.[0]; e.target.value = ''; if (!picked) return;
+    const [ci, qi] = e.target.dataset.outlineFile.split(':').map(Number), q = builderState.categories[ci].questions[qi];
+    q._outlineBusy = true; builderOpen.add(ci + ':' + qi); renderCategoryEditors();
+    let file;
+    try { file = await prepareQuestionImage(picked); }
+    catch (err) { q._outlineBusy = false; renderCategoryEditors(); toast(err.message, 5000); return; }
+    if (q._outlinePreview) URL.revokeObjectURL(q._outlinePreview);
+    Object.assign(q, { _outlineBusy: false, _outlineFile: file, _outlinePreview: URL.createObjectURL(file), _outlineDirty: true, outlineTol: OL_TOL });
+    if (!String(q.prompt || '').trim()) q.prompt = 'Wer ist das?';
+    setMsg('builderError'); markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-outline-tol]').forEach(inp => inp.oninput = () => {
+    const [ci, qi] = inp.dataset.outlineTol.split(':').map(Number), q = builderState.categories[ci].questions[qi];
+    q.outlineTol = Number(inp.value); q._outlineDirty = true; markDirty();
+    const box = root.querySelector(`[data-outline-own="${ci}:${qi}"]`);
+    cancelAnimationFrame(inp._raf); inp._raf = requestAnimationFrame(() => box && drawOutlinePreview(box));
+  });
+  root.querySelectorAll('[data-outline-own]').forEach(drawOutlinePreview);
 }
 function addCategory() { builderState.categories.push(newCategory('Kategorie ' + (builderState.categories.length + 1))); builderCatOpen.add(builderState.categories.length - 1); markDirty(); renderCategoryEditors(); }
 async function removeCategory(ci) {
@@ -4860,11 +5022,11 @@ async function prepareQuestionImage(file) {
   const ext = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }[out.type] || 'jpg';
   return new File([out], (file.name || 'bild').replace(/\.[^.]*$/, '') + '.' + ext, { type: out.type });
 }
-async function uploadQuestionImage(file, quizId, contentType = file.type) {
+async function uploadQuestionImage(file, quizId, contentType = file.type, tag = '') {
   await ensureDb();
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
   if (!authUser) throw new Error('Bitte zuerst anmelden');
-  const path = authUser.id + '/' + quizId + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + '.' + ext;
+  const path = authUser.id + '/' + quizId + '/' + (tag ? tag + '-' : '') + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + '.' + ext;
   const { error } = await db.storage.from('quiz-question-images').upload(path, file, { cacheControl: '3600', upsert: false, contentType: contentType || undefined });
   if (error) {
     const m = String(error.message || '');
@@ -4881,6 +5043,7 @@ async function uploadPendingQuestionImages() {
     if (c._imagePreview) { URL.revokeObjectURL(c._imagePreview); c._imagePreview = null; }
   })()); });
   builderState.categories.forEach(c => c.questions.forEach(q => {
+    if (q.format === 'outline' && q.outlineMode === 'bild' && (q._outlinePreview || q.outlineOrig) && (q._outlineFile || q._outlineDirty || !isOwnOutline(q))) jobs.push(prepareOwnOutline(q, builderState.id));
     const colorJob = q.format === 'color' && q.colorPick && (q._colorDirty || q._imageFile || !q.color_task);
     if (q._imageFile || colorJob) jobs.push((async () => {
       if (colorJob) await prepareColorTask(q, builderState.id);
@@ -4899,7 +5062,12 @@ function cleanBoard() {
       const where = `Kategorie ${ci + 1}, Frage ${qi + 1}`;
       const fail = (msg, field = null) => { errors.push(where + ': ' + msg); at.push({ ci, qi, field }); };
       if (q.format === 'image' && !(q.image_url || q._imageFile)) fail('Bitte ein Bild wählen.');
-      if (q.format === 'outline') { if (!q.outlineCode) fail('Bitte ein Land wählen.'); if (!prompt.trim()) prompt = 'Welches Land ist das?'; }
+      if (q.format === 'outline' && q.outlineMode === 'bild') {
+        if (!(q._outlineFile || q.outlineOrig)) fail('Bitte ein Bild für den Umriss wählen.');
+        if (!correct.trim()) fail('Bitte die Lösung eintragen, zum Beispiel den Namen der Figur.', 'correct_answer');
+        if (!prompt.trim()) prompt = 'Wer ist das?';
+        if (q.outlineOrig) correct = correct.trim() + '\n[Original: ' + q.outlineOrig + ']';
+      } else if (q.format === 'outline') { if (!q.outlineCode) fail('Bitte ein Land wählen.'); if (!prompt.trim()) prompt = 'Welches Land ist das?'; }
       if (q.format === 'audio' && !(q.audio_url || q._audioFile)) fail('Bitte eine Audiodatei wählen.');
       if (q.format === 'tempo') {
         const bpm = parseNumber(correct);

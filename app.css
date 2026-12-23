@@ -1906,3 +1906,30 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 @media (max-width:639px){.guide-list{grid-template-columns:1fr;gap:0}.guide-list dd{margin-bottom:var(--space-2)}}
 .guide-hint{margin:var(--space-2) 0 0}
 .guide-link{display:inline;padding:0;min-height:0;font-size:inherit;text-decoration:underline}
+/* Kompass: Windrose (Beamer, Handy), Illustration, Spielort beim Host */
+.compass-rose{display:block;width:100%;height:auto;max-height:100%;overflow:visible}
+.cr-face{fill:var(--surface);stroke:var(--ink);stroke-width:2}
+.cr-tick{stroke:var(--map-tick);stroke-width:1.5}
+.cr-tick.long{stroke:var(--ink);stroke-width:2.5}
+.cr-lbl{font-size:13px;font-weight:700;fill:var(--muted)}
+.cr-lbl.is-n{fill:var(--ink)}
+.cr-ray line{stroke:var(--c);stroke-width:4;stroke-linecap:round}
+.cr-ray circle{fill:var(--surface);stroke:var(--c);stroke-width:3}
+.cr-ray text{font-size:12px;font-weight:700;fill:var(--ink)}
+.cr-target{stroke:var(--ink);stroke-width:8;stroke-linecap:round}
+.cr-pick{stroke:var(--pink);stroke-width:8;stroke-linecap:round}
+.cr-origin{fill:var(--ink)}
+.geo-stage>.compass-rose{height:min(54vh,600px);width:auto;max-width:100%;justify-self:center}
+.geo-result .compass-rose{max-height:34vh}
+.compass-rose.is-pick{width:min(300px,78vw);margin:var(--space-3) auto;cursor:pointer;touch-action:manipulation}
+.cp-illu{display:block;width:min(140px,40vw);height:auto;margin:var(--space-2) auto var(--space-1)}
+.cp-illu circle{fill:none;stroke:var(--hair);stroke-width:4}
+.cp-illu rect{fill:var(--ink)}
+.cp-illu path{fill:var(--pink)}
+.ag-explain .cp-illu{width:min(24vw,36vh)}
+.compass-dirs button{min-width:48px}
+.venue-note{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:var(--space-3) 0;font-size:var(--text-4);line-height:var(--lh-4);color:var(--muted)}
+.venue-note.is-missing{padding:var(--space-3);border-radius:8px;background:var(--yellow-soft);color:var(--ink-fixed)}
+.venue-note.is-missing span{flex-basis:100%}
+.venue-card{width:min(640px,100%)}
+.venue-card .pin-map{margin:var(--space-3) 0}

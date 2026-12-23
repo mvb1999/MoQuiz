@@ -49,6 +49,7 @@ const GUIDE_FORMATS = {
   tempo: 'Ein Song läuft, danach tippen die Teams den Takt auf dem Handy nach. Bei «Alle antworten» gewinnt die kleinste Abweichung, sonst zählt ±5 % als richtig.',
   angle: 'Die Teams neigen das Handy, bis der Winkel stimmt (z.B. die Steilheit einer Piste). Bei «Alle antworten» gewinnt der nächste Winkel, sonst zählen ±3°.',
   pin: 'Die Teams setzen einen Pin auf der Karte. Bei «Alle antworten» gewinnt der nächste Pin, sonst zählen bis 10 km als richtig.',
+  compass: 'Die Teams halten das Handy flach und richten es in eine Himmelsrichtung oder zu einem Ort aus («In welcher Richtung liegt Rom?»). Bei «Alle antworten» gewinnt die kleinste Abweichung, sonst zählen ±15°.',
 };
 /* Wer antwortet, wird pro Kategorie festgelegt. Gespeichert wird es weiterhin bei jeder Frage;
    bei älteren Quizzes mit gemischten Arten gilt die häufigste Art der Kategorie. */
@@ -272,7 +273,7 @@ const CAPTION_RE = /^\[Bildtext:\s*([^\]\n]*)\]\s*\n?/;
 const imageCaption = q => CAPTION_RE.exec(q?.prompt || '')?.[1]?.trim() || '';
 const captionHtml = q => { const t = imageCaption(q); return t ? `<span class="img-caption">${safe(t)}</span>` : ''; };
 function promptText(q) {
-  if (q && CAPTION_RE.test(q.prompt || '')) q = { ...q, prompt: q.prompt.replace(CAPTION_RE, '') }; const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt) || parseAngle(q?.prompt) || parsePin(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
+  if (q && CAPTION_RE.test(q.prompt || '')) q = { ...q, prompt: q.prompt.replace(CAPTION_RE, '') }; const mc = parseMC(q?.prompt); if (mc) return mc.text; const est = parseEstimate(q?.prompt) || parseList(q?.prompt) || parseChain(q?.prompt); if (est) return est.text; const tp = parseTempo(q?.prompt) || parseAngle(q?.prompt) || parsePin(q?.prompt) || parseCompass(q?.prompt); return tp ? tp.text : (q?.prompt || ''); }
 /* =========================================================
    Aufzählfrage: In 45 Sekunden so viele Antworten wie möglich nennen
    Die letzte Zeile der Frage lautet «Aufzählen: so viele wie möglich». Die Lösung ist
@@ -576,6 +577,7 @@ const composeEstimate = (text, unit) => String(text || '').trim() + '\n\n' + (St
 const estimateHint = est => est.unit ? 'Angabe in ' + est.unit : 'Angabe als Zahl';
 /* Antwort mit Einheit anzeigen, z.B. "5500 kg" */
 function answerWithUnit(q, raw) {
+  if (isCompass(q)) { const t = compassTarget(raw); const g = parseGeo(raw); return t ? compassLabel(t) : g ? `${g.label || 'Ort'} (Spielort fehlt)` : String(raw ?? ''); }
   if (isAngle(q)) return angleSolutionLabel(raw);
   if (isPin(q)) return pinSolutionLabel(raw); const est = parseEstimate(q?.prompt), t = String(raw ?? '').trim(); return est && est.unit && t && parseNumber(t) != null && !t.toLowerCase().endsWith(est.unit.toLowerCase()) ? t + ' ' + est.unit : t; }
 
@@ -629,6 +631,47 @@ function angleSolutionLabel(correct) {
   const t = String(correct ?? '').trim(), d = angleTarget(t); if (d == null) return t;
   return /%/.test(t) && !/°/.test(t) ? `${(parseNumber(t)).toLocaleString('de-CH')} % Steigung (${fmtDeg(d)})` : fmtDeg(d);
 }
+/* Kompassfrage: Die Teams richten das Handy in eine Himmelsrichtung oder zu einem Ort aus.
+   Letzte Zeile «[Kompass]» oder «[Kompass: Europa]» / «[Kompass: Welt]» (Karte zum Bearbeiten des Orts).
+   Lösung: eine Himmelsrichtung («N», «SO», «Westen», «270») oder ein Ort («41.9028, 12.4964 | Rom»).
+   Zu einem Ort rechnet MOQUIZ die Richtung vom Spielort aus (Standort des Host-Geräts oder auf der Karte gewählt, ui.venue). */
+const COMPASS_PASS = 15;   // Ein-Team- und Buzzer-Fragen: bis ±15° gilt als richtig
+function parseCompass(p) {
+  const lines = String(p ?? '').replace(/\r/g, '').split('\n');
+  let i = lines.length - 1; while (i >= 0 && !lines[i].trim()) i--;
+  const m = i >= 0 && lines[i].trim().match(/^\[kompass(?:\s*:\s*(schweiz|europa|welt))?\]$/i);
+  return m ? { text: lines.slice(0, i).join('\n').trim(), map: (m[1] || 'schweiz').toLowerCase() } : null;
+}
+const isCompass = q => !!parseCompass(q?.prompt);
+const compassMark = key => key && key !== 'schweiz' ? `[Kompass: ${MAPS[key].name}]` : '[Kompass]';
+const CARDINALS = [['N', 'Norden'], ['NO', 'Nordosten'], ['O', 'Osten'], ['SO', 'Südosten'], ['S', 'Süden'], ['SW', 'Südwesten'], ['W', 'Westen'], ['NW', 'Nordwesten']];
+const normDeg = d => ((d % 360) + 360) % 360;
+function cardinalDeg(t) {
+  const s = String(t ?? '').trim().toLowerCase(); if (!s) return null;
+  const i = CARDINALS.findIndex(([k, n]) => k.toLowerCase() === s || n.toLowerCase() === s); if (i >= 0) return i * 45;
+  const n = parseNumber(s); return n != null && n >= 0 && n <= 360 ? normDeg(n) : null;
+}
+const cardinalName = d => CARDINALS[Math.round(normDeg(d) / 45) % 8][1];
+const cardinalShort = d => CARDINALS[Math.round(normDeg(d) / 45) % 8][0];
+const fmtHeading = d => `${fmtDeg(normDeg(d))} ${cardinalShort(d)}`;
+/* Richtung von a nach b auf der Kugel, in Grad ab Norden im Uhrzeigersinn */
+function geoBearing(a, b) {
+  const r = x => x * Math.PI / 180, dl = r(b.lon - a.lon);
+  const y = Math.sin(dl) * Math.cos(r(b.lat)), x = Math.cos(r(a.lat)) * Math.sin(r(b.lat)) - Math.sin(r(a.lat)) * Math.cos(r(b.lat)) * Math.cos(dl);
+  return normDeg(Math.atan2(y, x) * 180 / Math.PI);
+}
+const angDiff = (a, b) => ((a - b) % 360 + 540) % 360 - 180;   // −180 … +180
+const compassNeedsVenue = correct => !!parseGeo(correct);
+function compassTarget(correct, venue = ui.venue) {
+  const g = parseGeo(correct);
+  if (g) return venue ? { deg: geoBearing(venue, g), label: g.label || 'Ziel', place: true } : null;
+  const d = cardinalDeg(correct); if (d == null) return null;
+  return { deg: d, label: /^\s*[\d.,]+\s*°?\s*$/.test(String(correct)) ? '' : cardinalName(d), place: false };
+}
+const compassLabel = t => t.label ? `${t.label} (${fmtDeg(t.deg)}${t.place ? ', ' + cardinalName(t.deg) : ''})` : `${fmtDeg(t.deg)} (${cardinalName(t.deg)})`;
+/* Lösung für alle: «Grad|Beschriftung» */
+const compassSolText = t => `${t.deg.toFixed(1)}|${compassLabel(t)}`;
+function parseCompassSol(s) { const [d, ...r] = String(s ?? '').split('|'); const n = parseFloat(d); return Number.isFinite(n) ? { deg: n, label: r.join('|') } : null; }
 function parseGeo(s) {
   const [pos, ...rest] = String(s ?? '').split('|'); const m = pos.match(/(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)/);
   if (!m) return null; const lat = +m[1], lon = +m[2];
@@ -893,6 +936,16 @@ function suggestionsFor(q, correct, rows) {
     }
     return out;
   }
+  if (isCompass(q)) {
+    const t = compassTarget(correct); if (!t) return out;
+    const scored = answered.map(r => ({ r, n: parseNumber(answerOnly(r.sub.answer_text)) })).filter(x => x.n != null).map(x => ({ ...x, e: Math.abs(angDiff(x.n, t.deg)) }));
+    const single = q.question_type !== 'all', best = Math.min(...scored.map(x => x.e));
+    for (const x of scored) {
+      const lbl = fmtDeg(x.e) + ' daneben', win = single ? x.e <= COMPASS_PASS : x.e === best;
+      out[x.r.team.id] = win ? { kind: single ? 'match' : 'nearest', label: (single ? 'Nahe genug, ' : 'Am nächsten, ') + lbl } : { kind: 'wrong', label: lbl };
+    }
+    return out;
+  }
   if (isAngle(q) || isPin(q)) {
     const ang = isAngle(q), target = ang ? angleTarget(correct) : parseGeo(correct); if (target == null) return out;
     const err = a => { if (ang) { const n = parseNumber(a); return n == null ? null : Math.abs(n - target); } const g = parseGeo(a); return g ? geoKm(g, target) : null; };
@@ -1058,7 +1111,7 @@ let authUser = null, pendingAfterAuth = null;
 let ownerSecrets = storageJson(OWNER_SECRETS_KEY, {}) || {};
 
 /* Vom Host gesteuerter, geteilter Anzeigezustand */
-const defaultUi = () => ({ rev: 0, ranking: false, podium: false, podiumStep: null, recap: null, showJoin: false, lobbyQr: false, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
+const defaultUi = () => ({ rev: 0, ranking: false, podium: false, podiumStep: null, recap: null, showJoin: false, lobbyQr: false, venue: null, solution: null, final: null, quizTitle: '', tempo: null, audioGo: null });
 let ui = defaultUi();
 let hostWagers = {};
 let localGrades = {};          // Host und Beamer: Runde -> Team -> Punkte
@@ -2148,7 +2201,7 @@ function boardGridHtml({ interactive }) {
     return `<div class="category-col"><div class="category-title ${cs.cls}" style="${cs.style}" title="${safe(c.title)}"><span class="ct-text">${safe(c.title)}</span></div>${qs.map(q => {
       const used = usedQuestionIds.has(q.id), empty = !hasContent(q);
       if (!interactive) return `<div class="qcell ${used ? 'used' : ''}">${used ? '' : q.points}</div>`;
-      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
+      const tags = [q.question_type !== ctype && !isChain(q) ? typeLabel(q.question_type) : '', parseMC(q.prompt) ? 'Multiple Choice' : '', parseEstimate(q.prompt) ? 'Schätzfrage' : '', parseList(q.prompt) ? 'Aufzählen' : '', isChain(q) ? 'Reihum' : '', colorTaskOf(q) ? 'Farbe' : '', outlineCodeOf(q.image_url) ? 'Umriss' : '', isAngle(q) ? 'Winkel' : '', isPin(q) ? 'Karte' : '', isCompass(q) ? 'Kompass' : '', isTempo(q) ? 'Tempo' : q.audio_url ? 'Audio' : ''].filter(Boolean).join(', ');
       return `<button class="qcell ${used ? 'used' : ''} ${empty ? 'empty' : ''}" onclick="chooseQuestion('${q.id}')" aria-label="${safe(c.title)} ${q.points} Punkte${used ? ', gespielt' : ''}"${used ? ' title="Gespielt. Klicken, um die Frage nochmals zu öffnen."' : ''}>${empty ? 'Noch leer' : q.points}${tags ? `<span class="type-dot">${tags}</span>` : ''}</button>`;
     }).join('')}</div>`;
   }).join('')}</div></div>`;
@@ -2193,7 +2246,7 @@ function renderHostQuestion() {
     const noAnswer = !submitted && qType(q) === 'buzzer' && roomState.buzzer_winner_team_id === team.id && rem === 0 && answerClosed();
     const shown = (submitted && visible) || noAnswer;
     const lr = lq && ui.list?.qid === q.id ? ui.list.res[team.id] : null;
-    const ans = noAnswer ? `<div class="submission-answer"><span class="muted">Keine Antwort</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : isAngle(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtDeg(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isPin(q) ? `<span class="a">${parseGeo(answerOnly(sub.answer_text)) ? 'Pin gesetzt' : '(leer)'}</span>` : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
+    const ans = noAnswer ? `<div class="submission-answer"><span class="muted">Keine Antwort</span></div>` : shown ? `<div class="submission-answer">${lq ? (lr ? listChips(lr, { teamId: team.id }) : '<span class="muted">Wird ausgewertet …</span>') : ct ? hexChip(answerOnly(sub.answer_text).trim()) : isCompass(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtHeading(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isAngle(q) ? `<span class="a">${(n => n == null ? '(leer)' : fmtDeg(n))(parseNumber(answerOnly(sub.answer_text)))}</span>` : isPin(q) ? `<span class="a">${parseGeo(answerOnly(sub.answer_text)) ? 'Pin gesetzt' : '(leer)'}</span>` : `<span class="a">${safe(answerWithUnit(q, answerOnly(sub.answer_text)) || '(leer)')}</span>`}${s ? `<span class="sug ${s.kind}">${s.label}</span>` : ''}${wager != null ? `<span class="sug">Einsatz ${wager}</span>` : ''}</div>
 ` : '';
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
@@ -2230,6 +2283,12 @@ function renderHostQuestion() {
   tools.push(isFinalActive() ? `<button class="btn primary" onclick="finishToPodium()">Zur Siegerehrung</button><button class="btn ghost" onclick="backToBoard()">Zurück zum Board</button>` : `<button class="btn ${openGrades ? 'secondary' : 'primary'}" onclick="backToBoard()">Zurück zum Board</button>`);
 
   const revealedHost = visible && rows.some(r => r.sub?.submitted_at);
+  /* Kompass zu einem Ort: Die Richtung hängt vom Spielort ab */
+  const needVenue = isCompass(q) && compassNeedsVenue(correct);
+  if (needVenue && !ui.venue && !venueTried) { venueTried = true; locateVenue(true); }
+  const venueNote = needVenue ? `<div class="venue-note ${ui.venue ? '' : 'is-missing'}">${ui.venue
+    ? `<span>Spielort: ${safe(ui.venue.label || 'Standort dieses Geräts')}</span><button class="linkbtn" onclick="pickVenue()">Ändern</button>`
+    : `<span>Für diese Frage braucht MOQUIZ den Spielort, um die Richtung zu berechnen.</span><button class="btn smallbtn" onclick="locateVenue()">Standort verwenden</button><button class="btn ghost smallbtn" onclick="pickVenue()">Auf der Karte wählen</button>`}</div>` : '';
   setHtml('hostQuestion', `<div class="question-stage ${isFinalActive() ? 'is-final' : ''} ${revealedHost ? 'is-revealed' : ''}" style="--n:${rows.length}">
     <div class="question-meta"><div class="chips">${questionBadges(q, { forHost: true })}</div>${timerBlock('inline')}</div>
     <div class="question-prompt">${safe(promptText(q))}</div>
@@ -2237,12 +2296,41 @@ function renderHostQuestion() {
     ${ct ? `<div class="question-image-wrap color-wrap">${tintHtml(ct, null, 'q-tint')}</div>` : q.image_url ? `<div class="question-image-wrap"><div class="img-frame"><img class="question-image" src="${safe(q.image_url)}" alt="Bild zur Frage">${captionHtml(q)}</div></div>` : ''}
     ${mc ? mcGrid(mc, { correctLetter: mcLetter(correct) }) : ''}
     ${winner ? `<div class="winner">Zuerst gebuzzert: ${teamBadge(winner)} Antwortet jetzt.</div>` : status ? `<div class="status-line">${status}</div>` : ''}
+    ${venueNote}
     <div class="solution is-top"><strong>Lösung${solShown ? ' (wird gezeigt)' : ''}</strong>${ct ? `<div class="color-sol">${q.image_url ? `<img src="${safe(q.image_url)}" alt="Original">` : ''}${hexChip(correct)}</div>` : `<span>${isChain(q) ? safe(listSourceLabel(correct) || `Eigene Liste mit ${listEntries(correct).length} ${listEntries(correct).length === 1 ? 'Begriff' : 'Begriffen'}`) : lq ? safe(listSourceLabel(correct) || `Eigene Liste mit ${plural(listEntries(correct).length, 'Antwort', 'Antworten')}: ${listEntries(correct).slice(0, 12).map(l => l.split('/')[0].trim()).join(', ')}${listEntries(correct).length > 12 ? ' …' : ''}`) : correct.trim() ? safe(answerWithUnit(q, correct)) : '<em class="muted">Keine Lösung hinterlegt, du bewertest selbst.</em>'}</span>`}</div>
     ${subsHtml ? `<div class="submission-list">${subsHtml}</div>` : ''}
     <div class="question-controls">
       <div class="toolbar">${tools.join('')}</div>
     </div>
   </div>`);
+}
+/* Spielort für Kompassfragen: zuerst der Standort des Host-Geräts, sonst auf der Karte gewählt */
+let venueTried = false;
+function locateVenue(silent = false) {
+  if (!navigator.geolocation) { if (!silent) toast('Dieser Browser kennt keinen Standort. Wähle den Spielort auf der Karte.'); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => setUi({ venue: { lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5), label: 'Standort dieses Geräts' } }),
+    () => { if (!silent) toast('Kein Standort erhalten. Wähle den Spielort auf der Karte.'); else render(); },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 30 * 60 * 1000 });
+}
+function pickVenue() {
+  let el = $('venueModal');
+  if (!el) { el = document.createElement('div'); el.id = 'venueModal'; el.className = 'modal'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'venueTitle'); document.body.appendChild(el); }
+  let pick = ui.venue ? { lat: ui.venue.lat, lon: ui.venue.lon } : null;
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="modal-card venue-card"><div class="section-title"><h3 id="venueTitle">Spielort wählen</h3></div>
+    <p class="field-help" style="margin-top:0">Tippe auf der Karte an, wo ihr spielt. Von hier aus rechnet MOQUIZ die Richtungen.</p>
+    <div class="pin-map is-zoomable" id="venueWrap">${mapSvg('', { attrs: 'id="venueSvg"', map: 'schweiz' })}${mapZoomButtons(false)}${mapCredit('schweiz')}</div>
+    <div class="dlg-actions"><button class="btn ghost" id="venueCancel" type="button">Abbrechen</button><button class="btn primary" id="venueOk" type="button" ${pick ? '' : 'disabled'}>Übernehmen</button></div></div>`;
+  const svg = $('venueSvg'), M = MAPS.schweiz;
+  const redraw = v => { svg.querySelector('.map-pin')?.remove(); if (pick) svg.insertAdjacentHTML('beforeend', pinMarker(pick.lat, pick.lon, { cls: 'is-solution', size: 1.2 * viewScale(v, 'schweiz'), map: 'schweiz' })); };
+  const place = p => { const g = mapToGeo(Math.max(0, Math.min(M.w, p.x)), Math.max(0, Math.min(M.h, p.y)), M); pick = { lat: +g.lat.toFixed(5), lon: +g.lon.toFixed(5) }; redraw(ctl.view); $('venueOk').disabled = false; };
+  const ctl = attachMapZoom(svg, { onTap: place, onPinDrag: place, pinSel: '.map-pin', getPin: () => pick ? geoToMap(pick.lat, pick.lon, M) : null, onView: v => { redraw(v); syncZoomButtons($('venueWrap'), v, M); } });
+  bindZoomButtons($('venueWrap'), ctl); redraw(ctl.view);
+  const close = () => el.classList.add('hidden');
+  $('venueCancel').onclick = close;
+  $('venueOk').onclick = () => { if (!pick) return; setUi({ venue: { ...pick, label: 'auf der Karte gewählt' } }); close(); };
+  setTimeout(() => $('venueOk').focus(), 30);
 }
 function hostAudioBar() {
   const here = audioHere(), playing = here ? audioPlaying() : remoteAudioPlaying;
@@ -2407,6 +2495,7 @@ function screenQuestion() {
   if (introPending(q) && !isPhotoPin(q)) return `<div class="scr-q scr-q-intro"><div class="chips">${questionBadges(q)}</div><div class="scr-intro"><div class="scr-prompt">${safe(promptText(q))}</div>${ct ? `<div class="scr-intro-logo">${tintHtml(ct, null)}</div>` : ''}${introText(q) ? `<p class="scr-intro-howto">${safe(introText(q))}</p>` : ''}<div class="scr-status">Gleich geht es los</div></div></div>`;
   if (ct) return screenColorQuestion(q, ct, rows, showAnswers, solShown, status, winner);
   if (isTempo(q)) return screenTempoQuestion(q, rows, showAnswers, solShown, status, winner);
+  if (isCompass(q)) return screenCompassQuestion(q, rows, showAnswers, solShown, status, winner);
   if (isAngle(q)) return screenAngleQuestion(q, rows, showAnswers, solShown, status, winner);
   if (isPin(q)) return screenPinQuestion(q, rows, showAnswers, solShown, status, winner);
   const est = parseEstimate(q.prompt), target = est && solShown ? parseNumber(hostQuestionDetails?.correct_answer ?? ui.solution.text) : null;
@@ -2611,7 +2700,7 @@ function playerQuestion() {
   if (isChain(q) && !introPending(q)) return playerChain(q);
   /* Schätzfrage mit Lösung: nur noch euer Tipp und die Lösung, ohne Frage und ohne Punkte */
   if (est && solShown) return estResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
-  if ((isAngle(q) || isPin(q)) && solShown) return `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>` + geoResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
+  if ((isAngle(q) || isPin(q) || isCompass(q)) && solShown) return `${badges ? `<div class="player-badges">${badges}</div>` : ''}<div class="player-prompt">${safe(promptText(q))}</div>` + geoResultHtml(q, mySubmission ? answerOnly(mySubmission.answer_text) : '');
   /* Tempofrage: Solange der Song läuft, verrät das Handy die Aufgabe nicht; danach folgt die Erklärung */
   let body = tp && !tOpen && !mySubmission
     ? `${badges ? `<div class="player-badges">${badges}</div>` : ''}${tempoExplain(q)
@@ -2647,7 +2736,7 @@ function playerQuestion() {
     if (mc && mcChangeable()) return body + mcGrid(mc, { buttons: true, chosen: mcLetter(mine), mark: '' });
     if (mc) return body + mcGrid(mc, { correctLetter: solShown ? mcLetter(ui.solution.text) : null, chosen: mcLetter(mine), dimOthers: true, mark: solShown ? null : gm });
     if (ct) return body + `<div class="submitted ${gm}">${receivedMark(gm)}</div>` + solution;
-    if (isAngle(q) || isPin(q)) return body + geoSubmittedHtml(q, mine, gm) + solution;
+    if (isAngle(q) || isPin(q) || isCompass(q)) return body + geoSubmittedHtml(q, mine, gm) + solution;
     if (!tp && textEdit === activeRoundKey && textChangeable()) return body + `<div class="answer-row"><input id="editAnswer" maxlength="200" autocomplete="off" aria-label="Antwort ändern" value="${safe(mine)}"><button class="btn yellow" id="editSave">Ändern</button></div><button class="btn ghost smallbtn" id="editCancel">Abbrechen</button>`;
     body += tp ? tempoSubmittedHtml(mine, solShown, gm) : `<div class="submitted ${gm}"><div class="ans">${safe((est ? mine.trim() : mine) || '(leer)')}</div>${receivedMark(gm)}</div>${textChangeable() ? '<button class="btn ghost smallbtn" id="editStart">Antwort ändern</button>' : ''}`;
   } else if (roomState.question_revealed) body += `<div class="waiting">Die Antworten wurden aufgedeckt.</div>`;
@@ -2655,6 +2744,7 @@ function playerQuestion() {
   else if (ct) body += colorGameHtml(ct);
   else if (tp) body += tOpen ? tempoGameHtml() : '';
   else if (isAngle(q)) body += angleGameHtml();
+  else if (isCompass(q)) body += compassGameHtml();
   else if (isPin(q)) body += pinGameHtml();
   else if (mc) body += mcGrid(mc, { buttons: true });
   else if (lq) body += `<div class="answerbox list-box"><form class="list-add" id="listForm" autocomplete="off"><input id="listInput" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="enter" placeholder="Antwort eintippen" aria-label="Antwort eintippen"><button class="btn primary" type="submit" aria-label="Hinzufügen"><svg class="ico-plus" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form><div class="list-count" id="listCount"></div><div class="lchips" id="listChips"></div><button id="submitAnswer" class="btn primary full" style="margin-top:var(--space-3)">Fertig, abgeben</button></div>`;
@@ -2725,6 +2815,26 @@ function screenAngleQuestion(q, rows, showAnswers, solShown, status, winner) {
     ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
   </div>`;
 }
+function screenCompassQuestion(q, rows, showAnswers, solShown, status, winner) {
+  const sol = solShown ? parseCompassSol(ui.solution.text) : null;
+  const items = (showAnswers ? rows.filter(r => r.sub?.submitted_at) : []).map(({ team, sub }, i) => {
+    const n = parseNumber(answerOnly(sub.answer_text)), color = LINE_COLORS[i % LINE_COLORS.length], e = n != null && sol ? angDiff(n, sol.deg) : null;
+    return { team, sub, color, deg: n, e: e == null ? null : Math.abs(e), main: e != null ? fmtDegDiff(e) : n != null ? fmtHeading(n) : '(leer)', sub2: e != null ? fmtHeading(n) : '' };
+  });
+  if (sol) items.sort((a, b) => (a.e ?? 1e9) - (b.e ?? 1e9));
+  const rays = items.filter(it => it.deg != null).map(it => ({ deg: it.deg, color: it.color, label: teamEmoji(it.team) || teamLabel(it.team).slice(0, 1) }));
+  const clock = sol || items.length ? '' : `<div class="scr-timer-row"><div class="tbar" data-tbar><i></i></div><div class="scr-timer" data-timer></div></div>`;
+  return `<div class="scr-q scr-q-geo ${items.length ? 'has-answers is-revealed' : ''} ${isFinalActive() ? 'is-final' : ''}">
+    <div class="chips">${questionBadges(q)}</div>
+    <div class="scr-prompt">${safe(promptText(q))}</div>
+    ${sol ? `<div class="scr-solution"><small>Lösung</small>${safe(sol.label)}</div>` : ''}
+    ${items.length ? `<div class="geo-stage">${compassRoseSvg(rays, sol?.deg ?? null)}${geoListHtml(items, !!sol)}</div>`
+      : `<div class="ag-explain">${COMPASS_ILLU}<p>${COMPASS_HOWTO}</p></div>`}
+    ${clock}
+    ${winner ? `<div class="scr-winner"><small>Zuerst gebuzzert</small>${teamBadge(winner)}</div>` : ''}
+    ${status && !winner && !items.length ? `<div class="scr-status">${status}</div>` : ''}
+  </div>`;
+}
 function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
   const target = solShown ? parseGeo(ui.solution.text) : null;
   const items = geoItems(q, rows, showAnswers, target);
@@ -2749,7 +2859,7 @@ function screenPinQuestion(q, rows, showAnswers, solShown, status, winner) {
 }
 
 /* Handy: Winkel. Der Sensor läuft nach der Freigabe dauerhaft mit; gezählt wird der Wert kurz vor dem Tippen */
-const tilt = { state: 'off', samples: [], live: false };   // off | need | on | denied | none
+const tilt = { state: 'off', samples: [], live: false, heads: [], hasHeading: false, since: 0 };   // off | need | on | denied | none
 let angleSnap = null;
 function tiltOf(e) {
   if (e.beta == null || e.gamma == null) return null;
@@ -2757,9 +2867,22 @@ function tiltOf(e) {
   return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
 }
 const tiltNeedsPermission = () => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+/* Kompass: iPhone liefert webkitCompassHeading (Grad ab Norden), Android ein absolutes alpha (gegen den Uhrzeigersinn) */
+function headingOf(e) {
+  if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) return normDeg(e.webkitCompassHeading);
+  if ((e.absolute || e.type === 'deviceorientationabsolute') && e.alpha != null) return normDeg(360 - e.alpha + (screen.orientation?.angle || 0));
+  return null;
+}
+function noteHeading(e) {
+  const h = headingOf(e); if (h == null) return;
+  tilt.heads.push({ t: performance.now(), h }); if (tilt.heads.length > 200) tilt.heads.splice(0, 80);
+  if (!tilt.hasHeading) { tilt.hasHeading = true; render(); }
+}
 function tiltListen() {
-  if (tilt.state === 'on') return; tilt.state = 'on';
+  if (tilt.state === 'on') return; tilt.state = 'on'; tilt.since = performance.now();
+  window.addEventListener('deviceorientationabsolute', noteHeading);
   window.addEventListener('deviceorientation', e => {
+    noteHeading(e);
     const a = tiltOf(e); if (a == null) return;
     const t = performance.now(); tilt.samples.push({ t, a }); if (tilt.samples.length > 200) tilt.samples.splice(0, 80);
     if (!tilt.live) { tilt.live = true; if (tilt.state === 'none' && !draftAnswer.trim()) tilt.state = 'on'; render(); }
@@ -2776,6 +2899,57 @@ function tiltAt(until = performance.now() - 80) {
   const s = tilt.samples.filter(x => x.t <= until && x.t >= until - 450).map(x => x.a).sort((a, b) => a - b);
   if (s.length) return s[s.length >> 1];
   const last = tilt.samples.filter(x => x.t <= until).at(-1) || tilt.samples.at(-1); return last ? last.a : null;
+}
+/* Mittlere Richtung kurz vor dem Antippen (über den Kreis gemittelt, 359° und 1° ergeben 0°) */
+function headingAt(until = performance.now() - 80) {
+  let s = tilt.heads.filter(x => x.t <= until && x.t >= until - 450);
+  if (!s.length) s = tilt.heads.slice(-1); if (!s.length) return null;
+  const x = s.reduce((a, v) => a + Math.cos(v.h * Math.PI / 180), 0), y = s.reduce((a, v) => a + Math.sin(v.h * Math.PI / 180), 0);
+  return normDeg(Math.atan2(y, x) * 180 / Math.PI);
+}
+/* Handy: Kompass. Ohne Kompass (Laptop, Freigabe abgelehnt) tippen die Teams die Richtung auf einer Windrose an */
+let compassSnap = null, compassDraft = null, compassWait = null;   // compassDraft: { qid, deg }
+const COMPASS_ILLU = '<svg class="cp-illu" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><rect x="40" y="22" width="40" height="76" rx="8"/><path d="M60 30 L70 52 H50 Z"/></svg>';
+const COMPASS_HOWTO = 'Handy flach vor euch halten, Oberkante nach vorne. Dreht euch, bis die Oberkante in die Richtung zeigt. Dann abgeben.';
+function compassRoseSvg(rays = [], target = null, { cls = '', pick = null, id = '' } = {}) {
+  const R = 100, pt = (d, r) => [Math.sin(d * Math.PI / 180) * r, -Math.cos(d * Math.PI / 180) * r].map(v => v.toFixed(1));
+  const parts = [`<circle class="cr-face" r="${R}"/>`];
+  for (let d = 0; d < 360; d += 15) { const long = d % 45 === 0, [x1, y1] = pt(d, R), [x2, y2] = pt(d, R - (long ? 12 : 6)); parts.push(`<line class="cr-tick ${long ? 'long' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`); }
+  CARDINALS.forEach(([k], i) => { const [x, y] = pt(i * 45, R - 26); parts.push(`<text class="cr-lbl ${i ? '' : 'is-n'}" x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central">${k}</text>`); });
+  for (const r of rays) { const [x, y] = pt(r.deg, R - 4), [ex, ey] = pt(r.deg, R + 16); parts.push(`<g class="cr-ray" style="--c:${r.color}"><line x1="0" y1="0" x2="${x}" y2="${y}"/>${r.label != null ? `<circle cx="${ex}" cy="${ey}" r="12"/><text x="${ex}" y="${ey}" text-anchor="middle" dominant-baseline="central">${safe(r.label)}</text>` : ''}</g>`); }
+  if (target != null) { const [x, y] = pt(target, R + 6); parts.push(`<line class="cr-target" x1="0" y1="0" x2="${x}" y2="${y}"/>`); }
+  if (pick != null) { const [x, y] = pt(pick, R - 8); parts.push(`<line class="cr-pick" x1="0" y1="0" x2="${x}" y2="${y}"/>`); }
+  parts.push('<circle class="cr-origin" r="5"/>');
+  return `<svg class="compass-rose ${cls}" ${id ? `id="${id}"` : ''} viewBox="-130 -130 260 260" role="img" aria-label="Windrose, Norden oben">${parts.join('')}</svg>`;
+}
+function compassGameHtml() {
+  if (tilt.state === 'off') { if (tiltNeedsPermission()) tilt.state = 'need'; else tiltListen(); }
+  if (tilt.state === 'need') return `<div class="angle-game">${COMPASS_ILLU}<p class="ag-help">Für diese Frage braucht MOQUIZ den Kompass eures Handys.</p><button id="angleAllow" class="btn primary big full" type="button">Kompass freigeben</button></div>`;
+  const waiting = tilt.state === 'on' && !tilt.hasHeading && performance.now() - tilt.since < 2600;
+  if (waiting) { clearTimeout(compassWait); compassWait = setTimeout(render, 2700); return `<div class="angle-game">${COMPASS_ILLU}<div class="ag-status" aria-live="polite">Kompass startet …</div></div>`; }
+  if (!tilt.hasHeading) {
+    const q = activeQuestion, d = compassDraft?.qid === q?.id ? compassDraft.deg : null;
+    return `<div class="angle-game compass-manual"><p class="ag-help">${tilt.state === 'denied' ? 'Ohne Kompass geht es auch:' : 'Dieses Gerät hat keinen Kompass.'} Tippt auf der Windrose an, in welche Richtung es geht (Norden ist oben).</p>
+      ${compassRoseSvg([], null, { pick: d, id: 'compassPick', cls: 'is-pick' })}
+      <button id="compassSubmit" class="btn primary big full" type="button" ${d == null ? 'disabled' : ''}>Richtung abgeben</button></div>`;
+  }
+  return `<div class="angle-game">${COMPASS_ILLU}<p class="ag-help">${COMPASS_HOWTO}</p><div class="ag-status is-live" aria-live="polite">Kompass bereit</div><button id="compassSubmit" class="btn primary big full" type="button">Richtung abgeben</button></div>`;
+}
+function bindCompassGame() {
+  const q = activeQuestion; if (!q || !isCompass(q)) return;
+  const allow = $('angleAllow'); if (allow) allow.onclick = tiltAllow;
+  const rose = $('compassPick');
+  if (rose) rose.onclick = e => {
+    const r = rose.getBoundingClientRect(), x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+    compassDraft = { qid: q.id, deg: Math.round(normDeg(Math.atan2(x, -y) * 180 / Math.PI)) }; render();
+  };
+  const btn = $('compassSubmit'); if (!btn) return;
+  btn.onpointerdown = () => { compassSnap = tilt.hasHeading ? headingAt() : null; };
+  btn.onclick = () => {
+    const d = tilt.hasHeading ? (compassSnap ?? headingAt()) : (compassDraft?.qid === q.id ? compassDraft.deg : null); compassSnap = null;
+    if (d == null) { toast(tilt.hasHeading ? 'Der Kompass liefert gerade keine Werte. Handy kurz bewegen und nochmals tippen.' : 'Tippt zuerst auf der Windrose an.'); return; }
+    submitCurrentAnswer(false, (Math.round(d * 10) / 10).toFixed(1));
+  };
 }
 function angleGameHtml() {
   if (tilt.state === 'off') { if (tiltNeedsPermission()) tilt.state = 'need'; else tiltListen(); }
@@ -2832,12 +3006,19 @@ function bindPinGame() {
 }
 /* Handy nach der Abgabe und mit Lösung */
 function geoSubmittedHtml(q, mine, gm) {
+  if (isCompass(q)) { const n = parseNumber(mine); return `<div class="submitted ${gm}"><div class="ans">${n == null ? '(leer)' : fmtHeading(n)}</div>${receivedMark(gm)}</div>`; }
   if (isAngle(q)) { const n = parseNumber(mine); return `<div class="submitted ${gm}"><div class="ans">${n == null ? '(leer)' : fmtDeg(n)}</div>${receivedMark(gm)}</div>`; }
   const g = parseGeo(mine), v = g ? fitView([geoToMap(g.lat, g.lon)], curMap().w / 2) : fullView();
   return `<div class="pin-map is-small">${mapSvg(g ? myPinMarker(g.lat, g.lon, v) : '', { view: v })}</div><div class="submitted ${gm}">${receivedMark(gm)}</div>`;
 }
 function geoResultHtml(q, mine) {
   const me = getTeam(current.teamId);
+  if (isCompass(q)) {
+    const t = parseCompassSol(ui.solution.text), n = parseNumber(mine);
+    return `<div class="geo-result">${compassRoseSvg(n != null ? [{ deg: n, color: '#d63fa5', label: teamEmoji(me) || '' }] : [], t?.deg ?? null, { cls: 'is-small' })}
+      <div class="est-row"><span>Eure Richtung</span><b>${n == null ? 'keine' : fmtHeading(n)}</b></div>
+      <div class="est-row sol"><span>Lösung</span><b>${safe(t?.label || '')}</b></div>${n != null && t ? `<p class="geo-off">${fmtDeg(Math.abs(angDiff(n, t.deg)))} daneben</p>` : ''}</div>`;
+  }
   if (isAngle(q)) {
     const t = angleTarget(ui.solution.text), n = parseNumber(mine);
     return `<div class="geo-result">${angleArcSvg(n != null ? [{ deg: Math.max(0, Math.min(180, n)), color: '#d63fa5', label: teamEmoji(me) || '' }] : [], t, { cls: 'is-small' })}
@@ -2985,6 +3166,7 @@ function bindPlayerBody() {
   bindColorGame();
   bindTempoGame();
   bindAngleGame();
+  bindCompassGame();
   bindPinGame();
   const buzz = $('buzzButton'); if (buzz) { buzz.onpointerdown = e => { e.preventDefault(); buzzNow(); }; buzz.onclick = buzzNow; if (!buzz.disabled) noteBuzzShown(); }
   const ans = $('playerAnswer');
@@ -3229,6 +3411,11 @@ function toggleSolution() {
   if (ui.solution?.qid === q.id) setUi({ solution: null });
   else if (!hasSolution(q)) return;
   else if (parseList(q.prompt)) setUi({ solution: { qid: q.id, text: '', list: true } });
+  else if (isCompass(q)) {
+    const t = compassTarget(hostQuestionDetails?.correct_answer);
+    if (!t) { toast('Zuerst den Spielort festlegen.'); return; }
+    setUi({ solution: { qid: q.id, text: compassSolText(t) } });
+  }
   else setUi({ solution: { qid: q.id, text: (isPin(q) ? hostQuestionDetails?.correct_answer : answerWithUnit(q, hostQuestionDetails?.correct_answer || '')) || 'Keine Lösung hinterlegt.', image: colorTaskOf(q) ? q.image_url || null : null } });
 }
 const toggleRanking = () => setUi({ ranking: !ui.ranking });
@@ -3838,7 +4025,7 @@ function mcChangeable() {
 let textEdit = null;
 function textChangeable() {
   const q = activeQuestion, rem = remainingSeconds();
-  return !!(q && mySubmission && qType(q) === 'all' && !parseMC(q.prompt) && !parseList(q.prompt) && !colorTaskOf(q) && !isTempo(q) && !isAngle(q) && !isPin(q) && !isChain(q)
+  return !!(q && mySubmission && qType(q) === 'all' && !parseMC(q.prompt) && !parseList(q.prompt) && !colorTaskOf(q) && !isTempo(q) && !isAngle(q) && !isPin(q) && !isCompass(q) && !isChain(q)
     && !isFinalActive() && !roomState?.question_revealed && ui.solution?.qid !== q.id && rem != null && rem > 0 && lastGrade?.rk !== activeRoundKey);
 }
 async function saveTextEdit() {
@@ -3896,6 +4083,12 @@ function fromStoredQuestion(q) {
   const an = parseAngle(q.prompt);
   if (an) { Object.assign(base, { format: 'angle', prompt: an.text }); return base; }
   const pn = parsePin(q.prompt);
+  const cp = parseCompass(q.prompt);
+  if (cp) {
+    const g = parseGeo(q.correct_answer), d = cardinalDeg(q.correct_answer);
+    Object.assign(base, { format: 'compass', prompt: cp.text, compassMode: g ? 'place' : 'dir', compassDir: d != null ? cardinalShort(d) : 'N', pinMap: cp.map, pinLat: g?.lat ?? null, pinLon: g?.lon ?? null, pinLabel: g?.label || '' });
+    return base;
+  }
   if (pn) { const g = parseGeo(q.correct_answer); Object.assign(base, { format: 'pin', prompt: pn.text, pinMap: pn.map, pinLat: g?.lat ?? null, pinLon: g?.lon ?? null, pinLabel: g?.label || '' }); return base; }
   const mc = parseMC(q.prompt);
   if (mc) {
@@ -4112,8 +4305,8 @@ function openBuilderEditor() {
 }
 /* Editor: Kategorien zum Ausklappen, Fragen als Zeilen, Format bestimmt die Felder */
 let builderCatOpen = new Set([0]);
-const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'outline', 'audio', 'tempo']], ['Mit dem Handy', ['angle', 'pin']]];
-const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['outline', 'Umrisse'], ['audio', 'Audio'], ['tempo', 'Tempo'], ['angle', 'Winkel'], ['pin', 'Karte']];
+const FORMAT_GROUPS = [['Text', ['text', 'mc', 'estimate']], ['Listen', ['list', 'chain']], ['Bild und Ton', ['color', 'image', 'outline', 'audio', 'tempo']], ['Mit dem Handy', ['angle', 'pin', 'compass']]];
+const FORMATS = [['text', 'Freitext'], ['mc', 'Multiple Choice'], ['estimate', 'Schätzfrage'], ['list', 'Aufzählen'], ['chain', 'Reihum'], ['color', 'Farbe'], ['image', 'Bild'], ['outline', 'Umrisse'], ['audio', 'Audio'], ['tempo', 'Tempo'], ['angle', 'Winkel'], ['pin', 'Karte'], ['compass', 'Kompass']];
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const trashBtn = (onclick, label) => `<button class="icon-btn danger" type="button" onclick="${onclick}" aria-label="${label}" title="${label}">${ICON_TRASH}</button>`;
@@ -4148,7 +4341,7 @@ function moveCategory(from, to) {
   movedCat = to; markDirty(); renderCategoryEditors();
 }
 function questionSummary(q) {
-  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo', angle: 'Winkel', pin: 'Karte' }[q.format] || '';
+  const fmt = { mc: 'Multiple Choice', estimate: 'Schätzfrage', list: 'Aufzählen', color: 'Farbe', image: 'Bild', audio: 'Audio', tempo: 'Tempo', angle: 'Winkel', pin: 'Karte', compass: 'Kompass' }[q.format] || '';
   const tags = fmt;
   const preview = q.prompt ? q.prompt.slice(0, 70) + (q.prompt.length > 70 ? '…' : '') : 'Noch leer';
   return `<span class="q-pts">${Number(q.points) || 0}</span><span class="q-prev ${q.prompt ? '' : 'muted'}">${safe(preview)}</span>${tags ? `<span class="q-tags">${safe(tags)}</span>` : ''}${ICON_CHEV}`;
@@ -4164,6 +4357,13 @@ function audioBlock(q, key, ci, qi) {
   return `<div class="media-row"><span class="media-label">Audio</span>${fileButton(aud ? 'Anderes Audio' : 'Audio wählen', AUDIO_ACCEPT, `data-audio="${key}"`)}${aud ? trashBtn(`removeQuestionAudio(${ci},${qi})`, 'Audio entfernen') : ''}</div>
     ${aud ? `<audio class="audio-preview" controls preload="none" src="${safe(aud)}"></audio>` : ''}`;
 }
+/* Karte mit Nadel im Editor (Kartenfrage und Kompass zu einem Ort) */
+function pinEditorHtml(q, key, title) {
+  return `<label>Karte</label><div class="segmented" role="group" aria-label="Karte">${Object.values(MAPS).map(M => `<button type="button" data-pin-mapkey="${key}:${M.key}" aria-pressed="${(q.pinMap || 'schweiz') === M.key}">${M.name}</button>`).join('')}</div>
+      <label>${title}</label><div class="pin-edit pin-map is-zoomable">${mapSvg(q.pinLat != null ? pinMarker(q.pinLat, q.pinLon, { cls: 'is-solution', size: 1.2, map: q.pinMap }) : '', { attrs: `data-pinmap="${key}"`, map: q.pinMap })}${mapZoomButtons(false)}${mapInsetHtml(q.pinMap)}${mapCredit(q.pinMap)}</div>
+      <p class="est-note" data-pin-note="${key}">${q.pinLat != null ? 'Tippe erneut auf die Karte, um den Punkt zu verschieben.' : 'Tippe auf die Karte, um ' + (title === 'Lösung auf der Karte' ? 'die Lösung' : 'den Ort') + ' zu setzen.'}</p>
+      <div class="est-fields"><div><label for="pl-${key}">Name des Orts <span class="label-opt">erscheint mit der Lösung</span></label><input id="pl-${key}" data-q="${key}:pinLabel" value="${safe(q.pinLabel || '')}" placeholder="z.B. Grindelwald"></div><div><label for="pc-${key}">Koordinaten <span class="label-opt">genauer</span></label><input id="pc-${key}" data-pincoords="${key}" value="${q.pinLat != null ? geoText(q.pinLat, q.pinLon) : ''}" placeholder="z.B. 46.6242, 8.0414"></div></div>`;
+}
 function questionEditorHtml(q, ci, qi) {
   const key = ci + ':' + qi, hasImg = !!(q._imagePreview || q.image_url), hasAud = !!(q._audioPreview || q.audio_url);
   /* Bild und Audio gibt es im passenden Format; bereits vorhandene Medien bleiben sichtbar, damit man sie entfernen kann */
@@ -4172,10 +4372,12 @@ function questionEditorHtml(q, ci, qi) {
     : q.format === 'outline' ? outlineEditorHtml(q, key)
     : q.format === 'tempo' ? `<label for="bpm-${key}">Tempo (BPM)</label><div class="tempo-edit"><input id="bpm-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 128"><button class="btn ghost smallbtn" type="button" data-bpmtap="${key}">Mittippen</button></div>`
     : q.format === 'angle' ? `<label for="ang-${key}">Lösung</label><input id="ang-${key}" data-q="${key}:correct_answer" inputmode="decimal" value="${safe(q.correct_answer)}" placeholder="z.B. 37 (Grad) oder 12 % (Steigung)"><p class="est-note" data-ang-note="${key}">${angleTarget(q.correct_answer) != null ? `Die Teams treffen ${safe(angleSolutionLabel(q.correct_answer))}. ` : ''}0° ist flach, 90° senkrecht. Die Teams legen das Handy hin und heben es an einer Kante an. Eine Steigung in % wird in Grad umgerechnet.</p>`
-    : q.format === 'pin' ? `<label>Karte</label><div class="segmented" role="group" aria-label="Karte">${Object.values(MAPS).map(M => `<button type="button" data-pin-mapkey="${key}:${M.key}" aria-pressed="${(q.pinMap || 'schweiz') === M.key}">${M.name}</button>`).join('')}</div>
-      <label>Lösung auf der Karte</label><div class="pin-edit pin-map is-zoomable">${mapSvg(q.pinLat != null ? pinMarker(q.pinLat, q.pinLon, { cls: 'is-solution', size: 1.2, map: q.pinMap }) : '', { attrs: `data-pinmap="${key}"`, map: q.pinMap })}${mapZoomButtons(false)}${mapInsetHtml(q.pinMap)}${mapCredit(q.pinMap)}</div>
-      <p class="est-note" data-pin-note="${key}">${q.pinLat != null ? 'Tippe erneut auf die Karte, um den Punkt zu verschieben.' : 'Tippe auf die Karte, um die Lösung zu setzen.'}</p>
-      <div class="est-fields"><div><label for="pl-${key}">Name des Orts <span class="label-opt">erscheint mit der Lösung</span></label><input id="pl-${key}" data-q="${key}:pinLabel" value="${safe(q.pinLabel || '')}" placeholder="z.B. Grindelwald"></div><div><label for="pc-${key}">Koordinaten <span class="label-opt">genauer</span></label><input id="pc-${key}" data-pincoords="${key}" value="${q.pinLat != null ? geoText(q.pinLat, q.pinLon) : ''}" placeholder="z.B. 46.6242, 8.0414"></div></div>
+    : q.format === 'compass' ? `<label>Ziel</label><div class="segmented" role="group" aria-label="Ziel">${[['dir', 'Himmelsrichtung'], ['place', 'Ort']].map(([v, l]) => `<button type="button" data-compass-mode="${key}:${v}" aria-pressed="${(q.compassMode || 'dir') === v}">${l}</button>`).join('')}</div>
+      ${(q.compassMode || 'dir') === 'dir'
+        ? `<label>Richtung</label><div class="segmented compass-dirs" role="group" aria-label="Richtung">${CARDINALS.map(([k, n]) => `<button type="button" data-compass-dir="${key}:${k}" aria-pressed="${(q.compassDir || 'N') === k}" title="${n}" aria-label="${n}">${k}</button>`).join('')}</div>
+          <p class="est-note">Die Teams richten die Oberkante des Handys nach ${cardinalName(cardinalDeg(q.compassDir || 'N'))} aus.</p>`
+        : `${pinEditorHtml(q, key, 'Ort auf der Karte')}<p class="est-note">Die Richtung rechnet MOQUIZ während des Spiels vom Spielort aus. Der Browser des Hosts fragt dafür einmal nach dem Standort; sonst wählt der Host den Spielort auf der Karte.</p>`}`
+    : q.format === 'pin' ? `${pinEditorHtml(q, key, 'Lösung auf der Karte')}
       <p class="est-note">Optional: Mit einem Bild wird daraus «Wo ist das?». Der Beamer zeigt zuerst das Bild, die Teams setzen den Pin auf dem Handy.</p>`
     : q.format === 'mc' ? `<label>Antworten</label>${q.options.map((o, oi) => `<div class="opt-row"><input type="radio" name="c${ci}q${qi}" data-correct="${key}:${oi}" ${q.correctLetter === MC_LETTERS[oi] ? 'checked' : ''} aria-label="Option ${MC_LETTERS[oi]} ist richtig"><span class="mc-letter mc-${oi}">${MC_LETTERS[oi]}</span><input data-opt="${key}:${oi}" value="${safe(o)}" placeholder="Option ${MC_LETTERS[oi]}"></div>`).join('')}`
     : q.format === 'list' || q.format === 'chain' ? `<label>Gültige Antworten</label>
@@ -4189,7 +4391,7 @@ function questionEditorHtml(q, ci, qi) {
   return `<details class="question-editor ${movedKey === key ? 'is-moved' : ''}" data-open="${key}" data-drop="${key}" ${builderOpen.has(key) ? 'open' : ''}><summary>${moves}${questionSummary(q)}</summary><div class="question-editor-body">
     <div class="fmt-groups" role="group" aria-label="Format">${FORMAT_GROUPS.map(([g, fs]) => `<div class="fmt-group"><span class="fmt-label">${g}</span><div class="segmented fmt">${fs.map(f => `<button type="button" data-format="${key}:${f}" aria-pressed="${q.format === f}">${FORMATS.find(x => x[0] === f)[1]}</button>`).join('')}</div></div>`).join('')}</div>
     ${GUIDE_FORMATS[q.format] ? `<p class="field-help guide-hint">${GUIDE_FORMATS[q.format]}</p>` : ''}
-    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'outline' ? 'Welches Land ist das?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
+    <label>Frage</label><textarea data-q="${key}:prompt" rows="2" placeholder="${q.format === 'color' ? 'Welche Farbe fehlt im Logo?' : q.format === 'tempo' ? 'Tippt das Tempo nach!' : q.format === 'angle' ? 'Wie steil ist die Lauberhornabfahrt am Hundschopf?' : q.format === 'pin' ? 'Wo liegt Grindelwald?' : q.format === 'compass' ? 'In welcher Richtung liegt Rom?' : q.format === 'outline' ? 'Welches Land ist das?' : 'Frage eingeben …'}">${safe(q.prompt)}</textarea>
     ${showImg ? imageBlock(q, key, ci, qi) : ''}
     ${showAud ? audioBlock(q, key, ci, qi) : ''}
     ${answer}
@@ -4281,6 +4483,13 @@ function renderCategoryEditors() {
     const ctl = attachMapZoom(svg, { onTap: fromMap, onPinDrag: fromMap, pinSel: '.map-pin', getPin: () => q().pinLat != null ? geoToMap(q().pinLat, q().pinLon, M) : null, onView: v => { redraw(v); syncZoomButtons(wrap, v, M); } });
     bindZoomButtons(wrap, ctl);
     svg._setPin = setPin;
+  });
+  root.querySelectorAll('[data-compass-mode]').forEach(b => b.onclick = () => {
+    const [ci, qi, v] = b.dataset.compassMode.split(':'); const q = builderState.categories[+ci].questions[+qi];
+    if ((q.compassMode || 'dir') === v) return; q.compassMode = v; if (v === 'place' && !q.pinMap) q.pinMap = 'europa'; markDirty(); renderCategoryEditors();
+  });
+  root.querySelectorAll('[data-compass-dir]').forEach(b => b.onclick = () => {
+    const [ci, qi, v] = b.dataset.compassDir.split(':'); builderState.categories[+ci].questions[+qi].compassDir = v; markDirty(); renderCategoryEditors();
   });
   root.querySelectorAll('[data-pin-mapkey]').forEach(b => b.onclick = () => {
     const [ci, qi, key] = b.dataset.pinMapkey.split(':'); const q = builderState.categories[+ci].questions[+qi];
@@ -4725,6 +4934,14 @@ function cleanBoard() {
         if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
         if (angleTarget(correct) == null) fail('Die Lösung muss ein Winkel zwischen 0 und 180 Grad sein oder eine Steigung in %.', 'correct_answer');
         prompt = composeMarked(prompt, ANGLE_MARK); correct = correct.trim();
+      }
+      if (q.format === 'compass') {
+        if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');
+        if ((q.compassMode || 'dir') === 'place') {
+          if (q.pinLat == null) fail('Tippe auf die Karte, um den Ort zu setzen.');
+          prompt = composeMarked(prompt, compassMark(q.pinMap));
+          correct = q.pinLat != null ? geoText(q.pinLat, q.pinLon, String(q.pinLabel || '').trim().replace(/\|/g, '/')) : '';
+        } else { prompt = composeMarked(prompt, compassMark()); correct = q.compassDir || 'N'; }
       }
       if (q.format === 'pin') {
         if (!prompt.trim()) fail('Bitte die Frage eingeben.', 'prompt');

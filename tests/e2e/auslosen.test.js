@@ -109,12 +109,10 @@ const NAMES = ['Anna', 'Ben', 'Carla', 'Dario', 'Eva', 'Fabio', 'Gina', 'Hugo', 
     expect(W.teams[second.id].claimed === false && await p2.isVisible('#home'), 'Verlassen gibt das Team nicht frei');
     await p2.click(`.dp-team[data-dp="${second.id}"]`); await p2.click('#joinRoom'); await sleep(900);
   });
-  await step('Spontanes Team tritt über «Eigenes Team» normal bei', async () => {
+  await step('Nach der Auslosung gibt es kein eigenes Team: nur ausgeloste Teams', async () => {
     await p3.goto(BASE + '/' + code); await sleep(900);
-    await p3.click('#drawOwn'); await sleep(150);
-    expect(await p3.isVisible('#teamName') && !(await p3.isVisible('#drawPick')), 'Eigenes Team zeigt das normale Formular nicht');
-    await p3.fill('#teamName', 'Spontan'); await p3.click('#joinRoom'); await sleep(900);
-    expect(Object.values(W.teams).some(t => t.name.endsWith('Spontan') && !t.members), 'spontanes Team fehlt');
+    expect(await p3.locator('#drawOwn').count() === 0, '«Eigenes Team» noch vorhanden');
+    expect(await p3.isVisible('#drawPick') && !(await p3.isVisible('#teamName')) && !(await p3.isVisible('#joinRoom')), 'Handy zeigt nicht nur die ausgelosten Teams');
     await shot(host, 'au03-host-lobby', true);
     for (const [w, h] of [[1280, 650], [1440, 790]]) { await host.setViewportSize({ width: w, height: h }); await sleep(200); const o = await overflow(host); expect(o <= 1, `Host-Lobby ${w}x${h} ${o} px zu hoch`); }
     await host.setViewportSize({ width: 1440, height: 900 });
@@ -125,8 +123,8 @@ const NAMES = ['Anna', 'Ben', 'Carla', 'Dario', 'Eva', 'Fabio', 'Gina', 'Hugo', 
     const texts = await host.evaluate(() => window.__dialogs || []);
     expect(texts.some(t => t.includes('noch nicht beigetreten')), 'keine Rückfrage zum unbesetzten Team: ' + JSON.stringify(texts));
     const left = Object.values(W.teams).filter(t => t.room_id === Object.values(W.rooms).find(r => r.code === code).id);
-    expect(left.length === 3 && left.every(t => t.claimed !== false), 'Teams nach dem Start: ' + left.map(t => t.name).join(', '));
-    expect(await host.locator('#hostTeams .teamrow').count() === 3, 'Host zeigt nicht drei Teams');
+    expect(left.length === 2 && left.every(t => t.claimed !== false), 'Teams nach dem Start: ' + left.map(t => t.name).join(', '));
+    expect(await host.locator('#hostTeams .teamrow').count() === 2, 'Host zeigt nicht zwei Teams');
   });
   const failed = done();
   await browser.close(); server.close();

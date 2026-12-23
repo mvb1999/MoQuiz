@@ -72,7 +72,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     const tile = '#hostQuestion .submission:has-text("Fondue")';
     const tt = await host.textContent(tile); expect(tt.includes('Keine Antwort') || tt.includes('(leer)'), 'keine Wertung ohne Antwort: ' + tt);
     await host.click(tile + ' [aria-label^="Falsch"]'); await sleep(700);
-    expect(team('Fondue').score === -100, 'Punkte: ' + team('Fondue').score);
+    expect(team('Fondue').score === -50, 'falsch kostet die Hälfte, Punkte: ' + team('Fondue').score);
     await back();
   });
 
@@ -89,7 +89,7 @@ const { BASE, sleep, runner, expect, reveal } = require('./lib');
     await p1.fill('#playerAnswer', 'Phoenix'); await p1.click('#submitAnswer'); await sleep(900);
     const before = team('Quizzards').score;
     await host.click('text=/Nachbuzzern öffnen/'); await sleep(1000);
-    expect(team('Quizzards').score === before - 100, 'Minuspunkte fehlen: ' + before + ' → ' + team('Quizzards').score);
+    expect(team('Quizzards').score === before - 50, 'halbe Minuspunkte fehlen: ' + before + ' → ' + team('Quizzards').score);
     expect(await p3.isVisible('#buzzButton'), 'übrige Teams können nicht buzzern');
     await back();
   });

@@ -33,8 +33,8 @@ const TYPES = [['all', 'Alle antworten'], ['team', 'Ein Team'], ['buzzer', 'Buzz
 /* Spielanleitung für Hosts (Editor, Lobby, Menü): wer antwortet und was die Formate tun */
 const GUIDE_TYPES = {
   all: 'Alle Teams tippen ihre Antwort aufs Handy. Jedes Team mit richtiger Antwort erhält die Punkte, falsch kostet nichts.',
-  team: 'Du wählst ein Team, nur dieses antwortet. Richtig gibt die Punkte. Falsch kostet die Punkte, danach dürfen die übrigen Teams um die halben Punkte nachbuzzern.',
-  buzzer: 'Alle haben 10 Sekunden zum Buzzern. Das schnellste Team hat 10 Sekunden, um die Antwort einzutippen. Richtig gibt die Punkte, falsch kostet sie, danach wird neu gebuzzert.',
+  team: 'Du wählst ein Team, nur dieses antwortet. Richtig gibt die Punkte, falsch kostet die Hälfte. Danach dürfen die übrigen Teams nachbuzzern: richtig gibt die Hälfte, falsch kostet die Hälfte.',
+  buzzer: 'Alle haben 10 Sekunden zum Buzzern. Das schnellste Team hat 10 Sekunden, um die Antwort einzutippen. Richtig gibt die Punkte, falsch kostet die Hälfte, danach wird neu gebuzzert.',
 };
 const GUIDE_FORMATS = {
   text: 'Die Teams tippen eine Antwort. Ist eine Lösung hinterlegt, schlägt MOQUIZ die Wertung vor und toleriert Tippfehler; sonst bewertest du selbst.',
@@ -1127,6 +1127,13 @@ function pointsFor(teamId, sub) {
   if (isRebound() && teamId !== roomState.active_team_id) return reboundPoints();
   return Number(q.points) || 0;
 }
+/* Abzug bei falscher Antwort: immer die halben Punkte der Frage (500er-Frage: −250), auch beim
+   Nachbuzzern und bei Buzzer-Fragen; in der Finalrunde der Einsatz */
+function penaltyFor(teamId, sub) {
+  if (!activeQuestion) return 0;
+  if (isFinalActive()) return pointsFor(teamId, sub);
+  return Math.round((Number(activeQuestion.points) || 0) / 2);
+}
 
 /* =========================================================
    Ansichten umschalten
@@ -2191,7 +2198,7 @@ function renderHostQuestion() {
     const grade = shown ? `<div class="grade" role="group" aria-label="Wertung für ${safe(teamLabel(team))}">
         <button class="btn green smallbtn ${g === pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${pts})" aria-label="Richtig, ${signed(pts)} Punkte" title="Richtig">${signed(pts)}</button>
         <button class="btn ghost smallbtn ${g === 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',0)" aria-label="Keine Punkte" title="Keine Punkte">0</button>
-        ${noMinus(q) ? '' : `<button class="btn red smallbtn ${g === -pts && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-pts})" aria-label="Falsch, ${signed(-pts)} Punkte" title="Falsch">${signed(-pts)}</button>`}
+        ${noMinus(q) ? '' : `<button class="btn red smallbtn ${g === -penaltyFor(team.id, sub) && g !== 0 ? 'is-chosen' : ''}" onclick="gradeSubmission('${team.id}',${-penaltyFor(team.id, sub)})" aria-label="Falsch, ${signed(-penaltyFor(team.id, sub))} Punkte" title="Falsch">${signed(-penaltyFor(team.id, sub))}</button>`}
       </div>` : '';
     const state = shown ? '' : `<span class="sub-state ${submitted ? 'ok' : ''}">${submitted ? '✓' : 'wartet'}</span>`;
     return `<div class="submission ${shown ? '' : 'is-mini'} ${s && visible ? 'sug-' + s.kind : ''} ${g > 0 ? 'is-good' : g < 0 ? 'is-bad' : ''}"><div class="submission-head">${teamBadge(team)}${state}</div>${ans}${grade}</div>`;
@@ -2203,10 +2210,10 @@ function renderHostQuestion() {
   if (introPending(q)) tools.unshift(`<button class="btn primary" onclick="startIntro()">${isPhotoPin(q) ? 'Timer starten' : 'Aufgabe starten'}</button>`);
   if (q.question_type === 'team' && !roomState.rebound && teamsState.length > 1) {
     const sel = roomState.active_team_id, sub = hostSubmissions.find(x => x.team_id === sel), g = gradeOf(sel, sub);
-    if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Falsch ${signed(-pointsFor(sel))}, Nachbuzzern öffnen</button>`);
+    if (!(g > 0) && (sub?.submitted_at || rem === 0)) tools.push(`<button class="btn primary" onclick="openRebound()">Falsch ${signed(-penaltyFor(sel))}, Nachbuzzern öffnen</button>`);
   }
   if (qType(q) === 'buzzer' && !winner) tools.push(buzzOpenNow() ? `<button class="btn secondary" onclick="closeBuzzer()">Buzzer sperren</button>` : `<button class="btn ${roomState.buzzer_opened_at ? 'secondary' : 'primary'}" onclick="reopenBuzzer()">Buzzer neu freigeben (10 Sek.)</button>`);
-  if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${pointsFor(winner.id)})">Falsch ${signed(-pointsFor(winner.id))} und neu buzzern</button>`);
+  if (qType(q) === 'buzzer' && winner) tools.push(`<button class="btn secondary" onclick="wrongAndReopen('${winner.id}',${penaltyFor(winner.id)})">Falsch ${signed(-penaltyFor(winner.id))} und neu buzzern</button>`);
   if (q.question_type === 'all' && !roomState.question_revealed && rem !== 0 && submittedCount) tools.push(`<button class="btn secondary" onclick="revealAnswers()">Antworten jetzt aufdecken</button>`);
   const toApply = Object.entries(sugg).filter(([tid, s]) => ['match', 'nearest', 'close'].includes(s.kind) && gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
   const mcAuto = (mc || ct || tp || ((parseEstimate(q.prompt) || parseList(q.prompt)) && qType(q) === 'all')) && Object.keys(sugg).length && Object.entries(sugg).some(([tid]) => gradeOf(tid, hostSubmissions.find(x => x.team_id === tid)) === undefined);
@@ -3140,9 +3147,9 @@ async function maybeAutoColor() {
   if (activeQuestion?.id === q.id && ui.solution?.qid !== q.id) toggleSolution();
 }
 async function openRebound() {
-  /* Das gewählte Team hat falsch geantwortet: es verliert die vollen Punkte, die übrigen buzzern um die halben */
+  /* Das gewählte Team hat falsch geantwortet: es verliert die halben Punkte, die übrigen buzzern um die halben */
   const sel = roomState?.active_team_id;
-  if (sel && !(await gradeOne(sel, -pointsFor(sel)))) return;
+  if (sel && !(await gradeOne(sel, -penaltyFor(sel)))) return;
   playFx('wrong');
   if (!(await hostCall('host_open_rebound'))) return;
   playFx('start'); await refreshState();
@@ -3623,7 +3630,7 @@ async function loadJoinDraw() {
   try {
     const teams = await rpc('get_drawn_teams', { p_code: code });
     if (normaliseCode($('joinCode').value) !== code || current.mode) return;
-    if (joinDraw.code !== code) { joinDraw.own = false; joinDraw.pick = null; }
+    if (joinDraw.code !== code) joinDraw.pick = null;
     joinDraw.code = code; joinDraw.teams = Array.isArray(teams) ? teams : [];
     if (joinDraw.pick) {
       const t = joinDraw.teams.find(x => x.id === joinDraw.pick);
@@ -3638,20 +3645,19 @@ function scheduleJoinDraw() {
   joinDraw.timer = setInterval(() => { if (document.body.dataset.mode === 'home' && !document.hidden && !current.mode) loadJoinDraw(); }, 3000);
 }
 function renderJoinDraw() {
-  const has = joinDraw.teams.length > 0, own = !has || joinDraw.own;
+  /* Nach einer Auslosung tritt man nur einem ausgelosten Team bei (kein eigenes Team mehr) */
+  const has = joinDraw.teams.length > 0, own = !has;
   const pick = has && !own ? joinDraw.teams.find(t => t.id === joinDraw.pick) : null;
   const choosing = has && !own && !pick;
   $('drawPick').classList.toggle('hidden', !has || own);
   $('ownFields').classList.toggle('hidden', choosing);
   $('joinRoom').classList.toggle('hidden', choosing);
-  $('drawOwn').classList.toggle('hidden', !has);
-  $('drawOwn').textContent = own ? 'Zurück zu den ausgelosten Teams' : 'Eigenes Team';
   $('teamName').placeholder = pick ? pick.name : 'z.B. Die Quizzards';
   $('joinForm').classList.toggle('is-draw', has && !own);
   if (!has || own) { setHtml('drawPick', ''); return; }
   setHtml('drawPick', pick
     ? `<div class="dp-chosen"><div><strong>${safe(pick.name)}</strong><span>${safe(pick.members.join(', '))}</span></div><button type="button" class="btn smallbtn" data-dp-back>Ändern</button></div>`
-    : `<div class="dp-label">Euer Team</div><div class="dp-list">${joinDraw.teams.map(t => `<button type="button" class="dp-team" data-dp="${t.id}" ${t.claimed ? 'disabled' : ''}><strong>${safe(t.name)}</strong><span>${safe(t.members.join(', '))}</span>${t.claimed ? '<em>besetzt</em>' : ''}</button>`).join('')}</div>`);
+    : `<div class="dp-label">Euer Team</div>${joinDraw.teams.every(t => t.claimed) ? '<p class="field-help">Alle ausgelosten Teams sind schon besetzt. Fehlt dein Name, sag es dem Host.</p>' : ''}<div class="dp-list">${joinDraw.teams.map(t => `<button type="button" class="dp-team" data-dp="${t.id}" ${t.claimed ? 'disabled' : ''}><strong>${safe(t.name)}</strong><span>${safe(t.members.join(', '))}</span>${t.claimed ? '<em>besetzt</em>' : ''}</button>`).join('')}</div>`);
   $('drawPick').querySelectorAll('[data-dp]').forEach(b => b.onclick = () => { joinDraw.pick = b.dataset.dp; setMsg('joinError'); renderJoinDraw(); });
   const back = $('drawPick').querySelector('[data-dp-back]'); if (back) back.onclick = () => { joinDraw.pick = null; renderJoinDraw(); };
 }
@@ -3667,7 +3673,7 @@ async function joinRoom(e) {
   const code = normaliseCode($('joinCode').value), name = $('teamName').value.trim().replace(/\s+/g, ' ');
   setMsg('joinError');
   if (code.length !== 4) { setMsg('joinError', 'Bitte den vierstelligen Raumcode eingeben.'); $('joinCode').focus(); return; }
-  const drawMode = joinDraw.code === code && joinDraw.teams.length && !joinDraw.own;
+  const drawMode = joinDraw.code === code && joinDraw.teams.length;
   const pick = drawMode ? joinDraw.teams.find(t => t.id === joinDraw.pick) : null;
   if (drawMode && !pick) { setMsg('joinError', 'Bitte euer Team antippen.'); return; }
   if (!pick && !name) { setMsg('joinError', 'Bitte einen Teamnamen eingeben.'); $('teamName').focus(); return; }
@@ -4857,7 +4863,6 @@ function bindStatic() {
     const v = normaliseCode(e.target.value); e.target.value = v;
     loadJoinDraw().then(() => { if (v.length === 4 && !joinDraw.teams.length && document.activeElement === e.target) $('teamName').focus(); });
   };
-  $('drawOwn').onclick = () => { joinDraw.own = !joinDraw.own; joinDraw.pick = null; setMsg('joinError'); renderJoinDraw(); if (joinDraw.own) $('teamName').focus(); };
   $('createRoom').onclick = createRoom;
   $('openBuilder').onclick = () => openBuilder();
   $('openStats').onclick = () => openStats();

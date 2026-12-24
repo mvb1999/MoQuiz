@@ -18,7 +18,7 @@ const SUPABASE_URL = 'https://ottfpxtkgjkesidwfoxn.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_QL_3phtu_z8r8NMaIhBtig_yvxyOV6V';
 const SUPABASE_SCRIPTS = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', 'https://unpkg.com/@supabase/supabase-js@2'];
 const TEAM_EMOJIS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐝', '🦖', '🍕', '🔥'];
-const SESSION_KEY = 'quizDuellSession';
+const SESSION_KEY = 'quizDuellSession', HOST_KEY = 'moquizHostSession';
 const OWNER_SECRETS_KEY = 'quizDuellOwnerSecrets';
 
 /* =========================================================
@@ -1195,6 +1195,7 @@ const SECTIONS = ['home', 'builder', 'host', 'player', 'screen'];
 function show(which) {
   SECTIONS.forEach(id => $(id).classList.toggle('hidden', id !== which));
   document.body.dataset.mode = which;
+  if (which === 'home') updateResumeHost();
   setBeamerScale();
 }
 /* Beamer: alle vier Schriftstufen und Abstände wachsen mit einem gemeinsamen Faktor (1920 x 1080 entspricht 2.4) */
@@ -1527,10 +1528,24 @@ async function loadQuizSets() {
    Sitzung und Links
    ========================================================= */
 function saveSession() {
+  if (current.mode === 'host') storageSet(HOST_KEY, JSON.stringify(current));
   if (current.mode === 'host' || current.mode === 'player') storageSet(SESSION_KEY, JSON.stringify(current));
   else if (!current.mode) { storageRemove(SESSION_KEY); clearListStore(); }
 }
 function readSavedSession() { const s = storageJson(SESSION_KEY, null); return s?.roomId && s?.mode ? s : null; }
+/* Wer einen eigenen Raum leitet und mit einem fremden Code mitspielt, landet beim Mitspielen statt in der Steuerung.
+   Der eigene Raum bleibt gemerkt; die Startseite bietet «Zur Steuerung» an, bis er geschlossen ist. */
+function savedHostSession() { const s = storageJson(HOST_KEY, null); return s?.roomId && s.mode === 'host' && s.hostSecret ? s : null; }
+function updateResumeHost() {
+  const el = $('resumeHost'); if (!el) return;
+  const h = current.mode ? null : savedHostSession();
+  el.classList.toggle('hidden', !h); if (h) $('resumeHostCode').textContent = h.code;
+}
+async function backToOwnRoom() {
+  const h = savedHostSession(); if (!h) { updateResumeHost(); return; }
+  if (!authUser) { openAuthModal(backToOwnRoom); return; }
+  current = { ...h }; saveSession(); await resumeHost();
+}
 function resetRoomState() {
   roomState = null; teamsState = []; drawnState = []; boardQuizId = null; boardCategories = []; boardQuestions = []; usedQuestionIds = new Set();
   activeQuestion = null; activeCategory = null; mySubmission = null; hostSubmissions = []; hostQuestionDetails = null;
@@ -1539,6 +1554,7 @@ function resetRoomState() {
 }
 function leaveRoom() {
   const wasScreen = current.mode === 'screen';
+  if (current.mode === 'host') storageRemove(HOST_KEY);
   liveGen++; stopChannels();
   if (!wasScreen) { current = emptySession(); saveSession(); } else current = emptySession();
   resetRoomState(); setLive(true);
@@ -5214,7 +5230,7 @@ setInterval(() => { if (current.mode === 'host' && lastScreenAlive && Date.now()
    ========================================================= */
 function exposeGlobals() {
   Object.assign(window, {
-    setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam, chainAllow, chainTogglePause,
+    backToOwnRoom, setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam, chainAllow, chainTogglePause,
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, toggleListItem, startIntro, openZoom, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
@@ -5485,8 +5501,10 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   } else if (wantsTeam) history.replaceState(null, '', '/');
 
   const saved = readSavedSession();
+  if (saved?.mode === 'host' && !savedHostSession()) storageSet(HOST_KEY, JSON.stringify(saved));
   if (saved) {
-    const scannedOtherRoom = saved.mode === 'player' && joinCode && joinCode !== saved.code;
+    /* Ein fremder Raumcode in der Adresse heisst mitspielen, auch wenn dieses Gerät gerade einen eigenen Raum leitet */
+    const scannedOtherRoom = joinCode && joinCode !== saved.code;
     if (!scannedOtherRoom) {
       current = saved;
       if (current.mode === 'host') {

@@ -1947,3 +1947,6 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 /* Eigene Silhouetten sind klein gerechnet: auf dem Beamer auf feste Höhe ziehen, damit sie das Bild füllen */
 .scr-q .question-image[src*="/umriss-"]{height:min(42vh,560px);width:auto}
 #hostQuestion .question-image[src*="/umriss-"]{height:clamp(90px,calc(100dvh - 500px),320px);width:auto}
+/* Startseite: Hinweis, dass dieses Gerät noch einen eigenen Raum leitet */
+.resume-host{margin-top:var(--space-3);font-size:var(--text-4);line-height:var(--lh-4);color:var(--muted);text-align:center}
+.resume-host .linkbtn{font-size:var(--text-4);color:var(--ink);text-decoration:underline}

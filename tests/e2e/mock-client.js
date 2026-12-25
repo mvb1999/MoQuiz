@@ -2,7 +2,7 @@
 // with a fake client whose calls are routed to the Node-side mock backend.
 (() => {
   const channels = new Set();
-  const call = (name, args) => window.__mockRpc(name, args || {});
+  const call = (name, args) => window.__mockRpc(name, args || {}, window.__mockUser?.id || null);
 
   window.__mockNotify = (table, roomId) => {
     for (const ch of channels) {

@@ -56,7 +56,7 @@ function startServer(port = PORT) {
     }
     const im = p.startsWith('/__test/') && images[p.slice(8)];
     if (im) { res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': im.length, 'Access-Control-Allow-Origin': '*' }); res.end(im); return; }
-    if (p === '/' || /^\/[A-Za-z0-9]{4}$/.test(p)) p = '/index.html';
+    if (p === '/' || /^\/[A-Za-z0-9]{4}$/.test(p) || /^\/teilen(\/.*)?$/.test(p)) p = '/index.html';
     const file = path.join(ROOT, p);
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('nf'); return; }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
@@ -121,7 +121,18 @@ function createWorld() {
   const rpc = {
     'select:rooms': (q) => { const r = W.rooms[q.filters.id]; return r ? ok(roomPublic(r)) : { data: null, error: { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned' } }; },
     'select:teams': (q) => ok(Object.values(W.teams).filter(t => t.room_id === q.filters.room_id).sort((a, b) => a.joined_at.localeCompare(b.joined_at)).map(teamPublic)),
-    list_my_quiz_sets: () => ok(Object.values(W.quizSets).map(s => ({ id: s.id, title: s.title }))),
+    list_my_quiz_sets: (a, me) => ok(Object.values(W.quizSets).filter(s => (s.owner || 'u1') === (me?.uid || 'u1')).map(s => ({ id: s.id, title: s.title }))),
+    /* Teilen per Link */
+    quiz_share_token: (a, me) => { const s = W.quizSets[a.p_quiz_set_id]; if (!s || (s.owner || 'u1') !== me?.uid) return err('Quiz nicht gefunden.'); if (!s.share_token && a.p_create !== false) s.share_token = [...Array(24)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join(''); return ok(s.share_token || null); },
+    revoke_quiz_share: (a, me) => { const s = W.quizSets[a.p_quiz_set_id]; if (!s || (s.owner || 'u1') !== me?.uid) return err('Quiz nicht gefunden.'); s.share_token = null; return ok(null); },
+    shared_quiz_preview: (a, me) => { const s = Object.values(W.quizSets).find(x => x.share_token && x.share_token === a.p_token); if (!s) return err('Dieser Link ist ungültig oder wurde zurückgezogen.'); return ok({ title: s.title, own: (s.owner || 'u1') === me?.uid, categories: s.categories.map(c => c.title), questions: s.categories.reduce((n, c) => n + c.questions.length, 0) }); },
+    import_shared_quiz: (a, me) => {
+      if (!me?.uid) return err('Bitte zuerst anmelden.');
+      const s = Object.values(W.quizSets).find(x => x.share_token && x.share_token === a.p_token); if (!s) return err('Dieser Link ist ungültig oder wurde zurückgezogen.');
+      const id = uid('quiz'), copy = JSON.parse(JSON.stringify(s)); copy.id = id; copy.owner = me.uid; copy.share_token = null;
+      copy.categories.forEach(c => { c.id = uid('c'); c.quiz_set_id = id; c.questions.forEach(q => { q.id = uid('q'); q.category_id = c.id; }); });
+      W.quizSets[id] = copy; return ok(id);
+    },
     claim_legacy_quiz_set: () => ok(false),
     create_room: () => {
       const id = uid('room'); const code = ['K7QF', 'ZX42', 'MOQZ'][codeN++] || uid('').slice(0, 4).toUpperCase();
@@ -379,7 +390,7 @@ function createWorld() {
       return ok({ questions, results, buzzes: W.buzzMs[r.id] || [] });
     },
     get_quiz_set_for_edit: (a) => ok(W.quizSets[a.p_quiz_set_id]),
-    create_quiz_set: (a) => { const id = uid('quiz'); W.quizSets[id] = { id, title: a.p_title, owner: 'u1', categories: [] }; return ok([{ quiz_set_id: id }]); },
+    create_quiz_set: (a, me) => { const id = uid('quiz'); W.quizSets[id] = { id, title: a.p_title, owner: me?.uid || 'u1', categories: [] }; return ok([{ quiz_set_id: id }]); },
     save_quiz_set: (a) => {
       const s = W.quizSets[a.p_quiz_set_id];
       /* Version wie auf dem Server: bisheriger Stand vor dem Überschreiben, höchstens 30 */
@@ -400,7 +411,7 @@ function createWorld() {
   };
 
   // Attach a whole browser context (so popups opened via window.open work too).
-  W.attachContext = async (context, { user = false, name = 'ctx', autoConfirm = true } = {}) => {
+  W.attachContext = async (context, { user = false, userId = 'u1', name = 'ctx', autoConfirm = true } = {}) => {
     const watch = (page) => {
       W.pages.push(page);
       page.on('pageerror', e => console.log(`[${name}] PAGEERROR`, e.message));
@@ -417,17 +428,17 @@ function createWorld() {
         setTimeout(() => document.getElementById('dlgOk').click(), 30);
       }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
     });
-    await context.exposeBinding('__mockRpc', async (src, n, a) => {
+    await context.exposeBinding('__mockRpc', async (src, n, a, me = null) => {
       const f = rpc[n]; if (!f) { console.log('MISSING RPC', n); return err('missing rpc ' + n); }
       if (W.failNext?.[n]) { W.failNext[n]--; return err(W.failText || 'Netzwerkfehler'); }   // Tests: einmal scheitern lassen
-      try { return JSON.parse(JSON.stringify(f(a))); } catch (e) { console.log('RPC ERROR', n, e); return err(String(e)); }
+      try { return JSON.parse(JSON.stringify(f(a, { uid: me }))); } catch (e) { console.log('RPC ERROR', n, e); return err(String(e)); }
     });
     await context.exposeBinding('__mockSend', async (src, topic, event, payload) => {
       W.log.push(['bc', name, event, JSON.stringify(payload).slice(0, 160)]);
       for (const p of W.pages) { if (p !== src.page && !p.isClosed()) p.evaluate(([t, e, pl]) => window.__mockBroadcast && window.__mockBroadcast(t, e, pl), [topic, event, payload]).catch(() => {}); }
       return true;
     });
-    if (user) await context.addInitScript(() => { window.__mockUser = { id: 'u1', user_metadata: { username: 'moritz' } }; });
+    if (user) await context.addInitScript(id => { window.__mockUser = { id, user_metadata: { username: id === 'u1' ? 'moritz' : 'gast' } }; }, userId);
     await context.addInitScript({ path: __dirname + '/mock-client.js' });
   };
   W.rpc = rpc;

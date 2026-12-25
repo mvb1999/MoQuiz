@@ -4245,6 +4245,7 @@ async function renderQuizLibrary() {
           <div class="lib-more-wrap">
             <button class="btn ghost lib-more" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Weitere Aktionen für ${safe(q.title)}">⋯</button>
             <div class="lib-menu profile-menu hidden" role="menu">
+              <button class="pm-item" role="menuitem" type="button" onclick="shareQuiz('${q.id}')">Teilen</button>
               <button class="pm-item" role="menuitem" type="button" onclick="duplicateQuiz('${q.id}')">Kopieren</button>
               <button class="pm-item lib-delete" role="menuitem" type="button" onclick="deleteQuiz('${q.id}')">Löschen</button>
             </div>
@@ -4306,6 +4307,75 @@ async function editQuiz(id, { noDraft = false } = {}) {
     builderState = { id: raw.id, title: raw.title, _serverAt: raw.updated_at || null, categories: (raw.categories || []).map(c => ({ title: c.title, color: c.color || null, image_url: c.image_url || null, question_type: categoryType(c.questions || []), questions: (c.questions || []).map(fromStoredQuestion) })) };
     builderOpen = new Set(); builderCatOpen = new Set([0]); openBuilderEditor(); resetDirty(); if (!noDraft) offerDraft();
   } catch (e) { setMsg('libraryError', errText(e)); }
+}
+/* Quiz teilen: Der Link schenkt eine eigene Kopie. Wer ihn öffnet, sieht eine Vorschau ohne Fragen und Lösungen
+   und übernimmt angemeldet eine unabhängige Kopie in seine Quizze. Der Besitzer kann den Link zurückziehen. */
+const shareUrl = token => location.origin + '/teilen/' + token;
+function shareModal() {
+  let el = $('shareModal');
+  if (!el) { el = document.createElement('div'); el.id = 'shareModal'; el.className = 'modal hidden'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'shareTitle'); document.body.appendChild(el); el.addEventListener('click', e => { if (e.target === el) el.classList.add('hidden'); }); }
+  return el;
+}
+async function shareQuiz(id) {
+  if (!requireAccount(() => shareQuiz(id))) return;
+  const title = quizSets.find(q => q.id === id)?.title || 'Quiz';
+  let token;
+  try { token = await rpc('quiz_share_token', { p_quiz_set_id: id, p_create: true }); }
+  catch (e) { setMsg('libraryError', errText(e)); return; }
+  const el = shareModal(), url = shareUrl(token);
+  el.innerHTML = `<div class="modal-card share-card"><div class="section-title"><h3 id="shareTitle">«${safe(title)}» teilen</h3></div>
+    <p class="field-help" style="margin-top:0">Wer diesen Link öffnet, kann eine eigene Kopie in sein Konto übernehmen und sie frei ändern. Dein Quiz bleibt unverändert. Die Kopie enthält alle Fragen und Lösungen.</p>
+    <label for="shareLink">Link</label><input id="shareLink" readonly value="${safe(url)}">
+    <div class="dlg-actions share-actions">
+      <button class="btn ghost lib-delete" id="shareRevoke" type="button">Link zurückziehen</button>
+      <span class="share-spacer"></span>
+      ${navigator.share ? '<button class="btn secondary" id="shareNative" type="button">Teilen …</button>' : ''}
+      <button class="btn primary" id="shareCopy" type="button">Link kopieren</button>
+    </div>
+    <button class="btn ghost share-close" id="shareClose" type="button">Schliessen</button></div>`;
+  el.classList.remove('hidden');
+  const close = () => el.classList.add('hidden');
+  $('shareClose').onclick = close;
+  $('shareLink').onfocus = e => e.target.select();
+  $('shareCopy').onclick = () => copyText(url, 'Teilen-Link kopiert');
+  if ($('shareNative')) $('shareNative').onclick = () => navigator.share({ title: 'MOQUIZ: ' + title, text: 'Hier ist mein Quiz «' + title + '» für MOQUIZ:', url }).catch(() => {});
+  $('shareRevoke').onclick = async () => {
+    close();
+    if (!(await askConfirm('Link zurückziehen? Der Link funktioniert danach nicht mehr. Wer das Quiz schon übernommen hat, behält seine Kopie.', { ok: 'Zurückziehen', danger: true }))) { el.classList.remove('hidden'); return; }
+    try { await rpc('revoke_quiz_share', { p_quiz_set_id: id }); toast('Link zurückgezogen'); }
+    catch (e) { setMsg('libraryError', errText(e)); }
+  };
+}
+async function openSharedQuiz(token) {
+  const el = shareModal();
+  el.innerHTML = `<div class="modal-card share-card"><p class="field-help">Quiz wird geladen …</p></div>`; el.classList.remove('hidden');
+  let pv;
+  try { pv = await rpc('shared_quiz_preview', { p_token: token }); }
+  catch (e) {
+    el.innerHTML = `<div class="modal-card share-card"><div class="section-title"><h3 id="shareTitle">Quiz übernehmen</h3></div><p class="error" role="alert">${safe(errText(e))}</p>
+      <p class="field-help">Bitte die Person, die dir den Link geschickt hat, um einen neuen.</p><div class="dlg-actions"><button class="btn primary" id="shareClose" type="button">Schliessen</button></div></div>`;
+    $('shareClose').onclick = () => el.classList.add('hidden'); return;
+  }
+  const cats = pv.categories || [], n = Number(pv.questions) || 0;
+  el.innerHTML = `<div class="modal-card share-card"><div class="section-title"><h3 id="shareTitle">Quiz übernehmen</h3></div>
+    <p class="share-quiz-title">«${safe(pv.title)}»</p>
+    <p class="field-help" style="margin-top:0">${cats.length} ${cats.length === 1 ? 'Kategorie' : 'Kategorien'} · ${n} ${n === 1 ? 'Frage' : 'Fragen'}</p>
+    ${cats.length ? `<ul class="share-cats">${cats.map(c => `<li>${safe(c)}</li>`).join('')}</ul>` : ''}
+    <p class="field-help">${pv.own ? 'Das ist dein eigenes Quiz. Du kannst trotzdem eine Kopie anlegen.' : 'Du erhältst eine eigene Kopie in deinen Quizzen und kannst sie frei ändern. Das Original bleibt bei der Person, die dir den Link geschickt hat.'}${authUser ? '' : ' Zum Übernehmen meldest du dich an oder erstellst ein Konto.'}</p>
+    <div class="error" id="shareError" role="alert"></div>
+    <div class="dlg-actions"><button class="btn ghost" id="shareClose" type="button">Abbrechen</button><button class="btn primary" id="shareImport" type="button">${pv.own ? 'Kopie anlegen' : 'In meine Quizze übernehmen'}</button></div></div>`;
+  $('shareClose').onclick = () => el.classList.add('hidden');
+  $('shareImport').onclick = () => importSharedQuiz(token, pv.title);
+}
+async function importSharedQuiz(token, title) {
+  if (!requireAccount(() => { $('shareModal')?.classList.remove('hidden'); importSharedQuiz(token, title); })) { $('shareModal')?.classList.add('hidden'); return; }
+  const btn = $('shareImport'); if (btn) btn.disabled = true;
+  try {
+    await rpc('import_shared_quiz', { p_token: token });
+    $('shareModal')?.classList.add('hidden');
+    try { await loadQuizSets(); } catch { /* Liste lädt der Editor selbst */ }
+    openBuilder('home'); toast('«' + title + '» liegt jetzt in deinen Quizzen.', 4000);
+  } catch (e) { if (btn) btn.disabled = false; if ($('shareError')) setMsg('shareError', errText(e)); else toast(errText(e), 5000); }
 }
 async function duplicateQuiz(id) {
   try {
@@ -5230,7 +5300,7 @@ setInterval(() => { if (current.mode === 'host' && lastScreenAlive && Date.now()
    ========================================================= */
 function exposeGlobals() {
   Object.assign(window, {
-    backToOwnRoom, setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam, chainAllow, chainTogglePause,
+    backToOwnRoom, shareQuiz, setDrawMode, setDrawSplit, runDraw, editDrawNames, cancelDrawEdit, releaseDrawnTeam, chainAllow, chainTogglePause,
     chooseQuestion, pickTeamForQuestion, finishQuestion, finishToPodium, removeQuestionImage, closeBuzzer, reopenBuzzer, revealAnswers, addTime, togglePause,
     gradeSubmission, applySuggestions, wrongAndReopen, manualAward, toggleSolution, toggleRanking, showPodium, hidePodium,
     openRebound, toggleListItem, startIntro, openZoom, openFinalPicker, startFinal, startFinalQuestion, cancelFinal, selectQuiz, changeQuiz, openBuilder, openScreen, copyJoinLink, leaveHostConfirm,
@@ -5454,6 +5524,8 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
   const wantsScreen = url.searchParams.has('beamer');
   const wantsControl = url.searchParams.has('steuerung');
   const wantsTeam = url.searchParams.has('team');
+  const shareToken = (/^teilen\/([0-9a-f]{24})$/.exec(path) || [])[1] || '';
+  if (shareToken || /^teilen\b/.test(path)) history.replaceState(null, '', '/');
   if (joinCode) { $('joinCode').value = joinCode; $('home').classList.add('has-code'); }
   show(wantsScreen ? 'screen' : 'home'); updateAuthUI();
 
@@ -5499,6 +5571,10 @@ async function resumeHost() { loadHostUi(); show('host'); render(); await startL
     else { current = { mode: 'player', roomId: token.r, code: token.c, hostSecret: null, teamId: token.t, teamToken: token.k, extra: true }; saveSession(); setTimeout(() => toast('Dieses Handy spielt jetzt im Team mit. Unten kannst du es wieder abmelden.', 4500), 900); }
     history.replaceState(null, '', '/');
   } else if (wantsTeam) history.replaceState(null, '', '/');
+
+  /* Teilen-Link: Vorschau zeigen, statt einen gemerkten Raum fortzusetzen */
+  if (shareToken) { show('home'); openSharedQuiz(shareToken); return; }
+  if (/^teilen\b/.test(path)) { show('home'); toast('Dieser Teilen-Link ist unvollständig.', 4500); return; }
 
   const saved = readSavedSession();
   if (saved?.mode === 'host' && !savedHostSession()) storageSet(HOST_KEY, JSON.stringify(saved));

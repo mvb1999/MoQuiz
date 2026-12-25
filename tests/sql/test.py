@@ -588,4 +588,46 @@ call('authenticated', "select public.admin_feedback_delete(%s)", (first['id'],),
 call('authenticated', "select public.admin_feedback_delete(%s)", (first['id'],), uid=U1)
 check(len(call('authenticated', "select public.admin_feedback()", uid=U1)[0][0]['items']) == 1, 'Nachricht gelöscht')
 
+# ---------- Quiz teilen per Link (Version 19) ----------
+qs_ = call('authenticated', "select quiz_set_id from public.create_quiz_set(%s)", ('Geteilt',), uid=U1)[0][0]
+board_ = [{"title": "Musik", "color": "#ff7a00", "questions": [{"prompt": "Wer singt?", "correct_answer": "Geheim", "points": 100, "question_type": "buzzer"},
+          {"prompt": "Farbe", "correct_answer": "#AA0000", "points": 200, "question_type": "all", "image_url": "https://x.supabase.co/a.png",
+           "color_task": {"grey_url": "https://x.supabase.co/g.png", "mask_url": "https://x.supabase.co/m.png", "pick": [0.5, 0.5], "tol": 30}}]},
+          {"title": "Sport", "questions": [{"prompt": "Wo?", "correct_answer": "Bern", "points": 300}]}]
+call('authenticated', "select public.save_quiz_set(%s, '', 'Geteilt', %s::jsonb)", (qs_, json.dumps(board_)), uid=U1)
+call('authenticated', "select public.quiz_share_token(%s)", (qs_,), uid=U2, expect_error='Quiz nicht gefunden')
+check(call('authenticated', "select public.quiz_share_token(%s, false)", (qs_,), uid=U1)[0][0] is None, 'Ohne Teilen gibt es keinen Schlüssel')
+tok = call('authenticated', "select public.quiz_share_token(%s)", (qs_,), uid=U1)[0][0]
+check(isinstance(tok, str) and len(tok) == 24 and all(ch in '0123456789abcdef' for ch in tok), 'Schlüssel: 24 Hex-Zeichen ' + str(tok))
+check(call('authenticated', "select public.quiz_share_token(%s)", (qs_,), uid=U1)[0][0] == tok, 'Zweiter Aufruf liefert denselben Schlüssel')
+pv = call('anon', "select public.shared_quiz_preview(%s)", (tok,))[0][0]
+check(pv['title'] == 'Geteilt' and pv['categories'] == ['Musik', 'Sport'] and pv['questions'] == 3 and pv['own'] is False, 'Vorschau ' + json.dumps(pv))
+check('Geheim' not in json.dumps(pv) and 'Wer singt' not in json.dumps(pv), 'Vorschau ohne Fragen und Lösungen')
+check(call('authenticated', "select public.shared_quiz_preview(%s)", (tok,), uid=U1)[0][0]['own'] is True, 'Vorschau erkennt das eigene Quiz')
+call('anon', "select public.shared_quiz_preview('abc')", expect_error='ungültig')
+call('anon', "select public.shared_quiz_preview(%s)", ('0' * 24,), expect_error='ungültig')
+call('anon', "select public.import_shared_quiz(%s)", (tok,), expect_error='permission denied')
+call('anon', "select public.quiz_share_token(%s)", (qs_,), expect_error='permission denied')
+cp = call('authenticated', "select public.import_shared_quiz(%s)", (tok,), uid=U2)[0][0]
+mine = call('authenticated', "select id, title from public.list_my_quiz_sets()", uid=U2)
+check(any(str(r[0]) == str(cp) and r[1] == 'Geteilt' for r in mine), 'Kopie liegt in der Liste der Empfängerin')
+orig = call('authenticated', "select public.get_quiz_set_for_edit(%s)", (qs_,), uid=U1)[0][0]
+copy = call('authenticated', "select public.get_quiz_set_for_edit(%s)", (cp,), uid=U2)[0][0]
+strip = lambda b: [{k: v for k, v in c.items() if k not in ('id',)} | {'questions': [{k: v for k, v in q.items() if k != 'id'} for q in c['questions']]} for c in b['categories']]
+check(strip(orig) == strip(copy), 'Kopie entspricht dem Original (Fragen, Lösungen, Farbfrage, Medien)')
+check(copy['categories'][0]['questions'][1]['color_task']['grey_url'] == 'https://x.supabase.co/g.png', 'Farbaufgabe kopiert')
+check(call('authenticated', "select public.quiz_share_token(%s, false)", (cp,), uid=U2)[0][0] is None, 'Die Kopie ist nicht mitgeteilt')
+call('authenticated', "select public.save_quiz_set(%s, '', 'Meins', %s::jsonb)", (cp, json.dumps(board_[:1])), uid=U2)
+check(call('authenticated', "select public.get_quiz_set_for_edit(%s)", (qs_,), uid=U1)[0][0]['title'] == 'Geteilt', 'Änderungen an der Kopie lassen das Original unverändert')
+call('authenticated', "select public.revoke_quiz_share(%s)", (qs_,), uid=U2, expect_error='Quiz nicht gefunden')
+call('authenticated', "select public.revoke_quiz_share(%s)", (qs_,), uid=U1)
+call('anon', "select public.shared_quiz_preview(%s)", (tok,), expect_error='zurückgezogen')
+call('authenticated', "select public.import_shared_quiz(%s)", (tok,), uid=U2, expect_error='zurückgezogen')
+check(call('authenticated', "select public.get_quiz_set_for_edit(%s)", (cp,), uid=U2)[0][0]['title'] == 'Meins', 'Kopie bleibt nach dem Zurückziehen')
+tok2 = call('authenticated', "select public.quiz_share_token(%s)", (qs_,), uid=U1)[0][0]
+check(tok2 != tok, 'Neu geteilt gibt es einen neuen Schlüssel')
+call('authenticated', "select public.delete_quiz_set(%s, '')", (qs_,), uid=U1)
+check(call('authenticated', "select public.get_quiz_set_for_edit(%s)", (cp,), uid=U2)[0][0]['title'] == 'Meins', 'Kopie bleibt, wenn das Original gelöscht wird')
+call('anon', "select public.shared_quiz_preview(%s)", (tok2,), expect_error='ungültig')
+
 print('FEHLER:', fails); sys.exit(1 if fails else 0)

@@ -1950,3 +1950,13 @@ input[aria-invalid=true]{border-color:var(--bad-ink)!important}
 /* Startseite: Hinweis, dass dieses Gerät noch einen eigenen Raum leitet */
 .resume-host{margin-top:var(--space-3);font-size:var(--text-4);line-height:var(--lh-4);color:var(--muted);text-align:center}
 .resume-host .linkbtn{font-size:var(--text-4);color:var(--ink);text-decoration:underline}
+
+/* Quiz teilen: Link im Besitzer-Dialog, Vorschau beim Empfänger */
+.share-card{max-width:520px}
+.share-card #shareLink{font-size:var(--text-4)}
+.share-actions{flex-wrap:wrap;align-items:center}
+.share-actions .share-spacer{flex:1}
+.share-close{display:block;margin:var(--space-2) auto 0}
+.share-quiz-title{font-size:var(--text-2);line-height:var(--lh-2);font-weight:700;margin:0 0 var(--space-1);overflow-wrap:anywhere}
+.share-cats{list-style:none;margin:var(--space-2) 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.share-cats li{border:1px solid var(--line);border-radius:8px;padding:var(--space-1) var(--space-2);font-size:var(--text-4);line-height:var(--lh-4)}
